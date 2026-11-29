@@ -10,6 +10,7 @@
     "lint": "eslint .",
     "preview": "vite preview",
     "test": "vitest run",
+    "quality": "vitest run -c vitest.quality.config.ts",
     "test:watch": "vitest",
     "qa:screens": "node qa/screen-agent/run.mjs"
   },

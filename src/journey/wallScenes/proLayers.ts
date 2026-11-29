@@ -261,3 +261,31 @@ export function flatIntrusion(img: Rgba, blob: Float32Array, surface: Float32Arr
   const free = (p: number) => blob[p] < 0.5 && surface[p] >= 0.5 && !(others && others[p] >= 0.5);
   return growByColours(img, free, (p) => blob[p] >= 0.5, area, low);
 }
+
+/**
+ * What must not be drawn with a piece: the wall, and (for anything but a floor or rug itself) floor or rugs seen
+ * inside its outline. A pixel only counts as wall where the empty room shows the same there (brightness-matched
+ * per colour channel from wall away from every piece): a cushion or a seat in the wall's colour differs from the
+ * bare wall behind it, so it stays with its piece instead of getting the new paint. Shared by runner.ts and the
+ * layer quality benchmark (quality/), so the benchmark measures the app's own code. Returns 0/1 per pixel.
+ */
+export function notPieceMask(img: Rgba, plate: Rgba, blob: Float32Array, area: PxBox, wall: Float32Array, o: { flat?: boolean; surface: Float32Array; standingOthers?: Float32Array; anyPiece?: Uint8Array }): Float32Array {
+  const flat = o.flat ? new Float32Array(blob.length) : flatIntrusion(img, blob, o.surface, o.standingOthers, area);
+  const sum = [0, 0, 0, 0, 0, 0];
+  for (let p = 0; p < wall.length; p += 3) {
+    if (wall[p] < 0.5 || o.anyPiece?.[p]) continue;
+    const i = p * 4;
+    for (let c = 0; c < 3; c++) { sum[c] += img.data[i + c]; sum[c + 3] += plate.data[i + c]; }
+  }
+  const gain = [0, 1, 2].map((c) => (sum[c + 3] > 0 ? Math.min(1.4, Math.max(0.7, sum[c] / sum[c + 3])) : 1));
+  const out = new Float32Array(wall.length);
+  for (let p = 0; p < out.length; p++) {
+    if (flat[p]) { out[p] = 1; continue; }
+    if (wall[p] < 0.5) continue;
+    const i = p * 4;
+    let dd = 0;
+    for (let c = 0; c < 3; c++) dd = Math.max(dd, Math.abs(img.data[i + c] - plate.data[i + c] * gain[c]));
+    if (dd <= 30) out[p] = 1;
+  }
+  return out;
+}

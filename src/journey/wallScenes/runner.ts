@@ -13,7 +13,7 @@ import { getAiErrorMessage } from "@/lib/aiErrorMessage";
 import { storeDesignImage } from "../services";
 import type { JourneyState, Wall } from "../state";
 import { buildModel, seenOn, type ShowroomModel } from "../showroom3d/model";
-import { flatIntrusion, growByColours, proPiece, surfaceLayer, type ProPiece } from "./proLayers";
+import { flatIntrusion, growByColours, notPieceMask, proPiece, surfaceLayer, type ProPiece } from "./proLayers";
 import { editMaskFrom, segmentPhoto } from "./segment";
 import { dyeSurface, paintWall, wallMask, wallSeeds } from "./wallPaint";
 import { alphaBox, altMask, keepOff, limitAlpha, centreOf, composite, cutAlt, cutLayer, driftOutside, matchTone, pxBox, unionAlpha, type AltCut, type PctBox, type Rgba } from "./layers";
@@ -336,31 +336,9 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
     /** Every outlined piece, a little wider: wall away from all of them is used to match the empty room's light. */
     const anyPiece = new Uint8Array(W * H);
     for (const mk of Object.values(baseMasks)) for (let p = 0; p < anyPiece.length; p++) if (mk[p] >= 0.3) anyPiece[p] = 1;
-    /** What must not be drawn with a piece: the wall, and (for anything but the floor itself) floor or rugs.
-     *  A pixel only counts as wall where the empty room shows the same there: a cushion or a seat in the wall's
-     *  colour differs from the bare wall behind it, so it stays with its piece instead of getting the new paint. */
-    const notPiece = (img: Rgba, mk: Float32Array, id: string, area: { x0: number; y0: number; x1: number; y1: number }, wall: Float32Array) => {
-      const flat = flatIds.has(id) ? new Float32Array(mk.length) : flatIntrusion(img, mk, surfaceFor(id), standingOthers(id), area);
-      // the empty room is a separate AI picture: bring its brightness to this photo's first, per colour channel,
-      // from wall well away from any piece
-      const sum = [0, 0, 0, 0, 0, 0];
-      for (let p = 0; p < wall.length; p += 3) {
-        if (wall[p] < 0.5 || anyPiece[p]) continue;
-        const i = p * 4;
-        for (let c = 0; c < 3; c++) { sum[c] += img.data[i + c]; sum[c + 3] += plate.data[i + c]; }
-      }
-      const gain = [0, 1, 2].map((c) => (sum[c + 3] > 0 ? Math.min(1.4, Math.max(0.7, sum[c] / sum[c + 3])) : 1));
-      const out = new Float32Array(wall.length);
-      for (let p = 0; p < out.length; p++) {
-        if (flat[p]) { out[p] = 1; continue; }
-        if (wall[p] < 0.5) continue;
-        const i = p * 4;
-        let dd = 0;
-        for (let c = 0; c < 3; c++) dd = Math.max(dd, Math.abs(img.data[i + c] - plate.data[i + c] * gain[c]));
-        if (dd <= 30) out[p] = 1;
-      }
-      return out;
-    };
+    /** What must not be drawn with a piece (the wall, and floor or rugs seen inside it): see notPieceMask. */
+    const notPiece = (img: Rgba, mk: Float32Array, id: string, area: { x0: number; y0: number; x1: number; y1: number }, wall: Float32Array) =>
+      notPieceMask(img, plate, mk, area, wall, { flat: flatIds.has(id), surface: surfaceFor(id), standingOthers: standingOthers(id), anyPiece });
     const othersOf = (id: string) => {
       const o = new Float32Array(W * H);
       for (const [k, mk] of Object.entries(baseMasks)) if (k !== id) for (let p = 0; p < o.length; p++) if (mk[p] > o[p]) o[p] = mk[p];
