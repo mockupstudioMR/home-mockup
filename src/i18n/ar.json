@@ -4446,7 +4446,7 @@
   "Clearing the room for the layers": "بنفضّي الأوضة عشان الطبقات",
   "Building the layers": "بنبني الطبقات",
   "Outlining every piece": "بنحدد شكل كل قطعة",
-  "Download all layers (debug)": "نزّل كل الطبقات (للفحص)",
+  "Download all layers": "نزّل كل الطبقات",
   "Packing layers": "بنجهّز الطبقات",
   "files downloaded.": "ملف اتنزّل.",
   "could not be fetched (listed in MISSING.txt).": "ماقدرناش نجيبهم (موجودين في MISSING.txt).",

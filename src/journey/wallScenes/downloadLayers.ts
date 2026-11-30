@@ -1,5 +1,6 @@
 /**
- * Debugging: every layer of every made wall picture, in one ZIP, so a wall can be checked file by file.
+ * Every layer of every made wall picture, in one ZIP ("Download all layers" on the walls screen, for everyone),
+ * so a wall can be used or checked file by file.
  * One folder per picture (wall-A … wall-D, whole-room), each with:
  *   manifest.json                 the Generator PRO manifest as published
  *   00-empty-room.* / 00-photo.*  the background the layers are drawn on, and the photo they were cut from

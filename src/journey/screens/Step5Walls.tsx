@@ -24,7 +24,6 @@ import { WallElevation } from "./WallElevation";
 import { useRoomPictures, type WallStatus } from "../wallScenes/useRoomPictures";
 import { LayeredWall } from "../wallScenes/LayeredWall";
 import { downloadWallLayers } from "../wallScenes/downloadLayers";
-import { useAuth } from "@/contexts/AuthContext";
 import "../walls.css";
 import { asset } from "@/lib/asset";
 import { lazy, Suspense } from "react";
@@ -66,25 +65,13 @@ const STATUS_TEXT: Record<WallStatus, string> = {
   ready: "Ready", making: "Making now", waiting: "Waiting", failed: "Couldn't be made", outdated: "Room changed · make again", stopped: "Stopped", none: "Not made yet",
 };
 
-/** Debug tools on: `?debug` in the address turns them on for this browser (kept across screens), `?debug=0` off. */
-function debugMode() {
-  try {
-    const q = new URLSearchParams(window.location.search).get("debug");
-    if (q !== null) localStorage.setItem("hm-debug", q === "0" ? "0" : "1");
-    return localStorage.getItem("hm-debug") === "1";
-  } catch {
-    return new URLSearchParams(window.location.search).has("debug");
-  }
-}
-
 /** The room's hyper-realistic pictures: one per wall, every piece swappable. Made for all walls up front. */
 function RoomPictures() {
   const { status, progress, running, start, stop, ready, scenes } = useRoomPictures(true);
   const all = [...WALLS, "room"] as const;
   const again = all.filter((w) => status(w) !== "ready" && status(w) !== "making" && status(w) !== "waiting");
-  // debugging: admins (or ?debug in the address) can download every layer of every made picture
-  const { role } = useAuth();
-  const debug = role === "admin" || debugMode();
+  // anyone can download every layer of every made picture as one ZIP (see downloadLayers.ts)
+  const made = all.some((w) => scenes[w]);
   const [packing, setPacking] = useState<{ done: number; total: number } | null>(null);
   const [packNote, setPackNote] = useState("");
   const downloadAll = async () => {
@@ -112,10 +99,10 @@ function RoomPictures() {
         ) : null}
       </div>
       {ready !== true && <p className="small" role="note">{ready}</p>}
-      {debug && (
+      {made && (
         <div className="wo-pics-debug">
           <button type="button" className="link-btn" onClick={downloadAll} disabled={!!packing}>
-            {packing ? `Packing layers · ${packing.done} of ${packing.total || "…"}` : "Download all layers (debug)"}
+            {packing ? `Packing layers · ${packing.done} of ${packing.total || "…"}` : "Download all layers"}
           </button>
           {packNote && <span className="small" role="status">{packNote}</span>}
         </div>
