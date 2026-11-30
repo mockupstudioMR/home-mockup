@@ -78,6 +78,7 @@ export function proPiece(photo: Rgba, plate: Rgba, mask: Float32Array, core: PxB
   }
   m = fillHoles(keep, w, area);
   if (wall) for (let y = area.y0; y < area.y1; y++) for (let x = area.x0; x < area.x1; x++) { const p = y * w + x; if (wall[p] >= 0.5) m[p] = 0; }
+  if (others) m = dropOthersColours(photo, m, others, w, area);
   // a hard edge inside the outline: the photo's mixed edge pixel (part piece, part old wall) is left out, but an
   // edge pixel that is clearly the piece stays, so thin legs, frames and rockers (2–3 px) survive. Segmentation
   // outlines run a pixel or two past the piece (and closing them above adds up to r more), so the edge is peeled
@@ -187,6 +188,46 @@ function shaded(photo: Rgba, plate: Rgba, p: number): number {
   return Math.max(Math.abs(a[i] - k * b[i]), Math.abs(a[i + 1] - k * b[i + 1]), Math.abs(a[i + 2] - k * b[i + 2]));
 }
 const SHADOW_MIN = 0.45, SHADED_ROOM = 8;
+
+/** A few colours that sum up a set of pixels (k-means on up to ~6000 samples). */
+function paletteOf(img: Rgba, pick: (p: number) => boolean, area: PxBox): number[][] {
+  const { width: w, data: d } = img, samples: number[][] = [];
+  const stride = Math.max(1, Math.round(Math.sqrt(((area.x1 - area.x0) * (area.y1 - area.y0)) / 6000)));
+  for (let y = area.y0; y < area.y1; y += stride) for (let x = area.x0; x < area.x1; x += stride) { const p = y * w + x; if (pick(p)) samples.push([d[p * 4], d[p * 4 + 1], d[p * 4 + 2]]); }
+  if (samples.length < 40) return [];
+  const k = Math.min(6, Math.floor(samples.length / 10));
+  let cs = Array.from({ length: k }, (_, i) => [...samples[Math.floor(((i + 0.5) * samples.length) / k)]]);
+  for (let it = 0; it < 8; it++) {
+    const sum = cs.map(() => [0, 0, 0, 0]);
+    for (const s of samples) {
+      let bi = 0, bd = Infinity;
+      cs.forEach((c, i) => { const dd = (c[0] - s[0]) ** 2 + (c[1] - s[1]) ** 2 + (c[2] - s[2]) ** 2; if (dd < bd) { bd = dd; bi = i; } });
+      sum[bi][0] += s[0]; sum[bi][1] += s[1]; sum[bi][2] += s[2]; sum[bi][3]++;
+    }
+    cs = cs.map((c, i) => (sum[i][3] ? [sum[i][0] / sum[i][3], sum[i][1] / sum[i][3], sum[i][2] / sum[i][3]] : c));
+  }
+  return cs;
+}
+
+/**
+ * Where this piece's outline and another piece's overlap (segmentation blobs reach past their pieces, and close
+ * the gap between a table leg and the chair next to it), a pixel in the other piece's colours and clearly not in
+ * this piece's own is the other piece: it leaves this outline. Pieces in the same colours keep everything.
+ */
+function dropOthersColours(photo: Rgba, m: Float32Array, others: Float32Array, w: number, area: PxBox): Float32Array {
+  const own = paletteOf(photo, (p) => m[p] >= 0.5 && others[p] < 0.5, area);
+  const oth = paletteOf(photo, (p) => others[p] >= 0.5 && m[p] < 0.5, area);
+  if (!own.length || !oth.length) return m;
+  const d = photo.data, dist = (cs: number[][], i: number) => Math.sqrt(Math.min(...cs.map((c) => (c[0] - d[i]) ** 2 + (c[1] - d[i + 1]) ** 2 + (c[2] - d[i + 2]) ** 2)));
+  const out = new Float32Array(m);
+  for (let y = area.y0; y < area.y1; y++) for (let x = area.x0; x < area.x1; x++) {
+    const p = y * w + x;
+    if (m[p] < 0.5 || others[p] < 0.5) continue;
+    const dOwn = dist(own, p * 4), dOth = dist(oth, p * 4);
+    if (dOwn > 30 && dOth * 2 < dOwn) out[p] = 0;
+  }
+  return out;
+}
 
 /** Fill the holes of a shape (a cushion the colour of the wall): whatever the outside can't reach is inside. */
 function fillHoles(m: Float32Array, w: number, area: PxBox): Float32Array {

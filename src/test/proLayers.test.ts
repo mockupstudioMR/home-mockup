@@ -117,6 +117,26 @@ describe("PRO layers", () => {
     for (const [x, y] of [[30, 44], [49, 53], [30, 50], [40, 44]]) expect([x, y, greyPiece.alpha[y * W + x]]).toEqual([x, y, 1]);
   });
 
+  it("a table's outline that reaches over the chair beside it leaves the chair's pixels to the chair", () => {
+    // a pink table (top x 20–50, y 30–36; legs x 20–22 and 48–50 down to y 52) and a blue chair right of it
+    // (x 53–62, y 36–52); the table's outline (a blob) runs 4 px past it and over the chair's left side, as does
+    // the chair's over the table's leg
+    const pink: [number, number, number] = [190, 100, 120], blue: [number, number, number] = [70, 105, 125];
+    const inTop = (x: number, y: number) => x >= 20 && x < 50 && y >= 30 && y < 36;
+    const inTbl = (x: number, y: number) => inTop(x, y) || (y >= 36 && y < 52 && ((x >= 20 && x < 22) || (x >= 48 && x < 50)));
+    const inChair = (x: number, y: number) => x >= 53 && x < 62 && y >= 36 && y < 52;
+    const shot = fill((x, y) => (inTbl(x, y) ? pink : inChair(x, y) ? blue : room(terracotta)(x, y)));
+    const tableBlob = maskOf((x, y) => (x >= 16 && x < 58 && y >= 26 && y < 40) || (y >= 36 && y < 54 && ((x >= 17 && x < 25) || (x >= 45 && x < 58))));
+    const chairBlob = maskOf((x, y) => x >= 46 && x < 64 && y >= 34 && y < 54);
+    const table = proPiece(shot, plate, tableBlob, box(22, 31, 48, 50), box(6, 18, 72, 58), chairBlob);
+    for (const [x, y] of [[53, 40], [55, 45], [56, 38]]) expect([x, y, table.alpha[y * W + x]]).toEqual([x, y, 0]); // the chair
+    for (const [x, y] of [[48, 45], [49, 40], [30, 33]]) expect([x, y, table.alpha[y * W + x]]).toEqual([x, y, 1]); // the table, overlap or not
+    // a chair in the table's own colours: nothing to tell them apart by, so the table keeps its outline there
+    const same = fill((x, y) => (inTbl(x, y) || inChair(x, y) ? pink : room(terracotta)(x, y)));
+    const t2 = proPiece(same, plate, tableBlob, box(22, 31, 48, 50), box(6, 18, 72, 58), chairBlob);
+    expect(t2.alpha[40 * W + 53]).toBe(1);
+  });
+
   it("an outline two pixels past the piece brings no ring of the old floor with it", () => {
     // a low box (x 30–50, y 44–54) on the oak floor; its outline runs 2 px past it on every side, as segmentation
     // and the gap closing do: both rings of floor are left out, so the new floor shows right up to the box
