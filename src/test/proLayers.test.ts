@@ -99,6 +99,24 @@ describe("PRO layers", () => {
     expect(Math.abs(r - mustard[0]) + Math.abs(g - mustard[1])).toBeLessThan(20);
   });
 
+  it("the floor in a piece's contact shadow inside its outline stays out, a grey piece on a pale room keeps its edge", () => {
+    // a box (x 30–50, y 44–54) on the oak floor, the floor round it darkened to 60% (its contact shadow); the
+    // outline runs 2 px past it, over that shadow: the shadowed floor is left out, the new floor shows there
+    const inBox = (x: number, y: number) => x >= 30 && x < 50 && y >= 44 && y < 54;
+    const near = (x: number, y: number) => x >= 26 && x < 54 && y >= 41 && y < 58;
+    const boxCol: [number, number, number] = [190, 100, 120], walnut: [number, number, number] = [92, 64, 46];
+    const shot = fill((x, y) => (inBox(x, y) ? boxCol : near(x, y) ? (oak.map((v) => Math.round(v * 0.6)) as [number, number, number]) : room(terracotta)(x, y)));
+    const outline = maskOf((x, y) => x >= 28 && x < 52 && y >= 42 && y < 56);
+    const piece = proPiece(shot, plate, outline, box(32, 46, 48, 52), box(20, 34, 60, 60));
+    for (const [x, y] of [[28, 48], [29, 48], [51, 50], [40, 42], [40, 55]]) expect([x, y, piece.alpha[y * W + x]]).toEqual([x, y, 0]);
+    for (const [x, y] of [[30, 44], [49, 53], [40, 49]]) expect([x, y, piece.alpha[y * W + x]]).toEqual([x, y, 1]);
+    // a grey box on the oak floor is a darker oak-ish grey all over: nothing of it goes as "shadow"
+    const grey: [number, number, number] = [102, 84, 66]; // oak at 60%: the box looks like shaded floor itself
+    const shot2 = fill((x, y) => (inBox(x, y) ? grey : room(terracotta)(x, y)));
+    const greyPiece = proPiece(shot2, plate, maskOf(inBox), box(32, 46, 48, 52), box(20, 34, 60, 60));
+    for (const [x, y] of [[30, 44], [49, 53], [30, 50], [40, 44]]) expect([x, y, greyPiece.alpha[y * W + x]]).toEqual([x, y, 1]);
+  });
+
   it("an outline two pixels past the piece brings no ring of the old floor with it", () => {
     // a low box (x 30–50, y 44–54) on the oak floor; its outline runs 2 px past it on every side, as segmentation
     // and the gap closing do: both rings of floor are left out, so the new floor shows right up to the box

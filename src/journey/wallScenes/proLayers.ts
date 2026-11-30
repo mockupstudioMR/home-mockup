@@ -141,7 +141,7 @@ export function proPiece(photo: Rgba, plate: Rgba, mask: Float32Array, core: PxB
  * empty room (at that spot) as the piece's inside next to it is: then it is the piece, not a blend with the old
  * background. A pixel with no inside next to it (a leg or rocker 1–2 px wide) is kept if it clearly isn't the room.
  */
-function cleanEdge(photo: Rgba, plate: Rgba, m: Float32Array, w: number, area: PxBox): Float32Array {
+function cleanEdge(photo: Rgba, plate: Rgba, m: Float32Array, w: number, area: PxBox, dropShaded: boolean): Float32Array {
   const inner = morph(m, w, area, 1, false);
   const out = new Float32Array(inner);
   const far = (img: Rgba, q: number, p: number) => Math.max(Math.abs(img.data[q * 4] - plate.data[p * 4]), Math.abs(img.data[q * 4 + 1] - plate.data[p * 4 + 1]), Math.abs(img.data[q * 4 + 2] - plate.data[p * 4 + 2]));
@@ -154,6 +154,8 @@ function cleanEdge(photo: Rgba, plate: Rgba, m: Float32Array, w: number, area: P
       const xx = x + dx, yy = y + dy;
       if ((dx || dy) && xx >= area.x0 && xx < area.x1 && yy >= area.y0 && yy < area.y1 && inner[yy * w + xx] >= 0.5) { n++; din += far(photo, yy * w + xx, p); }
     }
+    // the room in the piece's contact shadow (the empty room there, only darker: same colour, evenly scaled)
+    if (n && dropShaded && shaded(photo, plate, p) <= SHADED_ROOM) continue;
     if (n ? d >= 20 && d >= 0.75 * (din / n) : d >= 30) out[p] = 1;
   }
   return out;
@@ -161,10 +163,30 @@ function cleanEdge(photo: Rgba, plate: Rgba, m: Float32Array, w: number, area: P
 
 /** cleanEdge ring after ring (`rings` deep): drops a band of room round the piece wider than one pixel. */
 export function peelEdge(photo: Rgba, plate: Rgba, m: Float32Array, w: number, area: PxBox, rings: number): Float32Array {
+  // a piece that itself looks like the room darkened (a grey sofa on a pale wall) keeps every such edge pixel;
+  // judged on the outline's inside, past the rings that may be peeled
+  const inside = morph(m, w, area, rings + 1, false);
+  let all = 0, like = 0;
+  for (let y = area.y0; y < area.y1; y++) for (let x = area.x0; x < area.x1; x++) {
+    const p = y * w + x;
+    if (inside[p] >= 0.5) { all++; if (shaded(photo, plate, p) <= 2 * SHADED_ROOM) like++; }
+  }
+  const dropShaded = like <= 0.25 * all;
   let out = m;
-  for (let k = 0; k < rings; k++) out = cleanEdge(photo, plate, out, w, area);
+  for (let k = 0; k < rings; k++) out = cleanEdge(photo, plate, out, w, area, dropShaded);
   return out;
 }
+
+/** How unlike the empty room, darkened to the photo's brightness there (down to SHADOW_MIN), a pixel is. */
+function shaded(photo: Rgba, plate: Rgba, p: number): number {
+  const a = photo.data, b = plate.data, i = p * 4;
+  const bb = b[i] * b[i] + b[i + 1] * b[i + 1] + b[i + 2] * b[i + 2];
+  if (!bb) return Infinity;
+  const k = (a[i] * b[i] + a[i + 1] * b[i + 1] + a[i + 2] * b[i + 2]) / bb;
+  if (k < SHADOW_MIN || k > 0.97) return Infinity; // not darker than the room: no shadow (the edge rule decides)
+  return Math.max(Math.abs(a[i] - k * b[i]), Math.abs(a[i + 1] - k * b[i + 1]), Math.abs(a[i + 2] - k * b[i + 2]));
+}
+const SHADOW_MIN = 0.45, SHADED_ROOM = 8;
 
 /** Fill the holes of a shape (a cushion the colour of the wall): whatever the outside can't reach is inside. */
 function fillHoles(m: Float32Array, w: number, area: PxBox): Float32Array {
