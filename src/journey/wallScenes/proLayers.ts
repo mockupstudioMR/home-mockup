@@ -95,6 +95,9 @@ export function proPiece(photo: Rgba, plate: Rgba, mask: Float32Array, core: PxB
   const near = morph(m, w, area, 1, true);
   const other = others ? morph(others.map((v, p) => (v >= 0.5 && near[p] < 0.5 ? 1 : 0)), w, area, 2 * r + 1, true) : null;
   const dist = distanceTo(near, w, area);
+  // where another piece is nearer, the darkening is that piece's shadow: each piece's shadow image is multiplied
+  // in, so a darkening claimed by two pieces would be drawn twice as dark (chairs round a table)
+  const nearer = others ? distanceTo(morph(others.map((v, p) => (v >= 0.5 && near[p] < 0.5 ? 1 : 0)), w, area, 1, true), w, area) : null;
   const reach = Math.max(8, Math.round(Math.min(core.x1 - core.x0, core.y1 - core.y0) * 0.5));
   const raw = (p: number) => (lum(photo, p * 4) + 6) / (lum(plate, p * 4) + 6);
   // the empty room is a separate AI picture, never exactly as bright: compare like with like. Shadows only
@@ -123,13 +126,14 @@ export function proPiece(photo: Rgba, plate: Rgba, mask: Float32Array, core: PxB
       colour.data[i] = photo.data[i]; colour.data[i + 1] = photo.data[i + 1]; colour.data[i + 2] = photo.data[i + 2];
       continue;
     }
-    if (sw[p] <= 0.05 || (other && other[p] >= 0.5)) continue;
+    if (sw[p] <= 0.05 || (other && other[p] >= 0.5) || (nearer && nearer[p] < dist[p])) continue;
     const soft = sn[p] / sw[p];
     if (soft >= 0.985) continue; // ignore tiny differences
     // full strength next to the piece, gone at `reach`, and never reaching the edge of its area
     const d = dist[p], fade = d <= reach / 2 ? 1 : Math.max(0, 1 - (d - reach / 2) / (reach / 2));
     const edge = Math.min(1, Math.min(x - area.x0, area.x1 - 1 - x, y - area.y0, area.y1 - 1 - y) / 4);
-    const k = 1 - (1 - Math.max(0.35, soft)) * fade * edge;
+    const k0 = 1 - (1 - Math.max(0.35, soft)) * fade * edge;
+    const k = nearer && nearer[p] === dist[p] ? Math.sqrt(k0) : k0; // halfway between two pieces: half each
     shadow.data[i] = shadow.data[i + 1] = shadow.data[i + 2] = Math.round(255 * k);
   }
   const box = x1 < 0 ? core : { x0: Math.max(area.x0, x0 - 2 * r), y0: Math.max(area.y0, y0 - 2 * r), x1: Math.min(area.x1, x1 + 2 * r + 1), y1: Math.min(area.y1, y1 + 2 * r + 1) };

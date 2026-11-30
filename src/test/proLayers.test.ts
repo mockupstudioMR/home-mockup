@@ -99,6 +99,17 @@ describe("PRO layers", () => {
     expect(Math.abs(r - mustard[0]) + Math.abs(g - mustard[1])).toBeLessThan(20);
   });
 
+  it("a darkening between two pieces is drawn once, not by both their shadows", () => {
+    // two boxes on the floor (x 20–30 and 40–50, y 44–52) with the floor between them darkened to 60%
+    const inA = (x: number, y: number) => x >= 20 && x < 30 && y >= 44 && y < 52, inB = (x: number, y: number) => x >= 40 && x < 50 && y >= 44 && y < 52;
+    const col: [number, number, number] = [60, 90, 120];
+    const shot = fill((x, y) => (inA(x, y) || inB(x, y) ? col : x >= 30 && x < 40 && y >= 44 && y < 52 ? (oak.map((v) => Math.round(v * 0.6)) as [number, number, number]) : room(terracotta)(x, y)));
+    const a = proPiece(shot, plate, maskOf(inA), box(21, 45, 29, 51), box(8, 34, 42, 60), maskOf(inB));
+    const b = proPiece(shot, plate, maskOf(inB), box(41, 45, 49, 51), box(28, 34, 62, 60), maskOf(inA));
+    const out = drawPro(drawPro(plate, a), b);
+    for (const x of [31, 35, 38]) expect(Math.abs(px(out, x, 48)[0] - px(shot, x, 48)[0])).toBeLessThan(15);
+  });
+
   it("an outline two pixels past the piece brings no ring of the old floor with it", () => {
     // a low box (x 30–50, y 44–54) on the oak floor; its outline runs 2 px past it on every side, as segmentation
     // and the gap closing do: both rings of floor are left out, so the new floor shows right up to the box
