@@ -1,6 +1,6 @@
 /**
- * Every layer of every made wall picture, in one ZIP ("Download all layers" on the walls screen, for everyone),
- * so a wall can be used or checked file by file.
+ * The layers of a made wall picture, in one ZIP ("Download layers" under each wall on the walls screen, for
+ * everyone), so a wall can be used or checked file by file.
  * One folder per picture (wall-A … wall-D, whole-room), each with:
  *   manifest.json                 the Generator PRO manifest as published
  *   00-empty-room.* / 00-photo.*  the background the layers are drawn on, and the photo they were cut from
@@ -87,8 +87,9 @@ function filesOf(folder: string, m: Manifest, scene: WallScene) {
 }
 
 /**
- * Fetches every layer of every picture that has a manifest and downloads them as one ZIP.
- * Returns how many files went in and which could not be fetched.
+ * Fetches every layer of every picture given (one wall, or several) that has a manifest and downloads them as one
+ * ZIP. Returns how many files went in, which could not be fetched, and the ZIP's address and name (to offer as a
+ * link too).
  */
 export async function downloadWallLayers(scenes: Partial<Record<Pic, WallScene>>, onProgress?: (done: number, total: number) => void, stored: StoredFiles = storedFiles) {
   const { default: JSZip } = await import("jszip");
@@ -153,12 +154,26 @@ export async function downloadWallLayers(scenes: Partial<Record<Pic, WallScene>>
 
   const blob = await zip.generateAsync({ type: "blob" });
   const stamp = new Date().toISOString().slice(0, 16).replace(/[-:T]/g, "");
+  const only = (Object.keys(FOLDER) as Pic[]).filter((p) => scenes[p]);
+  const name = `${only.length === 1 ? FOLDER[only[0]] : "room"}-layers-${stamp}.zip`;
+  const url = saveFile(blob, name);
+  return { files: added, missing: Object.values(missing).flat(), url, name, size: blob.size };
+}
+
+/**
+ * Starts the download of a file made in the browser and returns its address. Some browsers (Safari, an app in a
+ * frame) drop a download started long after the click, as packing takes a while: the caller keeps the address
+ * on a real link the person can tap, so it stays valid until the page goes (it is not revoked here).
+ */
+export function saveFile(blob: Blob, name: string): string {
+  const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
-  a.download = `room-layers-${stamp}.zip`;
+  a.href = url;
+  a.download = name;
+  a.rel = "noopener";
+  a.style.display = "none";
   document.body.appendChild(a);
   a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
-  return { files: added, missing: Object.values(missing).flat() };
+  setTimeout(() => a.remove(), 0);
+  return url;
 }

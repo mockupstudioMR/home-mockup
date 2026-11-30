@@ -70,19 +70,19 @@ function RoomPictures() {
   const { status, progress, running, start, stop, ready, scenes } = useRoomPictures(true);
   const all = [...WALLS, "room"] as const;
   const again = all.filter((w) => status(w) !== "ready" && status(w) !== "making" && status(w) !== "waiting");
-  // anyone can download every layer of every made picture as one ZIP (see downloadLayers.ts)
-  const made = all.some((w) => scenes[w]);
-  const [packing, setPacking] = useState<{ done: number; total: number } | null>(null);
-  const [packNote, setPackNote] = useState("");
-  const downloadAll = async () => {
-    setPacking({ done: 0, total: 0 }); setPackNote("");
+  // anyone can download one picture's layers as a ZIP (see downloadLayers.ts)
+  type Pack = { busy?: { done: number; total: number }; note?: string; url?: string; name?: string; size?: number };
+  const [packs, setPacks] = useState<Partial<Record<(typeof all)[number], Pack>>>({});
+  const setPack = (w: (typeof all)[number], p: Pack) => setPacks((o) => ({ ...o, [w]: p }));
+  const downloadOne = async (w: (typeof all)[number]) => {
+    const old = packs[w]?.url;
+    if (old) URL.revokeObjectURL(old);
+    setPack(w, { busy: { done: 0, total: 0 } });
     try {
-      const r = await downloadWallLayers(scenes, (done, total) => setPacking({ done, total }));
-      setPackNote(r.missing.length ? `${r.files} files downloaded, ${r.missing.length} could not be fetched (listed in MISSING.txt).` : `${r.files} files downloaded.`);
+      const r = await downloadWallLayers({ [w]: scenes[w] }, (done, total) => setPack(w, { busy: { done, total } }));
+      setPack(w, { url: r.url, name: r.name, size: r.size, note: r.missing.length ? `${r.files} files, ${r.missing.length} could not be fetched (listed in MISSING.txt).` : `${r.files} files.` });
     } catch (e) {
-      setPackNote((e as Error).message || "The layers could not be downloaded.");
-    } finally {
-      setPacking(null);
+      setPack(w, { note: (e as Error).message || "The layers could not be downloaded." });
     }
   };
   return (
@@ -99,14 +99,6 @@ function RoomPictures() {
         ) : null}
       </div>
       {ready !== true && <p className="small" role="note">{ready}</p>}
-      {made && (
-        <div className="wo-pics-debug">
-          <button type="button" className="link-btn" onClick={downloadAll} disabled={!!packing}>
-            {packing ? `Packing layers · ${packing.done} of ${packing.total || "…"}` : "Download all layers"}
-          </button>
-          {packNote && <span className="small" role="status">{packNote}</span>}
-        </div>
-      )}
       <ul className="wo-pics-l">
         {all.map((w) => {
           const st = status(w);
@@ -123,6 +115,18 @@ function RoomPictures() {
                 </span>
               </Go>
               {p && <span className="bar" aria-hidden="true"><span style={{ width: `${Math.max(4, (p.done / Math.max(1, p.total)) * 100)}%` }} /></span>}
+              {scenes[w] && st !== "making" && (() => {
+                const k = packs[w] ?? {};
+                return (
+                  <div className="wo-pics-dl">
+                    <button type="button" className="link-btn" onClick={() => downloadOne(w)} disabled={!!k.busy}>
+                      {k.busy ? `Packing layers · ${k.busy.done} of ${k.busy.total || "…"}` : "Download layers"}
+                    </button>
+                    {k.url && <a href={k.url} download={k.name}>Not downloaded? Save the ZIP ({Math.max(1, Math.round((k.size ?? 0) / 1e6))} MB)</a>}
+                    {k.note && <small role="status">{k.note}</small>}
+                  </div>
+                );
+              })()}
             </li>
           );
         })}

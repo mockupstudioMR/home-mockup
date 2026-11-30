@@ -51,6 +51,23 @@ describe("download all layers (debug)", () => {
     expect(list).toMatch(/1-as-it-is: no shadow \(see-through\) {2}· {2}empty/);
     expect(await zip.file("wall-A/MISSING.txt")!.async("string")).toMatch(/2-linen-sofa-thumb\.jpg/);
     expect(r.missing).toHaveLength(2); // the missing thumbnail, once per picture
+    expect(r.name).toMatch(/^room-layers-\d{12}\.zip$/);
+  });
+
+  it("one wall: a ZIP named after it, with only its own layers, and a link to save it again", async () => {
+    let saved: Blob | null = null;
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => (url.endsWith("manifest.json") ? new Response(JSON.stringify(manifest)) : new Response(new Uint8Array([1, 2, 3])))));
+    URL.createObjectURL = vi.fn((b: Blob) => { saved = b; return "blob:wall-a"; }) as typeof URL.createObjectURL;
+    URL.revokeObjectURL = vi.fn();
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    const r = await downloadWallLayers({ A: { status: "ready", key: "a", manifestUrl: base + "manifest.json", at: "2026-11-30" } });
+    expect(click).toHaveBeenCalled();
+    expect(r.name).toMatch(/^wall-A-layers-\d{12}\.zip$/);
+    expect(r.url).toBe("blob:wall-a");
+    expect(URL.revokeObjectURL).not.toHaveBeenCalled(); // the link stays usable
+    expect(r.size).toBe(saved!.size);
+    const zip = await JSZip.loadAsync(await new Promise<ArrayBuffer>((ok) => { const fr = new FileReader(); fr.onload = () => ok(fr.result as ArrayBuffer); fr.readAsArrayBuffer(saved!); }));
+    expect(Object.keys(zip.files).every((n) => n.startsWith("wall-A/"))).toBe(true);
   });
 });
 
