@@ -78,9 +78,11 @@ export function proPiece(photo: Rgba, plate: Rgba, mask: Float32Array, core: PxB
   }
   m = fillHoles(keep, w, area);
   if (wall) for (let y = area.y0; y < area.y1; y++) for (let x = area.x0; x < area.x1; x++) { const p = y * w + x; if (wall[p] >= 0.5) m[p] = 0; }
-  // a hard edge one pixel inside the outline: the photo's mixed edge pixel (part piece, part old wall) is left out,
-  // but an edge pixel that is clearly the piece stays, so thin legs, frames and rockers (2–3 px) survive
-  const alpha = cleanEdge(photo, plate, m, w, area);
+  // a hard edge inside the outline: the photo's mixed edge pixel (part piece, part old wall) is left out, but an
+  // edge pixel that is clearly the piece stays, so thin legs, frames and rockers (2–3 px) survive. Segmentation
+  // outlines run a pixel or two past the piece (and closing them above adds up to r more), so the edge is peeled
+  // ring by ring, r + 1 rings deep: a ring that is the room is dropped, a ring that is the piece stops nothing
+  const alpha = peelEdge(photo, plate, m, w, area, r + 1);
   let inCore = 0, x0 = Infinity, y0 = Infinity, x1 = -1, y1 = -1;
   for (let y = area.y0; y < area.y1; y++) for (let x = area.x0; x < area.x1; x++) if (alpha[y * w + x] >= 0.5) {
     if (x >= core.x0 && x < core.x1 && y >= core.y0 && y < core.y1) inCore++;
@@ -154,6 +156,13 @@ function cleanEdge(photo: Rgba, plate: Rgba, m: Float32Array, w: number, area: P
     }
     if (n ? d >= 20 && d >= 0.75 * (din / n) : d >= 30) out[p] = 1;
   }
+  return out;
+}
+
+/** cleanEdge ring after ring (`rings` deep): drops a band of room round the piece wider than one pixel. */
+export function peelEdge(photo: Rgba, plate: Rgba, m: Float32Array, w: number, area: PxBox, rings: number): Float32Array {
+  let out = m;
+  for (let k = 0; k < rings; k++) out = cleanEdge(photo, plate, out, w, area);
   return out;
 }
 

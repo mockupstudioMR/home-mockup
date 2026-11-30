@@ -1,17 +1,17 @@
 {
- "date": "2026-11-29",
- "commit": "a84b162",
- "score": 97.34,
+ "date": "2026-11-30",
+ "commit": "07e6484",
+ "score": 97.61,
  "walls": {
-  "living-A": 93.12,
+  "living-A": 93.05,
   "living-C": 99.79,
   "dining-A": 99.83,
-  "dining-B": 93.24,
-  "bedroom-A": 99.26,
+  "dining-B": 95.15,
+  "bedroom-A": 98.41,
   "bedroom-C": 97.17,
   "bedroom-D": 99.89,
-  "living-dining-A": 95.36,
-  "living-dining-B": 96.11,
+  "living-dining-A": 95.34,
+  "living-dining-B": 97.79,
   "living-dining-C": 99.67
  }
 }

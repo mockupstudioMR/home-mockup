@@ -98,4 +98,17 @@ describe("PRO layers", () => {
     const [r, g] = px(on, 50, 20); // the mixed edge pixel: the new wall, not the old blend
     expect(Math.abs(r - mustard[0]) + Math.abs(g - mustard[1])).toBeLessThan(20);
   });
+
+  it("an outline two pixels past the piece brings no ring of the old floor with it", () => {
+    // a low box (x 30–50, y 44–54) on the oak floor; its outline runs 2 px past it on every side, as segmentation
+    // and the gap closing do: both rings of floor are left out, so the new floor shows right up to the box
+    const inBox = (x: number, y: number) => x >= 30 && x < 50 && y >= 44 && y < 54;
+    const boxCol: [number, number, number] = [60, 90, 120], walnut: [number, number, number] = [92, 64, 46];
+    const shot = fill((x, y) => (inBox(x, y) ? boxCol : room(terracotta)(x, y)));
+    const outline = maskOf((x, y) => x >= 28 && x < 52 && y >= 42 && y < 56);
+    const piece = proPiece(shot, plate, outline, box(32, 46, 48, 52), box(20, 34, 60, 60));
+    const out = drawPro(fill((x, y) => (y < 40 ? mustard : walnut)), piece);
+    for (const [x, y] of [[28, 48], [29, 48], [51, 50], [40, 42], [40, 43], [40, 55]]) expect([x, y, ...px(out, x, y)]).toEqual([x, y, ...walnut]);
+    for (const [x, y] of [[30, 44], [49, 53], [40, 49]]) expect([x, y, ...px(out, x, y)]).toEqual([x, y, ...boxCol]);
+  });
 });
