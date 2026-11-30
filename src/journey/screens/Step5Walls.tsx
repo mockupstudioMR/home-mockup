@@ -71,7 +71,7 @@ function RoomPictures() {
   const all = [...WALLS, "room"] as const;
   const again = all.filter((w) => status(w) !== "ready" && status(w) !== "making" && status(w) !== "waiting");
   // anyone can download one picture's layers as a ZIP (see downloadLayers.ts)
-  type Pack = { busy?: { done: number; total: number }; note?: string; url?: string; name?: string; size?: number };
+  type Pack = { busy?: { done: number; total: number }; note?: string; url?: string; link?: string; name?: string; size?: number };
   const [packs, setPacks] = useState<Partial<Record<(typeof all)[number], Pack>>>({});
   const setPack = (w: (typeof all)[number], p: Pack) => setPacks((o) => ({ ...o, [w]: p }));
   const downloadOne = async (w: (typeof all)[number]) => {
@@ -80,7 +80,7 @@ function RoomPictures() {
     setPack(w, { busy: { done: 0, total: 0 } });
     try {
       const r = await downloadWallLayers({ [w]: scenes[w] }, (done, total) => setPack(w, { busy: { done, total } }));
-      setPack(w, { url: r.url, name: r.name, size: r.size, note: r.missing.length ? `${r.files} files, ${r.missing.length} could not be fetched (listed in MISSING.txt).` : `${r.files} files.` });
+      setPack(w, { url: r.url, link: r.link, name: r.name, size: r.size, note: r.missing.length ? `${r.files} files, ${r.missing.length} could not be fetched (listed in MISSING.txt).` : `${r.files} files.` });
     } catch (e) {
       setPack(w, { note: (e as Error).message || "The layers could not be downloaded." });
     }
@@ -122,7 +122,7 @@ function RoomPictures() {
                     <button type="button" className="link-btn" onClick={() => downloadOne(w)} disabled={!!k.busy}>
                       {k.busy ? `Packing layers · ${k.busy.done} of ${k.busy.total || "…"}` : "Download layers"}
                     </button>
-                    {k.url && <a href={k.url} download={k.name}>Not downloaded? Save the ZIP ({Math.max(1, Math.round((k.size ?? 0) / 1e6))} MB)</a>}
+                    {k.link && <a href={k.link} download={k.name} target="_blank" rel="noopener noreferrer">Not downloaded? Save the ZIP ({Math.max(1, Math.round((k.size ?? 0) / 1e6))} MB)</a>}
                     {k.note && <small role="status">{k.note}</small>}
                   </div>
                 );

@@ -27,7 +27,7 @@ describe("download all layers (debug)", () => {
     const scene = (key: string): WallScene => ({ status: "ready", key, manifestUrl: base + "manifest.json", at: "2026-11-28" });
     const failed: WallScene = { status: "failed", key: "b", at: "2026-11-28", error: "Your wall's drawing could not be saved: Payload too large." };
     const stored = vi.fn(async () => [{ path: "b-b-mz1/guide.jpg", url: base + "guide.jpg" }]);
-    const r = await downloadWallLayers({ A: scene("a"), room: scene("r"), B: failed }, undefined, stored);
+    const r = await downloadWallLayers({ A: scene("a"), room: scene("r"), B: failed }, undefined, stored, async () => null);
 
     expect(click).toHaveBeenCalledOnce();
     const bytes = await new Promise<ArrayBuffer>((ok) => { const fr = new FileReader(); fr.onload = () => ok(fr.result as ArrayBuffer); fr.readAsArrayBuffer(saved!); });
@@ -52,6 +52,7 @@ describe("download all layers (debug)", () => {
     expect(await zip.file("wall-A/MISSING.txt")!.async("string")).toMatch(/2-linen-sofa-thumb\.jpg/);
     expect(r.missing).toHaveLength(2); // the missing thumbnail, once per picture
     expect(r.name).toMatch(/^room-layers-\d{12}\.zip$/);
+    expect(r.link).toBe("blob:zip"); // nowhere to store it: the browser's own copy
   });
 
   it("one wall: a ZIP named after it, with only its own layers, and a link to save it again", async () => {
@@ -60,7 +61,10 @@ describe("download all layers (debug)", () => {
     URL.createObjectURL = vi.fn((b: Blob) => { saved = b; return "blob:wall-a"; }) as typeof URL.createObjectURL;
     URL.revokeObjectURL = vi.fn();
     const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
-    const r = await downloadWallLayers({ A: { status: "ready", key: "a", manifestUrl: base + "manifest.json", at: "2026-11-30" } });
+    const publish = vi.fn(async (_b: Blob, name: string) => `https://files.example/u/exports/${name}?download=${name}`);
+    const r = await downloadWallLayers({ A: { status: "ready", key: "a", manifestUrl: base + "manifest.json", at: "2026-11-30" } }, undefined, undefined, publish);
+    expect(publish).toHaveBeenCalledOnce();
+    expect(r.link).toBe(`https://files.example/u/exports/${r.name}?download=${r.name}`); // an ordinary link, saved anywhere
     expect(click).toHaveBeenCalled();
     expect(r.name).toMatch(/^wall-A-layers-\d{12}\.zip$/);
     expect(r.url).toBe("blob:wall-a");
@@ -80,7 +84,7 @@ describe("download all layers (debug), nothing finished", () => {
     URL.revokeObjectURL = vi.fn();
     vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
     const failed = (key: string): WallScene => ({ status: "failed", key, at: "", error: "Sign in to make your room's pictures." });
-    await downloadWallLayers({ A: failed("a"), B: failed("b"), room: failed("r") }, undefined, async () => []);
+    await downloadWallLayers({ A: failed("a"), B: failed("b"), room: failed("r") }, undefined, async () => [], async () => null);
     const bytes = await new Promise<ArrayBuffer>((ok) => { const fr = new FileReader(); fr.onload = () => ok(fr.result as ArrayBuffer); fr.readAsArrayBuffer(saved!); });
     const zip = await JSZip.loadAsync(bytes);
     expect(await zip.file("whole-room/status.txt")!.async("string")).toMatch(/Sign in/);

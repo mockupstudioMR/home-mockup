@@ -91,7 +91,7 @@ function filesOf(folder: string, m: Manifest, scene: WallScene) {
  * ZIP. Returns how many files went in, which could not be fetched, and the ZIP's address and name (to offer as a
  * link too).
  */
-export async function downloadWallLayers(scenes: Partial<Record<Pic, WallScene>>, onProgress?: (done: number, total: number) => void, stored: StoredFiles = storedFiles) {
+export async function downloadWallLayers(scenes: Partial<Record<Pic, WallScene>>, onProgress?: (done: number, total: number) => void, stored: StoredFiles = storedFiles, publish: Publish = publishZip) {
   const { default: JSZip } = await import("jszip");
   const zip = new JSZip();
   const jobs: [string, string][] = [];
@@ -157,8 +157,26 @@ export async function downloadWallLayers(scenes: Partial<Record<Pic, WallScene>>
   const only = (Object.keys(FOLDER) as Pic[]).filter((p) => scenes[p]);
   const name = `${only.length === 1 ? FOLDER[only[0]] : "room"}-layers-${stamp}.zip`;
   const url = saveFile(blob, name);
-  return { files: added, missing: Object.values(missing).flat(), url, name, size: blob.size };
+  // a real web address for the same ZIP: a blob address can't be saved in an app added to the home screen, in a
+  // page shown in a frame, or once Safari has dropped the download; an ordinary link downloads everywhere
+  const link = await publish(blob, name).catch(() => null);
+  return { files: added, missing: Object.values(missing).flat(), url, link: link ?? url, name, size: blob.size };
 }
+
+/** Stores a ZIP where the person can fetch it with an ordinary link; returns that link (it downloads, not opens). */
+export type Publish = (blob: Blob, name: string) => Promise<string | null>;
+
+/** The person's own `<user>/exports/` folder in the public pictures bucket, as a download link. */
+export const publishZip: Publish = async (blob, name) => {
+  const { data: u } = await supabase.auth.getUser();
+  const uid = u.user?.id;
+  if (!uid) return null;
+  const bucket = supabase.storage.from("design-images");
+  const path = `${uid}/exports/${name}`;
+  const { error } = await bucket.upload(path, blob, { contentType: "application/zip", upsert: true });
+  if (error) return null;
+  return bucket.getPublicUrl(path, { download: name }).data.publicUrl as string;
+};
 
 /**
  * Starts the download of a file made in the browser and returns its address. Some browsers (Safari, an app in a
