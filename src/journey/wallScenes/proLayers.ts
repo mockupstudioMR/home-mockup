@@ -272,8 +272,10 @@ export function drawPro(under: Rgba, piece: { shadow: Rgba; colour: Rgba }): Rgb
  * Grows a surface by its own colours: sampled from `isSource` pixels (rows from `yMin` down), grouped into a few
  * colours (patterns work), then grown from those pixels into `canTake` pixels of the same colours with small
  * steps between neighbours, so an object's edge stops it. Returns the pixels taken (0/1).
+ * `alsoIn` (optional, same size): a pixel is taken only where this picture shows the surface's colours too (the
+ * empty room: a piece in the rug's colour stands where the empty room shows the bare floor or wall).
  */
-export function growByColours(img: Rgba, isSource: (p: number) => boolean, canTake: (p: number) => boolean, area: PxBox, yMin: number): Float32Array {
+export function growByColours(img: Rgba, isSource: (p: number) => boolean, canTake: (p: number) => boolean, area: PxBox, yMin: number, alsoIn?: Rgba): Float32Array {
   const { width: w, data: d } = img;
   const out = new Float32Array(w * img.height);
   const samples: number[][] = [];
@@ -299,18 +301,31 @@ export function growByColours(img: Rgba, isSource: (p: number) => boolean, canTa
   for (const s of samples) spread += Math.sqrt(Math.min(...cs.map((c) => (c[0] - s[0]) ** 2 + (c[1] - s[1]) ** 2 + (c[2] - s[2]) ** 2)));
   const T = Math.max(18, Math.min(40, (spread / samples.length) * 2.2));
   const near = (p: number) => { const i = p * 4; return Math.min(...cs.map((c) => (c[0] - d[i]) ** 2 + (c[1] - d[i + 1]) ** 2 + (c[2] - d[i + 2]) ** 2)) < T * T; };
+  // the empty room is a separate picture (unshaded, never pixel-exact): the same surface colour, a wider tolerance
+  const e = alsoIn?.data, T2 = (T * 1.5) ** 2;
+  const there = (p: number) => {
+    if (!e) return true;
+    const i = p * 4;
+    let bi = 0, bd = Infinity;
+    cs.forEach((c, k) => { const dd = (c[0] - d[i]) ** 2 + (c[1] - d[i + 1]) ** 2 + (c[2] - d[i + 2]) ** 2; if (dd < bd) { bd = dd; bi = k; } });
+    // the same colour of the surface (the rug, not the floor beside it), in shadow or not: the photo's floor under
+    // a table is darker than the empty room's
+    const c = cs[bi], ee = e[i] ** 2 + e[i + 1] ** 2 + e[i + 2] ** 2;
+    const k = ee ? Math.min(1.1, Math.max(0.3, (c[0] * e[i] + c[1] * e[i + 1] + c[2] * e[i + 2]) / ee)) : 1;
+    return (c[0] - k * e[i]) ** 2 + (c[1] - k * e[i + 1]) ** 2 + (c[2] - k * e[i + 2]) ** 2 < T2;
+  };
   const step = (p: number, q: number) => Math.max(Math.abs(d[p * 4] - d[q * 4]), Math.abs(d[p * 4 + 1] - d[q * 4 + 1]), Math.abs(d[p * 4 + 2] - d[q * 4 + 2]));
   const STEP = Math.max(16, Math.min(34, T));
   const stack: number[] = [];
   for (let y = Math.max(area.y0 + 1, y0); y < area.y1 - 1; y++) for (let x = area.x0 + 1; x < area.x1 - 1; x++) {
     const p = y * w + x;
     if (!isSource(p)) continue;
-    for (const q of [p - 1, p + 1, p - w, p + w]) if (!out[q] && canTake(q) && near(q) && step(p, q) <= STEP) { out[q] = 1; stack.push(q); }
+    for (const q of [p - 1, p + 1, p - w, p + w]) if (!out[q] && canTake(q) && near(q) && there(q) && step(p, q) <= STEP) { out[q] = 1; stack.push(q); }
   }
   while (stack.length) {
     const p = stack.pop()!, x = p % w, y = (p - x) / w;
     for (const q of [x > area.x0 ? p - 1 : -1, x < area.x1 - 1 ? p + 1 : -1, y > y0 ? p - w : -1, y < area.y1 - 1 ? p + w : -1]) {
-      if (q >= 0 && !out[q] && canTake(q) && near(q) && step(p, q) <= STEP) { out[q] = 1; stack.push(q); }
+      if (q >= 0 && !out[q] && canTake(q) && near(q) && there(q) && step(p, q) <= STEP) { out[q] = 1; stack.push(q); }
     }
   }
   return out;
@@ -322,16 +337,18 @@ export function growByColours(img: Rgba, isSource: (p: number) => boolean, canTa
  * colours (growByColours), sampled just outside the piece and grown into the lower part of its outline.
  * Returns the pixels to take out (0/1).
  *
- * `blob`: the piece's outline; `surface`: where the floor or rugs are (0–1); `others`: other standing pieces.
+ * `blob`: the piece's outline; `surface`: where the floor or rugs are (0–1); `others`: other standing pieces;
+ * `plate` (optional): the empty room. Only where it shows the floor or rug too is a pixel taken, so a piece in the
+ * rug's colours (an armchair at the rug's edge) keeps its lower part.
  */
-export function flatIntrusion(img: Rgba, blob: Float32Array, surface: Float32Array, others: Float32Array | undefined, area: PxBox): Float32Array {
+export function flatIntrusion(img: Rgba, blob: Float32Array, surface: Float32Array, others: Float32Array | undefined, area: PxBox, plate?: Rgba): Float32Array {
   const w = img.width;
   let by0 = Infinity, by1 = -1;
   for (let y = area.y0; y < area.y1; y++) for (let x = area.x0; x < area.x1; x++) if (blob[y * w + x] >= 0.5) { by0 = Math.min(by0, y); by1 = Math.max(by1, y); }
   if (by1 < 0) return new Float32Array(blob.length);
   const low = Math.round(by0 + (by1 - by0) * 0.4);
   const free = (p: number) => blob[p] < 0.5 && surface[p] >= 0.5 && !(others && others[p] >= 0.5);
-  return growByColours(img, free, (p) => blob[p] >= 0.5, area, low);
+  return growByColours(img, free, (p) => blob[p] >= 0.5, area, low, plate);
 }
 
 /**
@@ -342,7 +359,7 @@ export function flatIntrusion(img: Rgba, blob: Float32Array, surface: Float32Arr
  * layer quality benchmark (quality/), so the benchmark measures the app's own code. Returns 0/1 per pixel.
  */
 export function notPieceMask(img: Rgba, plate: Rgba, blob: Float32Array, area: PxBox, wall: Float32Array, o: { flat?: boolean; surface: Float32Array; standingOthers?: Float32Array; anyPiece?: Uint8Array }): Float32Array {
-  const flat = o.flat ? new Float32Array(blob.length) : flatIntrusion(img, blob, o.surface, o.standingOthers, area);
+  const flat = o.flat ? new Float32Array(blob.length) : flatIntrusion(img, blob, o.surface, o.standingOthers, area, plate);
   const sum = [0, 0, 0, 0, 0, 0];
   for (let p = 0; p < wall.length; p += 3) {
     if (wall[p] < 0.5 || o.anyPiece?.[p]) continue;

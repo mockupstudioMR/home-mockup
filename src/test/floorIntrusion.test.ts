@@ -58,3 +58,25 @@ describe("a rug in a new colour", () => {
     expect(at(24, 40)).toEqual([70, 45, 30]);
   });
 });
+
+describe("a piece in the rug's colours, beside the rug", () => {
+  // a terracotta armchair (x 4–20, y 20–46) on the oak floor, the terracotta rug starting at x 18 right beside it
+  const floor = (x: number, y: number): [number, number, number] => [150 + noise(x, y) / 2, 110 + noise(y, x) / 2, 80];
+  const onRug = (x: number) => x >= 18;
+  const chair = (x: number, y: number) => x >= 4 && x < 20 && y >= 20 && y < 46;
+  const room = (x: number, y: number) => (y < 14 ? [214, 204, 190] as [number, number, number] : onRug(x) ? rug(x, y) : floor(x, y));
+  const photo2 = fill((x, y) => (chair(x, y) ? [188 + noise(x, y), 108 + noise(y, x), 96] : room(x, y)));
+  const plate2 = fill(room);
+  const blob2 = mask((x, y) => x >= 2 && x < 22 && y >= 18 && y < 48);
+  it("keeps its lower part where the empty room shows the bare floor", () => {
+    const out = flatIntrusion(photo2, blob2, surface, undefined, area, plate2);
+    expect(out[40 * W + 10]).toBe(0);
+    expect(out[44 * W + 6]).toBe(0);
+  });
+  it("still finds the rug between a table's legs, also when the rug there is in shadow", () => {
+    const shadowed = fill((x, y) => (table(x, y) ? [70, 45, 30] : rug(x, y).map((v) => (y > 26 && x > 26 && x < 54 ? v * 0.6 : v)) as [number, number, number]));
+    const out = flatIntrusion(shadowed, blob, surface, undefined, area, plate);
+    expect(out[40 * W + 40]).toBe(1);
+    expect(out[40 * W + 24]).toBe(0);
+  });
+});
