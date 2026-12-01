@@ -1,3 +1,5 @@
 {"date":"2026-11-29","commit":"a84b162","score":97.34,"metrics":{"wrongOwner":6.42,"orderInversion":0,"overlapPieces":1.7,"overlapRoom":2.25,"missing":2.75,"doubleCover":1.65,"shadowOnFront":0.38,"compositeError":0.57}}
 {"date":"2026-11-30","commit":"07e6484","score":97.33,"metrics":{"wrongOwner":6.15,"orderInversion":0,"overlapPieces":2.48,"overlapRoom":2.84,"missing":1.56,"doubleCover":2.76,"shadowOnFront":1.18,"compositeError":0.49}}
 {"date":"2026-11-30","commit":"f081d88","score":98.37,"metrics":{"wrongOwner":3.79,"orderInversion":0,"overlapPieces":1.28,"overlapRoom":1.19,"missing":1.56,"doubleCover":1.33,"shadowOnFront":0.59,"compositeError":0.45}}
+{"date":"2026-12-01","commit":"b739a26","score":98.37,"metrics":{"wrongOwner":3.79,"orderInversion":0,"overlapPieces":1.28,"overlapRoom":1.19,"missing":1.56,"doubleCover":1.33,"shadowOnFront":0.59,"compositeError":0.45}}
+{"date":"2026-12-01","commit":"ffde5b1","score":99.31,"metrics":{"wrongOwner":1.82,"orderInversion":0,"overlapPieces":0.16,"overlapRoom":0.23,"missing":0.9,"doubleCover":0.13,"shadowOnFront":0.06,"compositeError":0.42}}
