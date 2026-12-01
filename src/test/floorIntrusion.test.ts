@@ -80,3 +80,24 @@ describe("a piece in the rug's colours, beside the rug", () => {
     expect(out[40 * W + 24]).toBe(0);
   });
 });
+
+describe("the floor in a deep shadow under a piece", () => {
+  // an oak floor; under the table (between its legs) a soft shadow, down to 30% at the back: darker than any floor
+  // colour seen round the table
+  const oak = (x: number, y: number): [number, number, number] => [150 + noise(x, y) / 2, 110 + noise(y, x) / 2, 80 + noise(x + 3, y) / 2];
+  const shade = (x: number, y: number) => (y >= 26 && y < 48 && x >= 18 && x < 62 ? Math.min(1, 0.3 + Math.max(0, y - 38) * 0.07) : 1);
+  const plate3 = fill(oak);
+  const withTable = (c: [number, number, number]) => fill((x, y) => (table(x, y) ? c : oak(x, y).map((v) => v * shade(x, y)) as [number, number, number]));
+  it("is taken out of a table that doesn't look like the floor", () => {
+    const out = flatIntrusion(withTable([150, 60, 90]), blob, surface, undefined, area, plate3);
+    expect(out[40 * W + 40]).toBe(1);
+    expect(out[32 * W + 40]).toBe(1); // 30%
+    expect(out[40 * W + 21]).toBe(1); // right beside a leg
+    expect(out[40 * W + 24]).toBe(0); // the leg
+  });
+  it("is left alone for a dark wood table on the oak floor, so its legs are never taken", () => {
+    const out = flatIntrusion(withTable([60, 44, 32]), blob, surface, undefined, area, plate3);
+    expect(out[40 * W + 24]).toBe(0);
+    expect(out[40 * W + 56]).toBe(0);
+  });
+});

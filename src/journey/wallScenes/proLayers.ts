@@ -187,7 +187,7 @@ function shaded(photo: Rgba, plate: Rgba, p: number): number {
   if (k < SHADOW_MIN || k > 0.97) return Infinity; // not darker than the room: no shadow (the edge rule decides)
   return Math.max(Math.abs(a[i] - k * b[i]), Math.abs(a[i + 1] - k * b[i + 1]), Math.abs(a[i + 2] - k * b[i + 2]));
 }
-const SHADOW_MIN = 0.45, SHADED_ROOM = 8;
+const SHADOW_MIN = 0.45, SHADED_ROOM = 8, DEEP_SHADOW = 0.2;
 
 /** A few colours that sum up a set of pixels (k-means on up to ~6000 samples). */
 function paletteOf(img: Rgba, pick: (p: number) => boolean, area: PxBox): number[][] {
@@ -316,16 +316,36 @@ export function growByColours(img: Rgba, isSource: (p: number) => boolean, canTa
   };
   const step = (p: number, q: number) => Math.max(Math.abs(d[p * 4] - d[q * 4]), Math.abs(d[p * 4 + 1] - d[q * 4 + 1]), Math.abs(d[p * 4 + 2] - d[q * 4 + 2]));
   const STEP = Math.max(16, Math.min(34, T));
+  // with the empty room: the surface in a deep shadow (darker than any colour sampled round the piece, where two
+  // pieces' shadows meet under a table) is taken too, where the photo is the empty room there evenly darkened and
+  // the empty room shows the surface; but never a pixel in the piece's own colours (dark wood legs on an oak floor
+  // look like the floor in shadow), taken from what the photo shows inside the outline that isn't the surface
+  const scaledOff = (a: ArrayLike<number>, i: number, c: ArrayLike<number>, j: number) => {
+    const cc = c[j] ** 2 + c[j + 1] ** 2 + c[j + 2] ** 2;
+    if (!cc) return Infinity;
+    const k = (a[i] * c[j] + a[i + 1] * c[j + 1] + a[i + 2] * c[j + 2]) / cc;
+    if (k < DEEP_SHADOW || k > 0.97) return Infinity;
+    return Math.max(Math.abs(a[i] - k * c[j]), Math.abs(a[i + 1] - k * c[j + 1]), Math.abs(a[i + 2] - k * c[j + 2]));
+  };
+  const plateShows = (i: number) => Math.min(...cs.map((c) => (c[0] - e![i]) ** 2 + (c[1] - e![i + 1]) ** 2 + (c[2] - e![i + 2]) ** 2)) < T2;
+  const shadowed = (p: number) => { const i = p * 4; return scaledOff(d, i, e!, i) <= 1.5 * SHADED_ROOM && plateShows(i); };
+  const own = e ? paletteOf(img, (p) => canTake(p) && !(near(p) && there(p)) && !shadowed(p), area) : [];
+  const darker = (p: number) => {
+    if (!own.length || !shadowed(p)) return false;
+    const i = p * 4;
+    return Math.min(...own.map((c) => (c[0] - d[i]) ** 2 + (c[1] - d[i + 1]) ** 2 + (c[2] - d[i + 2]) ** 2)) >= T * T;
+  };
+  const ok = (q: number) => canTake(q) && ((near(q) && there(q)) || darker(q));
   const stack: number[] = [];
   for (let y = Math.max(area.y0 + 1, y0); y < area.y1 - 1; y++) for (let x = area.x0 + 1; x < area.x1 - 1; x++) {
     const p = y * w + x;
     if (!isSource(p)) continue;
-    for (const q of [p - 1, p + 1, p - w, p + w]) if (!out[q] && canTake(q) && near(q) && there(q) && step(p, q) <= STEP) { out[q] = 1; stack.push(q); }
+    for (const q of [p - 1, p + 1, p - w, p + w]) if (!out[q] && ok(q) && step(p, q) <= STEP) { out[q] = 1; stack.push(q); }
   }
   while (stack.length) {
     const p = stack.pop()!, x = p % w, y = (p - x) / w;
     for (const q of [x > area.x0 ? p - 1 : -1, x < area.x1 - 1 ? p + 1 : -1, y > y0 ? p - w : -1, y < area.y1 - 1 ? p + w : -1]) {
-      if (q >= 0 && !out[q] && canTake(q) && near(q) && there(q) && step(p, q) <= STEP) { out[q] = 1; stack.push(q); }
+      if (q >= 0 && !out[q] && ok(q) && step(p, q) <= STEP) { out[q] = 1; stack.push(q); }
     }
   }
   return out;
