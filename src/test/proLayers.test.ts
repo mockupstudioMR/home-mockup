@@ -137,6 +137,32 @@ describe("PRO layers", () => {
     expect(t2.alpha[40 * W + 53]).toBe(1);
   });
 
+  it("two chairs alike, one behind the other: the rims where their outlines overlap are split between them", () => {
+    // the same blue chairs: the far one x 30–44, the near one x 42–58 in front of it (both y 30–52); the far
+    // chair's outline runs 2 px past what shows of it (to x 46), the near one's 2 px past it (from x 40)
+    const blue: [number, number, number] = [70, 105, 125];
+    const inNear = (x: number, y: number) => x >= 42 && x < 58 && y >= 30 && y < 52;
+    const inFar = (x: number, y: number) => x >= 30 && x < 42 && y >= 30 && y < 52;
+    const shot = fill((x, y) => (inNear(x, y) || inFar(x, y) ? blue : room(terracotta)(x, y)));
+    const nearBlob = maskOf((x, y) => x >= 40 && x < 60 && y >= 28 && y < 54), farBlob = maskOf((x, y) => x >= 28 && x < 44 && y >= 28 && y < 54);
+    const near = proPiece(shot, plate, nearBlob, box(43, 31, 57, 51), box(20, 18, 70, 58), farBlob);
+    const far = proPiece(shot, plate, farBlob, box(31, 31, 41, 51), box(14, 18, 64, 58), nearBlob);
+    for (const x of [40, 41]) expect([x, near.alpha[40 * W + x], far.alpha[40 * W + x]]).toEqual([x, 0, 1]); // the far chair
+    for (const x of [42, 43]) expect([x, near.alpha[40 * W + x], far.alpha[40 * W + x]]).toEqual([x, 1, 0]); // the near chair
+    expect(near.alpha[40 * W + 50]).toBe(1);
+    expect(far.alpha[40 * W + 35]).toBe(1);
+  });
+
+  it("a leg in front of a piece in the same colours stays with its own piece", () => {
+    // a blue chair's leg (x 40–42, y 30–56) in front of a blue sideboard (x 20–60, y 20–44), deep inside its outline
+    const blue: [number, number, number] = [70, 105, 125];
+    const inLeg = (x: number, y: number) => x >= 40 && x < 42 && y >= 30 && y < 56;
+    const shot = fill((x, y) => (inLeg(x, y) || (x >= 20 && x < 60 && y >= 20 && y < 44) ? blue : room(terracotta)(x, y)));
+    const legBlob = maskOf((x, y) => x >= 38 && x < 44 && y >= 28 && y < 58), boardBlob = maskOf((x, y) => x >= 18 && x < 62 && y >= 18 && y < 46);
+    const leg = proPiece(shot, plate, legBlob, box(39, 30, 43, 56), box(30, 22, 52, 59), boardBlob);
+    for (const y of [32, 38, 50]) expect([y, leg.alpha[y * W + 40], leg.alpha[y * W + 41]]).toEqual([y, 1, 1]);
+  });
+
   it("an outline two pixels past the piece brings no ring of the old floor with it", () => {
     // a low box (x 30–50, y 44–54) on the oak floor; its outline runs 2 px past it on every side, as segmentation
     // and the gap closing do: both rings of floor are left out, so the new floor shows right up to the box

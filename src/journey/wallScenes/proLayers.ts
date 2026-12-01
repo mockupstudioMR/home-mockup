@@ -79,6 +79,7 @@ export function proPiece(photo: Rgba, plate: Rgba, mask: Float32Array, core: PxB
   m = fillHoles(keep, w, area);
   if (wall) for (let y = area.y0; y < area.y1; y++) for (let x = area.x0; x < area.x1; x++) { const p = y * w + x; if (wall[p] >= 0.5) m[p] = 0; }
   if (others) m = dropOthersColours(photo, m, others, w, area);
+  if (others) m = splitOverlap(photo, m, others, w, area, r + 2);
   // a hard edge inside the outline: the photo's mixed edge pixel (part piece, part old wall) is left out, but an
   // edge pixel that is clearly the piece stays, so thin legs, frames and rockers (2–3 px) survive. Segmentation
   // outlines run a pixel or two past the piece (and closing them above adds up to r more), so the edge is peeled
@@ -225,6 +226,28 @@ function dropOthersColours(photo: Rgba, m: Float32Array, others: Float32Array, w
     if (m[p] < 0.5 || others[p] < 0.5) continue;
     const dOwn = dist(own, p * 4), dOth = dist(oth, p * 4);
     if (dOwn > 30 && dOth * 2 < dOwn) out[p] = 0;
+  }
+  return out;
+}
+
+/**
+ * Where this outline and another one overlap only by their rims (outlines run a pixel or two past their pieces,
+ * and pieces in the same colours can't be told apart by colour), the band is split down its middle: a pixel nearer
+ * to this outline's border than to the other's goes to the other piece. Only within `rim` of this border and 2 ×
+ * `rim` of the other's, so a leg standing in front of another piece (deep inside its outline) is never taken, and
+ * only a pixel in the other piece's colours (where colours tell the pieces apart, dropOthersColours has decided).
+ */
+function splitOverlap(photo: Rgba, m: Float32Array, others: Float32Array, w: number, area: PxBox, rim: number): Float32Array {
+  const oth = paletteOf(photo, (p) => others[p] >= 0.5 && m[p] < 0.5, area);
+  if (!oth.length) return m;
+  const d = photo.data, likeOther = (i: number) => Math.min(...oth.map((c) => (c[0] - d[i]) ** 2 + (c[1] - d[i + 1]) ** 2 + (c[2] - d[i + 2]) ** 2)) <= 30 * 30;
+  const outside = (a: Float32Array) => a.map((v) => (v >= 0.5 ? 0 : 1));
+  const dIn = distanceTo(outside(m), w, area), dOther = distanceTo(outside(others), w, area);
+  const out = new Float32Array(m);
+  for (let y = area.y0; y < area.y1; y++) for (let x = area.x0; x < area.x1; x++) {
+    const p = y * w + x;
+    if (m[p] < 0.5 || others[p] < 0.5) continue;
+    if (dIn[p] <= rim && dOther[p] <= 2 * rim && dOther[p] > dIn[p] && likeOther(p * 4)) out[p] = 0;
   }
   return out;
 }
