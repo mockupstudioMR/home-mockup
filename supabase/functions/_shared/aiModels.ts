@@ -13,11 +13,12 @@
  * A function can add `hm: { mask, size, background, quality }` to its request body for GPT Image: the mask
  * limits an edit to one area. The field is removed before anything is sent.
  *
- * Direct to the providers: with GEMINI_API_KEY (Google AI Studio) and/or OPENAI_API_KEY set as function secrets,
- * calls for Google and OpenAI models go straight to Google and OpenAI, billed there, not through Lovable. Without
- * them, or when a direct call fails, the Lovable gateway is used as before (while LOVABLE_API_KEY exists).
- * Order for each call: the new model directly, the new model through Lovable, the old model directly, the old
- * model through Lovable.
+ * Direct to the providers, never through Lovable: with GEMINI_API_KEY (Google AI Studio) and OPENAI_API_KEY set
+ * as function secrets, every call goes straight to Google or OpenAI, billed there. Every model in MODELS is a
+ * Google or OpenAI model, so nothing needs the Lovable gateway (December 2026: Lovable's AI credits ran out and
+ * the app is moving off Lovable). Order for each call: the new model directly, then the old model directly.
+ * A call whose provider has no key answers 503 with the secret to set, instead of quietly spending Lovable credits.
+ * The Lovable gateway comes back as a last resort only with the secret ALLOW_LOVABLE_AI=1 (and LOVABLE_API_KEY).
  *
  * Imported by `language.ts`, so every function that imports that first gets it.
  */
@@ -39,8 +40,8 @@ export const MODELS = {
   cutout: "openai/gpt-image-2.5-flare",
   /** quick drafts: scene previews, highlight pictures, showroom backgrounds */
   draft: "google/gemini-3.1-flash-lite-image",
-  /** shop and retailer post pictures */
-  poster: "bytedance/seedream-5-pro",
+  /** shop and retailer post pictures (Nano Banana Pro: strong typography; was bytedance/seedream, Lovable-only) */
+  poster: "google/gemini-3-pro-image",
 } as const;
 
 const GATEWAY = "https://ai.gateway.lovable.dev";
@@ -96,7 +97,9 @@ async function fromImagesAnswer(res: Response, background?: string): Promise<Res
 // the edge runtime's Deno, read through globalThis so this file also loads in the app's tests
 const denoEnv = () => (globalThis as unknown as { Deno?: { env: { get(k: string): string | undefined; set(k: string, v: string): void } } }).Deno?.env;
 const env = (k: string) => { try { return denoEnv()?.get(k) ?? ""; } catch { return ""; } };
-const keys = () => ({ google: env("GEMINI_API_KEY"), openai: env("OPENAI_API_KEY"), lovable: env("LOVABLE_API_KEY") });
+const keys = () => ({ google: env("GEMINI_API_KEY"), openai: env("OPENAI_API_KEY"), lovable: env("ALLOW_LOVABLE_AI") === "1" ? env("LOVABLE_API_KEY") : "" });
+/** The secret that would let a model's calls through. */
+const secretFor = (model: string) => (provider(model) === "openai" ? "OPENAI_API_KEY" : provider(model) === "google" ? "GEMINI_API_KEY" : `a direct route for ${provider(model)}`);
 // Functions check LOVABLE_API_KEY before calling the AI. Off Lovable, with only direct keys, let them through.
 if (!env("LOVABLE_API_KEY") && (env("GEMINI_API_KEY") || env("OPENAI_API_KEY"))) {
   try { denoEnv()?.set("LOVABLE_API_KEY", "direct"); } catch { /* set LOVABLE_API_KEY to any value as a secret instead */ }
@@ -232,6 +235,12 @@ if (!g.__hmModelsInstalled) {
       { label: `${from} direct`, run: to !== from ? direct(from) : null },
       { label: `${from} via Lovable`, run: lovable(from) },
     ].filter((t) => t.run);
+    if (!tries.length) {
+      // no key for this provider, and Lovable is off: say exactly what's missing instead of failing vaguely
+      const need = [...new Set([secretFor(to), secretFor(from)])].join(" or ");
+      console.error(`[aiModels] no route for ${to}: set ${need} as a function secret`);
+      return new Response(JSON.stringify({ error: `AI is not set up: the function secret ${need} is missing.` }), { status: 503, headers: { "Content-Type": "application/json" } });
+    }
     let last: Response | null = null;
     let lovableBlocked = false;
     for (const [i, t] of tries.entries()) {

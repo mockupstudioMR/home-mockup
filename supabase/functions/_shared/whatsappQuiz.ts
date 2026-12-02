@@ -118,28 +118,37 @@ export function generateToken(): string {
 }
 
 export async function sendWhatsApp(toE164: string, body: string): Promise<string> {
-  const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY");
-  const TWILIO_API_KEY = Deno.env.get("TWILIO_API_KEY");
   const TWILIO_WHATSAPP_FROM = Deno.env.get("TWILIO_WHATSAPP_FROM") ?? "+14155238886"; // Twilio sandbox default
-  if (!LOVABLE_API_KEY) throw new Error("LOVABLE_API_KEY missing");
-  if (!TWILIO_API_KEY) throw new Error("TWILIO_API_KEY missing");
-
-  const res = await fetchWithTimeout("https://connector-gateway.lovable.dev/twilio/Messages.json", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${LOVABLE_API_KEY}`,
-      "X-Connection-Api-Key": TWILIO_API_KEY,
-      "Content-Type": "application/x-www-form-urlencoded",
-    },
-    body: new URLSearchParams({
-      To: `whatsapp:${toE164}`,
-      From: `whatsapp:${TWILIO_WHATSAPP_FROM.startsWith("+") ? TWILIO_WHATSAPP_FROM : "+" + TWILIO_WHATSAPP_FROM}`,
-      Body: body,
-    }),
+  const form = new URLSearchParams({
+    To: `whatsapp:${toE164}`,
+    From: `whatsapp:${TWILIO_WHATSAPP_FROM.startsWith("+") ? TWILIO_WHATSAPP_FROM : "+" + TWILIO_WHATSAPP_FROM}`,
+    Body: body,
   });
+  const res = await twilioFetch("/Messages.json", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: form });
   const data = await res.json();
   if (!res.ok) throw new Error(`Twilio error [${res.status}]: ${JSON.stringify(data)}`);
   return data.sid as string;
+}
+
+/**
+ * A Twilio API call for this account, `path` after /2010-04-01/Accounts/{Sid} (e.g. "/Messages.json").
+ * Straight to Twilio with TWILIO_ACCOUNT_SID and TWILIO_AUTH_TOKEN (the same token that checks Twilio's
+ * signatures); through Lovable's Twilio connector only while those aren't set (LOVABLE_API_KEY + TWILIO_API_KEY).
+ */
+export function twilioFetch(path: string, init: RequestInit = {}): Promise<Response> {
+  const sid = Deno.env.get("TWILIO_ACCOUNT_SID"), token = Deno.env.get("TWILIO_AUTH_TOKEN");
+  if (sid && token) {
+    return fetchWithTimeout(`https://api.twilio.com/2010-04-01/Accounts/${sid}${path}`, {
+      ...init, redirect: "follow",
+      headers: { ...(init.headers as Record<string, string> | undefined), Authorization: `Basic ${btoa(`${sid}:${token}`)}` },
+    });
+  }
+  const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY"), TWILIO_API_KEY = Deno.env.get("TWILIO_API_KEY");
+  if (!LOVABLE_API_KEY || !TWILIO_API_KEY) throw new Error("Twilio is not set up: set TWILIO_ACCOUNT_SID and TWILIO_AUTH_TOKEN as function secrets");
+  return fetchWithTimeout(`https://connector-gateway.lovable.dev/twilio${path}`, {
+    ...init, redirect: "follow",
+    headers: { ...(init.headers as Record<string, string> | undefined), Authorization: `Bearer ${LOVABLE_API_KEY}`, "X-Connection-Api-Key": TWILIO_API_KEY },
+  });
 }
 
 export async function advanceAndSend(

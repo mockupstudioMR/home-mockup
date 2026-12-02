@@ -10,7 +10,8 @@ globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) =>
   return answer(url, body);
 }) as typeof fetch;
 // the edge runtime's secrets, as the tests set them
-const secrets: Record<string, string> = { LOVABLE_API_KEY: "lov" };
+// the Lovable gateway is off unless ALLOW_LOVABLE_AI=1; most tests below run it as a stand-in provider
+const secrets: Record<string, string> = { LOVABLE_API_KEY: "lov", ALLOW_LOVABLE_AI: "1" };
 (globalThis as unknown as { Deno: unknown }).Deno = { env: { get: (k: string) => secrets[k], set: (k: string, v: string) => { secrets[k] = v; } } };
 const { MODELS, useModels } = await import("../../supabase/functions/_shared/aiModels.ts");
 
@@ -70,5 +71,27 @@ describe("switching AI models", () => {
     expect(calls[0].url).toBe("https://generativelanguage.googleapis.com/v1beta/openai/chat/completions");
     expect(calls[0].body.model).toBe("gemini-3.8-flash");
     delete secrets.OPENAI_API_KEY; delete secrets.GEMINI_API_KEY;
+  });
+  it("never uses Lovable by default: straight to Google and OpenAI, and a clear error when a key is missing", async () => {
+    delete secrets.ALLOW_LOVABLE_AI;
+    secrets.GEMINI_API_KEY = "g-test";
+    calls.length = 0;
+    answer = (url) => (url.includes("generativelanguage.googleapis.com") ? new Response("quota", { status: 429 }) : new Response(JSON.stringify({ choices: [{ message: { content: "via lovable" } }] })));
+    const chat = await fetch(`${GW}/v1/chat/completions`, { method: "POST", body: JSON.stringify({ model: "google/gemini-2.5-flash", messages: [{ role: "user", content: "hi" }] }) });
+    expect(chat.status).toBe(429); // Google's own answer, not a Lovable call
+    expect(calls.every((c) => !c.url.startsWith(GW))).toBe(true);
+
+    // a picture for GPT Image with no OpenAI key: no call at all, and the answer names the missing secret
+    calls.length = 0;
+    useModels({ "google/gemini-3-pro-image": MODELS.photo });
+    delete secrets.GEMINI_API_KEY;
+    const pic = await chatPicture("google/gemini-3-pro-image");
+    expect(pic.status).toBe(503);
+    expect((await pic.json()).error).toMatch(/OPENAI_API_KEY or GEMINI_API_KEY/);
+    expect(calls).toHaveLength(0);
+    secrets.ALLOW_LOVABLE_AI = "1";
+  });
+  it("every model the app uses has a direct route (Google or OpenAI)", () => {
+    for (const m of Object.values(MODELS)) expect(["google", "openai"]).toContain(m.split("/")[0]);
   });
 });

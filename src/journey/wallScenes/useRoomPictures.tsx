@@ -39,11 +39,13 @@ export function useRoomPictures(autoStart = false) {
   };
   const ready = canMake(s);
 
-  // All walls up front: start once when the walls step opens. Failed walls are retried only by the person.
+  // All walls up front: start once when the walls step opens, for pictures never finished. Failed and outdated
+  // pictures are made again only when the person asks ("Make it again"): every remake is some 15 image calls a
+  // wall, so a changed room or a new picture version must not quietly remake every room that opens this step.
   const tried = useRef(false);
   useEffect(() => {
     if (!autoStart || tried.current || running || ready !== true) return;
-    const todo = PICTURES.filter((w) => { const st = status(w); return st === "none" || st === "outdated" || st === "stopped"; });
+    const todo = PICTURES.filter((w) => { const st = status(w); return st === "none" || st === "stopped"; });
     tried.current = true;
     if (todo.length) start(todo);
     // eslint-disable-next-line react-hooks/exhaustive-deps
