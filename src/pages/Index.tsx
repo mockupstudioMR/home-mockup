@@ -35,6 +35,9 @@ const Index = () => {
         </a>
         <div style={{ flex: "1 1 auto" }} />
         <div className="top-actions">
+          <button type="button" className="link-btn" onClick={() => navigate("/listing-photos")}>
+            Listing photos
+          </button>
           <button type="button" className="link-btn" onClick={() => navigate("/b2b-solutions")}>
             For business
           </button>

@@ -50,6 +50,7 @@ const StyleTree = lazyWithReload(() => import("./pages/StyleTree"), "style-tree"
 const AnalyzeRoom = lazyWithReload(() => import("./pages/AnalyzeRoom"), "analyze-room");
 const ExistingRoomFlow = lazyWithReload(() => import("./pages/ExistingRoomFlow"), "existing-room");
 const AnalyzeProducts = lazyWithReload(() => import("./pages/AnalyzeProducts"), "analyze-products");
+const ListingPhotos = lazyWithReload(() => import("./pages/ListingPhotos"), "listing-photos");
 const B2BSolutions = lazyWithReload(() => import("./pages/B2BSolutions"), "b2b-solutions");
 const Quiz = lazyWithReload(() => import("./pages/Quiz"), "quiz");
 const Generate = lazyWithReload(() => import("./pages/Generate"), "generate");
@@ -89,6 +90,7 @@ const App = () => (
               <Routes>
               <Route path="/" element={<Index />} />
               <Route path="/b2b-solutions" element={<B2BSolutions />} />
+              <Route path="/listing-photos" element={<ProtectedRoute allowedRoles={["user"]}><ListingPhotos /></ProtectedRoute>} />
               <Route path="/auth" element={<Auth />} />
 
               {/* User routes */}
