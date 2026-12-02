@@ -241,7 +241,7 @@ Deno.serve(async (req) => {
       console.error("AI gateway error:", response.status, errorText);
       if (response.status === 402) {
         return new Response(
-          JSON.stringify({ error: "Payment required. Add funds to your Lovable AI balance, then try again." }),
+          JSON.stringify({ error: "The AI service has run out of credits, so your style can't be read right now. Please top up the AI account and try again.", code: "CREDITS_EXHAUSTED", retryable: false }),
           { status: 402, headers: { ...corsHeaders, "Content-Type": "application/json" } }
         );
       }

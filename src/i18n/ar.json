@@ -4471,5 +4471,6 @@
   "The 3D tour can't open here": "الجولة 3D مش هتفتح هنا",
   "One floor for the whole room: changing it here changes it on every wall.": "أرضية واحدة للأوضة كلها: لو غيّرتها هنا هتتغير في كل الحيطان.",
   "All dining chairs change together, on every wall.": "كل كراسي السفرة بتتغير مع بعض، في كل الحيطان.",
-  "· all walls": "· كل الحيطان"
+  "· all walls": "· كل الحيطان",
+  "The AI service has run out of credits, so your style can't be read right now. Please top up the AI account and try again.": "خدمة الذكاء الاصطناعي خلص رصيدها، فمش هنقدر نقرا ستايلك دلوقتي. من فضلك اشحن حساب الذكاء الاصطناعي وجرب تاني."
 }
