@@ -161,8 +161,9 @@ export async function downloadWallLayers(scenes: Partial<Record<Pic, WallScene>>
   const url = saveFile(blob, name);
   // a real web address for the same ZIP: a blob address can't be saved in an app added to the home screen, in a
   // page shown in a frame, or once Safari has dropped the download; an ordinary link downloads everywhere
-  const link = await publish(blob, name).catch(() => null);
-  return { files: added, missing: Object.values(missing).flat(), url, link: link ?? url, name, size: blob.size };
+  let link: string | null = null, linkError = "";
+  try { link = await publish(blob, name); } catch (e) { linkError = (e as Error).message || "storage refused it"; }
+  return { files: added, missing: Object.values(missing).flat(), url, link: link ?? url, linkError, name, size: blob.size };
 }
 
 /** Stores a ZIP where the person can fetch it with an ordinary link; returns that link (it downloads, not opens). */
@@ -172,11 +173,11 @@ export type Publish = (blob: Blob, name: string) => Promise<string | null>;
 export const publishZip: Publish = async (blob, name) => {
   const { data: u } = await supabase.auth.getUser();
   const uid = u.user?.id;
-  if (!uid) return null;
+  if (!uid) throw new Error("not signed in");
   const bucket = supabase.storage.from("design-images");
   const path = `${uid}/exports/${name}`;
   const { error } = await bucket.upload(path, blob, { contentType: "application/zip", upsert: true });
-  if (error) return null;
+  if (error) throw new Error(error.message);
   return bucket.getPublicUrl(path, { download: name }).data.publicUrl as string;
 };
 

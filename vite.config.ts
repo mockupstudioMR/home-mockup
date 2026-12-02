@@ -27,7 +27,7 @@ export default defineConfig(() => ({
       ],
       manifest: false, // we ship our own /manifest.webmanifest
       workbox: {
-        navigateFallbackDenylist: [/^\/~oauth/, /^\/auth/],
+        navigateFallbackDenylist: [/^\/~oauth/, /^\/auth/, /save-layers\.html/],
         cleanupOutdatedCaches: true,
         // a new version takes over open pages at once (main.tsx reloads them once when it does)
         skipWaiting: true,
