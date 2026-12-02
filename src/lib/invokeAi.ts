@@ -41,12 +41,7 @@ export async function invokeAi<T = any>(
   const { body, timeoutMs = GENERATION_TIMEOUT_MS } = options;
   const call = () =>
     supabase.functions.invoke(fn, { body: body as Record<string, unknown>, timeout: timeoutMs });
-  let { data, error } = await call();
-  // A stale sign-in token is rejected before any AI work starts: refresh it and try once more.
-  if (error instanceof FunctionsHttpError && (error.context as Response | undefined)?.status === 401) {
-    const { data: refreshed } = await supabase.auth.refreshSession();
-    if (refreshed?.session) ({ data, error } = await call());
-  }
+  const { data, error } = await call();
   if (!error) return { data: data as T, error: null };
 
   if (error instanceof FunctionsHttpError) {

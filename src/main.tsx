@@ -5,6 +5,8 @@ import { installGlobalErrorReporting } from "./lib/errorReporting";
 import { installI18n } from "./i18n";
 import { asset } from "@/lib/asset";
 import { startFresh } from "@/lib/freshStart";
+import { installSessionRetry } from "@/lib/sessionRetry";
+installSessionRetry();
 
 // `?fresh` clears this browser's copy of the app and reloads first (see freshStart.ts)
 if (!startFresh()) boot();
