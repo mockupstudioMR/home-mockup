@@ -39,7 +39,13 @@ const ROOM_OLD = { wall: [214, 204, 190], floor: [150, 110, 80] }, ROOM_NEW = { 
 
 /** Deterministic colour noise, so fabric and wood have texture (like a photo) and runs repeat exactly. */
 const noise = (x: number, y: number) => { const n = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453; return n - Math.floor(n) - 0.5; };
-const hue = (id: string) => { let h = 0; for (const c of id) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; };
+const hue = (id: string) => {
+  let h = 0;
+  for (const c of id) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  // mix the bits, so ids that differ only in their last character (lay-1, lay-2) don't get nearly the same colour
+  h ^= h >>> 16; h = Math.imul(h, 0x85ebca6b) >>> 0; h ^= h >>> 13; h = Math.imul(h, 0xc2b2ae35) >>> 0; h ^= h >>> 16;
+  return h >>> 1; // 31 bits: pieceColour's >> stays positive
+};
 const pieceColour = (id: string): number[] => { const h = hue(id); return [70 + (h % 120), 60 + ((h >> 7) % 110), 55 + ((h >> 14) % 100)]; };
 
 type Trace = { id: Int16Array; ids: string[]; light: Float32Array; pos: Float32Array };
