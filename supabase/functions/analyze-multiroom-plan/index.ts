@@ -195,7 +195,7 @@ Be precise and consistent: rooms must not overlap, and the sum of room areas mus
         });
       }
       if (status === 402 || status === 403) {
-        return new Response(JSON.stringify({ error: "AI credits exhausted or blocked for this workspace." }), {
+        return new Response(JSON.stringify({ error: "The AI account is out of credit. Top up the AI account, then try again." }), {
           status,
           headers: { ...corsHeaders, "Content-Type": "application/json" },
         });

@@ -125,7 +125,7 @@ Deno.serve(async (req) => {
       // what OpenAI / Google actually said (see _shared/aiModels.ts), so the person sees which account and why
       const detail = res.headers.get("x-hm-ai-detail") ?? undefined;
       if (res.status === 429) return json({ error: "Rate limits exceeded, please try again later.", detail, retryable: true }, 429);
-      if (res.status === 402) return json({ error: "AI credits are exhausted for this workspace. Add credits, then try again.", detail, retryable: false }, 402);
+      if (res.status === 402) return json({ error: "The AI account is out of credit. Top up the AI account, then try again.", detail, retryable: false }, 402);
       if (res.status === 403) return json({ error: "AI access is blocked by a workspace policy or credit limit. An admin needs to unblock it.", detail, retryable: false }, 403);
       if (res.status >= 500) { lastDetail = detail; await new Promise((r) => setTimeout(r, 2500)); continue; }
       if (!res.ok) return json({ error: `The image service answered ${res.status}.`, detail }, 502);

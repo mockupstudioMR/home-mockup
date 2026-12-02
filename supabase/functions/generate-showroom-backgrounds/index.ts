@@ -83,7 +83,7 @@ Deno.serve(async (req) => {
       body: JSON.stringify({ model: "google/gemini-2.5-flash-image", messages: [{ role: "user", content }], modalities: ["image", "text"] }),
     });
     if (res.status === 429) return json({ error: "The image service is busy. Wait a minute and press Generate again." }, 429);
-    if (res.status === 402) return json({ error: "The AI workspace is out of credits. Top it up in Lovable, then press Generate again." }, 402);
+    if (res.status === 402) return json({ error: "The AI account is out of credit. Top up the AI account, then press Generate again." }, 402);
     if (!res.ok) throw new Error(`Image service answered ${res.status}`);
     const data = await res.json();
     const dataUrl: string | undefined = data.choices?.[0]?.message?.images?.[0]?.image_url?.url;

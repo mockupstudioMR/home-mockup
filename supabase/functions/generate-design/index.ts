@@ -564,7 +564,7 @@ Deno.serve(async (req) => {
           } catch { /* non-JSON body */ }
           const fallback =
             response.status === 402
-              ? "AI credits are exhausted for this workspace. Add credits, then try again."
+              ? "The AI account is out of credit. Top up the AI account, then try again."
               : "AI access is blocked by a workspace policy or credit limit. An admin needs to unblock it.";
           addDebug("AI access blocked", `${response.status} ${requires || ""}`.trim(), { gatewayMessage });
           return new Response(

@@ -1,5 +1,5 @@
 export const AI_CREDIT_ERROR_MESSAGE =
-  "AI credits are exhausted for this workspace. Add credits, then try again.";
+  "The AI account is out of credit. Top up the AI account, then try again.";
 
 export const AI_BLOCKED_ERROR_MESSAGE =
   "AI access is blocked by a workspace policy or credit limit. An admin needs to unblock it.";
@@ -36,6 +36,7 @@ const plainAiMessage = (message: string, fallback: string) => {
     normalized.includes("402") ||
     normalized.includes("payment required") ||
     normalized.includes("credits are exhausted") ||
+    normalized.includes("out of credit") ||
     normalized.includes("insufficient credit")
   ) {
     return AI_CREDIT_ERROR_MESSAGE;
