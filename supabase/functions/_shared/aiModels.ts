@@ -263,7 +263,9 @@ if (!g.__hmModelsInstalled) {
       try {
         const res = await t.run!();
         if (res.ok) return res;
-        last = res;
+        // keep the answer that says most about why: credit, permission or rate limit beats e.g. an old model's 404
+        const rank = (r: Response) => [402, 403, 429].includes(r.status) ? 1 : 0;
+        if (!last || rank(res) >= rank(last)) last = res;
         said.push(`${t.label} ${res.status}: ${await reasonOf(res)}`);
         if (t.label.endsWith("via Lovable") && (res.status === 402 || res.status === 403 || res.status === 429)) lovableBlocked = true;
         console.warn(`[aiModels] ${t.label} answered ${res.status}${i < tries.length - 1 ? "; trying the next route" : ""}`);
