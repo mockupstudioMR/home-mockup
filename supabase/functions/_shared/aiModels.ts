@@ -106,6 +106,17 @@ if (!env("LOVABLE_API_KEY") && (env("GEMINI_API_KEY") || env("OPENAI_API_KEY")))
 }
 
 const GOOGLE = "https://generativelanguage.googleapis.com/v1beta";
+/** A failed answer's reason, short: the provider's own error message (OpenAI and Google send JSON), or its text. */
+async function reasonOf(res: Response): Promise<string> {
+  const text = await res.clone().text().catch(() => "");
+  try {
+    const j = JSON.parse(text) as { error?: string | { message?: string; status?: string; code?: string | number; type?: string } };
+    const e = j.error;
+    if (typeof e === "string") return e.slice(0, 220);
+    if (e) return [e.status ?? e.type ?? e.code, e.message].filter(Boolean).join(" ").slice(0, 220);
+  } catch { /* not JSON */ }
+  return text.replace(/\s+/g, " ").slice(0, 220) || res.statusText || "no reason given";
+}
 const provider = (model: string) => model.split("/")[0];
 const bare = (model: string) => model.split("/").slice(1).join("/");
 const json = (data: unknown) => new Response(JSON.stringify(data), { status: 200, headers: { "Content-Type": "application/json" } });
@@ -243,6 +254,9 @@ if (!g.__hmModelsInstalled) {
     }
     let last: Response | null = null;
     let lovableBlocked = false;
+    // what each route answered, in the provider's own words: sent back with the failure (header x-hm-ai-detail), so
+    // "out of credits" can be told apart from a rate limit, a spend cap, a wrong key or an unknown model, per provider
+    const said: string[] = [];
     for (const [i, t] of tries.entries()) {
       // Lovable out of credits, blocked or rate-limited: its other route would answer the same, so only direct ones are left
       if (lovableBlocked && t.label.endsWith("via Lovable")) continue;
@@ -250,13 +264,20 @@ if (!g.__hmModelsInstalled) {
         const res = await t.run!();
         if (res.ok) return res;
         last = res;
+        said.push(`${t.label} ${res.status}: ${await reasonOf(res)}`);
         if (t.label.endsWith("via Lovable") && (res.status === 402 || res.status === 403 || res.status === 429)) lovableBlocked = true;
         console.warn(`[aiModels] ${t.label} answered ${res.status}${i < tries.length - 1 ? "; trying the next route" : ""}`);
       } catch (e) {
         if ((e as Error)?.name === "AbortError" || (e as Error)?.name === "TimeoutError") throw e;
         console.warn(`[aiModels] ${t.label} failed`, e);
+        said.push(`${t.label}: ${(e as Error)?.message ?? e}`);
       }
     }
-    return last ?? inner(input, { ...init, body: JSON.stringify(body) });
+    if (!last) return inner(input, { ...init, body: JSON.stringify(body) });
+    const detail = said.join(" | ").replace(/[^\x20-\x7E]/g, " ").slice(0, 900);
+    console.error(`[aiModels] every route failed: ${detail}`);
+    const headers = new Headers(last.headers);
+    headers.set("x-hm-ai-detail", detail);
+    return new Response(last.body, { status: last.status, statusText: last.statusText, headers });
   };
 }

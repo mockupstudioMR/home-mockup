@@ -23,6 +23,8 @@ const messageFromHttpError = async (error: FunctionsHttpError): Promise<string> 
   try {
     const body = await response?.clone().json();
     bodyMessage = typeof body?.error === "string" ? body.error : "";
+    // the AI providers' own answer (which account, and why), kept on the end of the message
+    if (bodyMessage && typeof body?.detail === "string" && body.detail) bodyMessage += ` [AI said: ${body.detail}]`;
   } catch {
     /* body was not JSON */
   }

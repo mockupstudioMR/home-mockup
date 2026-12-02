@@ -22,7 +22,14 @@ const extractMessage = (error: unknown): string => {
 };
 
 export const getAiErrorMessage = (error: unknown, fallback = "Please try again") => {
-  const message = extractMessage(error);
+  // "[AI said: …]" (the providers' own answer, see invokeAi) stays on the end of whichever message is shown
+  const full = extractMessage(error);
+  const said = /\s*\[AI said: [\s\S]*\]$/.exec(full)?.[0] ?? "";
+  const shown = plainAiMessage(said ? full.slice(0, full.length - said.length) : full, fallback);
+  return said ? `${shown} ${said.trim()}` : shown;
+};
+
+const plainAiMessage = (message: string, fallback: string) => {
   const normalized = message.toLowerCase();
 
   if (

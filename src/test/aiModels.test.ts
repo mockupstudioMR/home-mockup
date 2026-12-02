@@ -91,6 +91,22 @@ describe("switching AI models", () => {
     expect(calls).toHaveLength(0);
     secrets.ALLOW_LOVABLE_AI = "1";
   });
+  it("a failure says what each provider answered, so 'out of credits' is told apart from a quota or a wrong key", async () => {
+    delete secrets.ALLOW_LOVABLE_AI;
+    secrets.OPENAI_API_KEY = "sk-test"; secrets.GEMINI_API_KEY = "g-test";
+    useModels({ "google/gemini-3-pro-image": MODELS.photo });
+    answer = (url) => url.includes("api.openai.com")
+      ? new Response(JSON.stringify({ error: { message: "You exceeded your current quota, please check your plan and billing details.", type: "insufficient_quota" } }), { status: 429 })
+      : new Response(JSON.stringify({ error: { code: 429, message: "Resource has been exhausted (e.g. check quota).", status: "RESOURCE_EXHAUSTED" } }), { status: 429 });
+    const pic = await chatPicture("google/gemini-3-pro-image");
+    expect(pic.status).toBe(429);
+    const detail = pic.headers.get("x-hm-ai-detail") ?? "";
+    expect(detail).toMatch(/openai\/gpt-image[^|]*direct 429: insufficient_quota You exceeded your current quota/);
+    expect(detail).toMatch(/google\/gemini-3-pro-image direct 429: RESOURCE_EXHAUSTED Resource has been exhausted/);
+    expect((await pic.json()).error.status).toBe("RESOURCE_EXHAUSTED"); // the body is still the provider's own
+    delete secrets.OPENAI_API_KEY; delete secrets.GEMINI_API_KEY;
+    secrets.ALLOW_LOVABLE_AI = "1";
+  });
   it("every model the app uses has a direct route (Google or OpenAI)", () => {
     for (const m of Object.values(MODELS)) expect(["google", "openai"]).toContain(m.split("/")[0]);
   });

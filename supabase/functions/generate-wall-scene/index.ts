@@ -109,6 +109,7 @@ Deno.serve(async (req) => {
     ];
     const started = Date.now();
     let lastStatus = 0;
+    let lastDetail: string | undefined;
     for (let attempt = 1; attempt <= 2; attempt++) {
       if (attempt > 1 && Date.now() - started > 60_000) break;
       const res = await fetchWithTimeout("https://ai.gateway.lovable.dev/v1/chat/completions", {
@@ -121,16 +122,18 @@ Deno.serve(async (req) => {
         }),
       }, Math.max(20_000, 135_000 - (Date.now() - started)));
       lastStatus = res.status;
-      if (res.status === 429) return json({ error: "Rate limits exceeded, please try again later.", retryable: true }, 429);
-      if (res.status === 402) return json({ error: "AI credits are exhausted for this workspace. Add credits, then try again.", retryable: false }, 402);
-      if (res.status === 403) return json({ error: "AI access is blocked by a workspace policy or credit limit. An admin needs to unblock it.", retryable: false }, 403);
-      if (res.status >= 500) { await new Promise((r) => setTimeout(r, 2500)); continue; }
-      if (!res.ok) return json({ error: `The image service answered ${res.status}.` }, 502);
+      // what OpenAI / Google actually said (see _shared/aiModels.ts), so the person sees which account and why
+      const detail = res.headers.get("x-hm-ai-detail") ?? undefined;
+      if (res.status === 429) return json({ error: "Rate limits exceeded, please try again later.", detail, retryable: true }, 429);
+      if (res.status === 402) return json({ error: "AI credits are exhausted for this workspace. Add credits, then try again.", detail, retryable: false }, 402);
+      if (res.status === 403) return json({ error: "AI access is blocked by a workspace policy or credit limit. An admin needs to unblock it.", detail, retryable: false }, 403);
+      if (res.status >= 500) { lastDetail = detail; await new Promise((r) => setTimeout(r, 2500)); continue; }
+      if (!res.ok) return json({ error: `The image service answered ${res.status}.`, detail }, 502);
       const data = await res.json();
       const url: string | undefined = data?.choices?.[0]?.message?.images?.[0]?.image_url?.url;
       if (url?.startsWith("data:image/")) return json({ imageUrl: url });
     }
-    return json({ error: lastStatus >= 500 ? "The image service is busy right now. Please wait a minute and try again." : "No picture came back. Try again.", retryable: true }, 503);
+    return json({ error: lastStatus >= 500 ? "The image service is busy right now. Please wait a minute and try again." : "No picture came back. Try again.", detail: lastDetail, retryable: true }, 503);
   } catch (e) {
     if (e instanceof UpstreamTimeoutError) return json({ error: e.message, retryable: true }, 504);
     console.error("[generate-wall-scene]", e);
