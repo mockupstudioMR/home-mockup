@@ -7,7 +7,7 @@ import { saveStyleRecord } from "../sync";
 import { useJourney, type JourneyState } from "../state";
 import { buildModel } from "../showroom3d/model";
 import { buildRecord, sameRecord } from "../showroom3d/record";
-import { currentProgress, isRunning, makeRoomPictures, onProgress, stopMaking, wallKey, PICTURES, wallsToMake, type Pic, type Progress, type WallScene } from "./runner";
+import { currentProgress, isRunning, makeRoomPictures, onProgress, stopMaking, wallKey, PICTURES, wallsToMake, type Method, type Pic, type Progress, type WallScene } from "./runner";
 
 /** What a wall's picture is doing, for display. */
 export type WallStatus = "ready" | "making" | "waiting" | "failed" | "outdated" | "stopped" | "none";
@@ -23,7 +23,7 @@ export function useRoomPictures(autoStart = false) {
   const save = useCallback((wall: Pic, scene: WallScene) => set((p) => ({
     showroom: { ...(p.showroom ?? { edits: {} }), edits: p.showroom?.edits ?? {}, scenes: { ...(p.showroom?.scenes ?? {}), [wall]: scene } },
   })), [set]);
-  const start = useCallback((walls?: Pic[]) => void makeRoomPictures(() => latest.current, save, walls ?? wallsToMake(latest.current)), [save]);
+  const start = useCallback((walls?: Pic[], method?: Method) => void makeRoomPictures(() => latest.current, save, walls ?? wallsToMake(latest.current), method), [save]);
 
   const model = useMemo(() => buildModel(s), [s]);
   const keys = useMemo(() => Object.fromEntries(PICTURES.map((w) => [w, wallKey(s, model, w)])) as Record<Pic, string>, [s, model]);

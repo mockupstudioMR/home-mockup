@@ -13,10 +13,10 @@ import { getAiErrorMessage } from "@/lib/aiErrorMessage";
 import { storeDesignImage } from "../services";
 import type { JourneyState, Wall } from "../state";
 import { buildModel, seenOn, type ShowroomModel } from "../showroom3d/model";
-import { blackOut, flatIntrusion, growByColours, layerOnBlack, notPieceMask, onBlack, proPiece, type ProPiece } from "./proLayers";
+import { addedByEdit, blackOut, flatIntrusion, growByColours, layerOnBlack, notPieceMask, onBlack, pasteRegion, proPiece, type ProPiece } from "./proLayers";
 import { editMaskFrom, segmentPhoto } from "./segment";
 import { dyeSurface, paintWall, wallMask, wallSeeds } from "./wallPaint";
-import { alphaBox, altMask, keepOff, limitAlpha, centreOf, composite, cutAlt, cutLayer, driftOutside, matchTone, pxBox, unionAlpha, type AltCut, type PctBox, type Rgba } from "./layers";
+import { alphaBox, altMask, keepOff, limitAlpha, centreOf, composite, cutAlt, cutLayer, driftOutside, matchTone, morph, pxBox, unionAlpha, type AltCut, type PctBox, type Rgba } from "./layers";
 import { wallItems, type WallItem } from "./items";
 import { canvasFor, composeWall, loadRules, saveComposition, wallLength, type ItemAssets } from "./composition";
 
@@ -33,6 +33,8 @@ export type WallScene = {
   error?: string;
   /** Made the simple way (cut-outs over the photo, not Generator PRO's layers on black), and why. */
   simple?: string;
+  /** Built up from the empty room one piece at a time (each layer is what that piece's edit added). */
+  built?: boolean;
   /** The canvas it was drawn on (one of the stored presets) and its scale. */
   canvas?: { preset: string; width: number; height: number; pxPerCm: number };
   at: string;
@@ -204,7 +206,16 @@ async function inBatches<T>(jobs: (() => Promise<T>)[], n: number, onDone: () =>
 
 /* ---------- one wall ---------- */
 
-async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p: Progress) => void, stopped: () => boolean): Promise<WallScene> {
+/**
+ * How a wall's layers are made. "taken-apart": one photo of the furnished wall, its pieces outlined by segmentation
+ * and an empty room painted in behind them. "built": the empty room first (from the 3D room with nothing in it),
+ * then every piece added into it one at a time, back to front, each by a masked edit limited to that piece's 3D
+ * silhouette (widened); the piece's layer is exactly what its edit added (addedByEdit), like Generator PRO's
+ * per-object renders. Alternatives are the same edit with another piece, on the same picture.
+ */
+export type Method = "taken-apart" | "built";
+
+async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p: Progress) => void, stopped: () => boolean, method: Method = "taken-apart"): Promise<WallScene> {
   const key = wallKey(s, m, wall);
   const { renderGuide, renderRoomGuide, floorDepthFor, pitchFor, wallViewExtent } = await import("../showroom3d/scene");
   report({ wall, step: wall === "room" ? "Drawing your whole room" : "Drawing your wall from its outline", done: 0, total: 1 });
@@ -239,16 +250,10 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
   const pieces = m.pieces.filter((p) => guide.boxes[p.id]).map((p) => ({ name: p.kept ? `${p.name} (the client's own, keep as it is)` : p.category === "rug" ? `${p.name} (lying flat on the floor${wall === "room" ? "" : " in front of the wall"})` : hasTable && (p.category === "dchair" || p.category === "chair") ? `${p.name} (at the table: the table and every chair whole, chairs tucked in)` : p.name, detail: `${p.shapeName}, ${p.fabric ?? ""} ${m.palette.find((x) => x.hex === p.color)?.name ?? p.color}`.replace(/\s+/g, " "), box: guide.boxes[p.id] }));
   // what hangs on the wall counts too (curtains, art, mirrors), so "only these" never removes them
   for (const e of m.extras) if (guide.boxes[e.id]) pieces.push({ name: e.name, detail: `${e.kind}, ${m.palette.find((x) => x.hex === e.color)?.name ?? e.color}`, box: guide.boxes[e.id] });
-  report({ wall, step: "Making the photograph of your wall", done, total });
   if (!/^https?:/.test(guideUrl)) throw new Error("Your wall's drawing could not be saved. Try again in a moment.");
   const styleText = (s.preview?.read ?? []).filter((r) => r.key !== "lighting").map((r) => r.text).join(" ").slice(0, 600);
   const size = `${canvas.width}x${canvas.height}`;
-  const baseData = await ai({ mode: "base", size, floorView: floorM > 0, viewDeg: Math.round((pitch * 180) / Math.PI), imageUrl: guideUrl, styleImageUrl: previewImage(s), wall, style: s.moodboard?.name, palette: m.palette, pieces, moodboardDescription: s.moodboard?.description, styleText, roomType: s.current ?? s.startRoom });
-  if (stopped()) throw new Error("Stopped.");
-  // the photo brought to the canvas size, so it lines up with the guide and every layer pixel for pixel
-  const base = await pixels(baseData, canvas.width, canvas.height);
-  const background = await up.put("background.jpg", await toBlob(base, "image/jpeg"), "image/jpeg").catch(() => storeDesignImage(baseData));
-  tick("Making the alternatives");
+  const viewDeg = Math.round((pitch * 180) / Math.PI);
 
   // A wall colour is repainted on the picture itself (no image AI), so it can never leave a band, a patch
   // or an outline: only the wall's own pixels change, keeping the photo's light.
@@ -286,6 +291,105 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
     return out;
   }
 
+  // the photograph of the wall: made in one go, or built up from the empty room piece by piece
+  let baseData = "", background = "";
+  let base: Rgba = { data: new Uint8ClampedArray(0), width: 0, height: 0 };
+  let built: Built | undefined;
+  if (method === "built" && wall !== "room" && guide.ids) {
+    built = await buildUp();
+  } else {
+    report({ wall, step: "Making the photograph of your wall", done, total });
+    baseData = await ai({ mode: "base", size, floorView: floorM > 0, viewDeg, imageUrl: guideUrl, styleImageUrl: previewImage(s), wall, style: s.moodboard?.name, palette: m.palette, pieces, moodboardDescription: s.moodboard?.description, styleText, roomType: s.current ?? s.startRoom });
+    if (stopped()) throw new Error("Stopped.");
+    // the photo brought to the canvas size, so it lines up with the guide and every layer pixel for pixel
+    base = await pixels(baseData, canvas.width, canvas.height);
+    background = await up.put("background.jpg", await toBlob(base, "image/jpeg"), "image/jpeg").catch(() => storeDesignImage(baseData));
+  }
+  tick("Making the alternatives");
+
+  type Added = { px: Rgba; piece: ProPiece };
+  type Built = { plate: Rgba; plateUrl: string; mains: Map<string, Added>; pieceAlt: (item: WallItem, alt: number) => Promise<Added> };
+  /** The "built" method (see Method): the empty room, then every piece added into it, back to front. */
+  async function buildUp(): Promise<Built> {
+    const W = canvas.width, H = canvas.height, ids = guide.ids!;
+    const full = { x0: 0, y0: 0, x1: W, y1: H };
+    const pieceIds = new Set([...m.pieces.map((p) => p.id), ...m.extras.map((e) => e.id)]);
+    const order = items.filter((it) => pieceIds.has(it.id)).sort((a, b) => (placed.get(a.id)?.zOrder ?? 10) - (placed.get(b.id)?.zOrder ?? 10));
+    // 1. the empty room: the same view of the 3D room with nothing in it, its walls white
+    report({ wall, step: "Making your empty room", done, total });
+    const eg = renderGuide({ ...m, surfaces: { ...m.surfaces, wall: DEFAULT_WALL } }, wall as Wall, W, H, floorM, pitch, true);
+    const egUrl = await up.put("guide-empty.jpg", await (await fetch(eg.image)).blob(), "image/jpeg");
+    const plateData = await ai({ mode: "base", size, floorView: floorM > 0, viewDeg, imageUrl: egUrl, styleImageUrl: previewImage(s), wall, style: s.moodboard?.name, palette: m.palette, pieces: [], moodboardDescription: s.moodboard?.description, styleText, roomType: s.current ?? s.startRoom });
+    if (stopped()) throw new Error("Stopped.");
+    const plate = await pixels(plateData, W, H);
+    const plateUrl = await up.put("room.jpg", await toBlob(plate, "image/jpeg"), "image/jpeg");
+
+    // 2. every piece, back to front: an edit limited to its 3D silhouette (widened), its layer what the edit added
+    const grow = Math.max(4, Math.round(W * 0.02));
+    const silhouette = (id: string) => {
+      const k = ids.keys.indexOf(id) + 1, out = new Float32Array(W * H);
+      let n = 0;
+      if (k) for (let p = 0; p < out.length; p++) if (ids.data[p] === k) { out[p] = 1; n++; }
+      // a rug seen edge-on, or a piece the outline pass missed: its box
+      if (n < 30) { const b = pxBox(guide.boxes[id] as PctBox, W, H, 0); for (let y = b.y0; y < b.y1; y++) for (let x = b.x0; x < b.x1; x++) out[y * W + x] = 1; }
+      return out;
+    };
+    const describe = (id: string) => {
+      const p = m.pieces.find((x) => x.id === id), e = m.extras.find((x) => x.id === id);
+      const colour = (hex: string) => m.palette.find((x) => x.hex === hex)?.name ?? hex;
+      return p ? `${p.name}: ${p.shapeName}, ${p.fabric ?? ""} ${colour(p.color)}`.replace(/\s+/g, " ") : e ? `${e.name} (${e.kind}, ${colour(e.color)})` : id;
+    };
+    const onWallItem = (id: string) => m.extras.some((e) => e.id === id);
+    const edit = async (before: Rgba, beforeUrl: string, item: WallItem, sil: Float32Array, region: Float32Array, target: string, productImageUrl?: string): Promise<Added> => {
+      const box = guide.boxes[item.id] as PctBox;
+      const area = pxBox(box, W, H, (placed.get(item.id)?.cutPadding ?? 0.28) + 0.4), core = pxBox(box, W, H, 0.03);
+      const where = isFlat(item) ? "lying flat on the floor" : onWallItem(item.id) ? "hanging on the wall" : "standing on the floor";
+      const req: AiBody = {
+        mode: "variation", size, maskUrl: editMaskFrom([sil], W, H, grow), imageUrl: beforeUrl,
+        item: { name: item.title, current: isFlat(item) ? `bare floor where the ${item.title.toLowerCase()} goes` : `empty ${onWallItem(item.id) ? "wall" : "floor and wall"} where the ${item.title.toLowerCase()} goes`, target: `${target}, ${where}, whole and complete inside that area, in the photo's perspective and light, with a soft natural contact shadow`, box, group: item.group },
+        productImageUrl, style: s.moodboard?.name, palette: m.palette, roomType: s.current ?? s.startRoom,
+      };
+      for (let tries = 1; tries <= 2; tries++) {
+        if (stopped()) throw new Error("Stopped.");
+        const raw = await pixels(await ai(req), W, H);
+        // only the region comes from the edit: whatever else the AI redrew stays as it was
+        const px = pasteRegion(before, matchTone(before, raw, pxBox(box, W, H, 0.6)), region);
+        const piece = proPiece(px, before, addedByEdit(before, px, region, area), core, area);
+        if (piece.cover >= 0.05) return { px, piece };
+      }
+      throw new Error(`${item.title} couldn't be added to the empty room`);
+    };
+    const mains = new Map<string, Added>();
+    const steps = new Map<string, { img: Rgba; url: string; sil: Float32Array; region: Float32Array }>();
+    let photo = plate, photoUrl = plateUrl;
+    for (const [k, item] of order.entries()) {
+      report({ wall, step: `Adding ${item.title.toLowerCase()} (${k + 1} of ${order.length})`, done, total });
+      const sil = silhouette(item.id), region = morph(sil, W, full, grow, true);
+      const made = await edit(photo, photoUrl, item, sil, region, describe(item.id));
+      steps.set(item.id, { img: photo, url: photoUrl, sil, region });
+      mains.set(item.id, made);
+      photo = made.px;
+      photoUrl = await up.put(`step-${k + 1}.jpg`, await toBlob(photo, "image/jpeg"), "image/jpeg");
+    }
+    base = photo;
+    background = photoUrl;
+    baseData = photoUrl;
+    await up.put("background.jpg", await toBlob(base, "image/jpeg"), "image/jpeg").catch(() => undefined);
+    // an alternative: the same edit on the same picture (the pieces behind it in, the ones in front not yet)
+    const pieceAlt = async (item: WallItem, alt: number): Promise<Added> => {
+      const st = steps.get(item.id), main = mains.get(item.id), a = item.alts[alt];
+      if (!st || !main) throw new Error(`${item.title} isn't in the picture.`);
+      const box = guide.boxes[item.id] as PctBox;
+      if (isFlat(item) && a.paint) {
+        // a rug in another colour: the same rug dyed, so it covers exactly the same floor
+        const px = dyeSurface(main.px, main.piece.alpha, a.paint);
+        return { px, piece: proPiece(px, st.img, main.piece.alpha, pxBox(box, W, H, 0.03), pxBox(box, W, H, (placed.get(item.id)?.cutPadding ?? 0.28) + 0.4)) };
+      }
+      return edit(st.img, st.url, item, st.sil, st.region, a.target, a.productImageUrl);
+    };
+    return { plate, plateUrl, mains, pieceAlt };
+  }
+
   // The Generator PRO way: an empty room underneath, and every piece as its own see-through image with its cast
   // shadow (multiply) over it, so nothing of the wall or floor travels with a piece. Every outline comes from
   // segmentation of the photo itself, never from the 3D guide (the AI photo doesn't match it pixel for pixel).
@@ -310,10 +414,11 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
     const pieceItems = items.filter((it) => pieceIds.has(it.id));
 
     // 1. the pieces' outlines on the photo (a wall kept clear has none: its photo is already the empty room)
-    if (pieceItems.length) report({ wall, step: "Outlining every piece", done, total });
-    const baseMasks = pieceItems.length ? await segmentPhoto(photoUrl, pieceItems.map((it) => ({ key: it.id, name: it.current })), W, H) : {};
+    // (built up: every piece's outline is what its own edit added, so nothing to outline here)
+    if (pieceItems.length && !built) report({ wall, step: "Outlining every piece", done, total });
+    const baseMasks: Record<string, Float32Array> = pieceItems.length && !built ? await segmentPhoto(photoUrl, pieceItems.map((it) => ({ key: it.id, name: it.current })), W, H) : {};
     // the background is the empty room, so a piece without an outline would leave a gap: use the cut-outs then
-    const unOutlined = pieceItems.filter((it) => !baseMasks[it.id]).map((it) => it.title);
+    const unOutlined = built ? [] : pieceItems.filter((it) => !baseMasks[it.id]).map((it) => it.title);
     if (unOutlined.length) return giveUp(`these couldn't be outlined on the photo: ${unOutlined.join(", ")}`);
     /** Where the other pieces are on the photo, so they are never taken for this piece's shadow. */
     let baseWall: Float32Array | undefined;
@@ -362,8 +467,8 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
     if (stopped()) throw new Error("Stopped.");
 
     // 2. the empty room: everything outlined (a little wider) is taken out
-    let plate = base, plateUrl = photoUrl;
-    if (pieceItems.length) {
+    let plate = built?.plate ?? base, plateUrl = built?.plateUrl ?? photoUrl;
+    if (pieceItems.length && !built) {
       report({ wall, step: "Clearing the room for the layers", done, total });
       const plateData = await ai({ mode: "plate", size, maskUrl: editMaskFrom(Object.values(baseMasks), W, H, Math.round(W * 0.02)), imageUrl: photoUrl, wall, style: s.moodboard?.name, palette: m.palette, roomType: s.current ?? s.startRoom });
       if (stopped()) throw new Error("Stopped.");
@@ -403,6 +508,7 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
     const made = await inBatches(proJobs.map((j) => async (): Promise<Made> => {
       if (stopped()) throw new Error("Stopped.");
       const kind = kindOf(j.item), box = guide.boxes[j.item.id] as PctBox, a = j.item.alts[j.alt], grow = placed.get(j.item.id)?.cutPadding ?? 0.28;
+      if (built && kind === "piece") return built.pieceAlt(j.item, j.alt);
       const onPlate = kind !== "piece";
       const area = pxBox(box, W, H, grow);
       // a rug in another colour: dyed on the photo, cut with the rug's own (extended) outline, so it covers exactly
@@ -460,7 +566,7 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
         // a piece is always drawn (the room underneath is empty), its main option cut from the photo itself
         const bm = baseMasks[item.id];
         const mArea = pxBox(box, W, H, (at?.cutPadding ?? 0.28) + 0.4);
-        const main = bm ? proPiece(base, plate, bm, pxBox(box, W, H, 0.03), mArea, othersOf(item.id), notPiece(base, bm, item.id, mArea, baseWall ??= wallOf(base))) : null;
+        const main = built ? built.mains.get(item.id)?.piece ?? null : bm ? proPiece(base, plate, bm, pxBox(box, W, H, 0.03), mArea, othersOf(item.id), notPiece(base, bm, item.id, mArea, baseWall ??= wallOf(base))) : null;
         // never a gap where a piece stood: if one can't be cut, the whole wall uses the cut-outs over the photo
         if (!main || main.cover < 0.05) return giveUp(`${item.title} couldn't be cut out of the photo`);
         const variants = [{ px: base, piece: main, name: item.mainName }, ...ok.filter((o) => o.piece).map((o) => ({ px: o.px, piece: o.piece!, name: o.name }))];
@@ -523,7 +629,7 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
     const manifestUrl = await up.put("manifest.json", new Blob([JSON.stringify(manifest)], { type: "application/json" }), "application/json");
     if (wall !== "room") void saveComposition(s, comp, { sceneKey: key, guideUrl, background: plateUrl, manifestUrl, assets });
     tick("Done");
-    return { status: "ready", key, manifestUrl, assetsUrl: up.assetsUrl, background: plateUrl, layers: saved, skipped, canvas: { preset: canvas.preset, width: W, height: H, pxPerCm: canvas.pxPerCm }, at: new Date().toISOString() };
+    return { status: "ready", key, manifestUrl, assetsUrl: up.assetsUrl, background: plateUrl, layers: saved, skipped, ...(built ? { built: true } : {}), canvas: { preset: canvas.preset, width: W, height: H, pxPerCm: canvas.pxPerCm }, at: new Date().toISOString() };
   }
 
   // every alternative of every item, a few at a time
@@ -693,7 +799,7 @@ export function wallsToMake(s: JourneyState): Pic[] {
  * Make every wall that needs it. `get` reads the latest journey state and `save` stores one wall's scene,
  * so the result lands even if the person moved on to another screen meanwhile.
  */
-export async function makeRoomPictures(get: () => JourneyState, save: (wall: Pic, scene: WallScene) => void, walls = wallsToMake(get())) {
+export async function makeRoomPictures(get: () => JourneyState, save: (wall: Pic, scene: WallScene) => void, walls = wallsToMake(get()), method: Method = "taken-apart") {
   if (running) return;
   const run = { stop: false };
   running = run;
@@ -703,7 +809,7 @@ export async function makeRoomPictures(get: () => JourneyState, save: (wall: Pic
       const s = get(), m = buildModel(s), key = wallKey(s, m, wall);
       save(wall, { status: "making", key, at: new Date().toISOString() });
       try {
-        const scene = await makeWall(s, m, wall, emit, () => run.stop);
+        const scene = await makeWall(s, m, wall, emit, () => run.stop, method);
         save(wall, scene);
         void publish(get(), wall, scene);
       } catch (e) {

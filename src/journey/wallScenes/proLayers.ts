@@ -454,3 +454,39 @@ export function blackOut(img: Rgba, mask: Float32Array): Rgba {
   for (let p = 0, i = 0; p < mask.length; p++, i += 4) if (mask[p] >= 0.5) { out.data[i] = out.data[i + 1] = out.data[i + 2] = 0; }
   return out;
 }
+
+/**
+ * What a masked edit added to a picture (a piece put into the empty room): pixels inside `region` (0–1) where
+ * `after` is unlike `before` at that spot and at every spot `reach` pixels round it (so the AI redrawing the
+ * floor's grain a pixel off doesn't count), and isn't just `before` evenly darkened (that is the new piece's
+ * shadow, which proPiece finds itself). Returns 0/1 per pixel: hand it to proPiece as the piece's outline.
+ */
+export function addedByEdit(before: Rgba, after: Rgba, region: Float32Array, area: PxBox, threshold = 26, reach = 2): Float32Array {
+  const { width: w, height: h } = before;
+  const a = after.data, b = before.data;
+  const out = new Float32Array(w * h);
+  for (let y = area.y0; y < area.y1; y++) for (let x = area.x0; x < area.x1; x++) {
+    const p = y * w + x;
+    if (region[p] < 0.5) continue;
+    const i = p * 4;
+    let near = Infinity;
+    for (let dy = -reach; dy <= reach && near > threshold; dy++) for (let dx = -reach; dx <= reach; dx++) {
+      const xx = x + dx, yy = y + dy;
+      if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
+      const j = (yy * w + xx) * 4;
+      near = Math.min(near, Math.max(Math.abs(a[i] - b[j]), Math.abs(a[i + 1] - b[j + 1]), Math.abs(a[i + 2] - b[j + 2])));
+      if (near <= threshold) break;
+    }
+    if (near <= threshold) continue;
+    if (shaded(after, before, p) <= 2 * SHADED_ROOM) continue; // the room in the new piece's shadow
+    out[p] = 1;
+  }
+  return out;
+}
+
+/** `before` with `after` copied in where `region` (0–1) is set: one more piece in the picture, the rest untouched. */
+export function pasteRegion(before: Rgba, after: Rgba, region: Float32Array): Rgba {
+  const out: Rgba = { data: new Uint8ClampedArray(before.data), width: before.width, height: before.height };
+  for (let p = 0, i = 0; p < region.length; p++, i += 4) if (region[p] >= 0.5) { out.data[i] = after.data[i]; out.data[i + 1] = after.data[i + 1]; out.data[i + 2] = after.data[i + 2]; }
+  return out;
+}

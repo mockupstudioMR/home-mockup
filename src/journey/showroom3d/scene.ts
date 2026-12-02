@@ -1063,7 +1063,11 @@ export function keepInFrame(scene: THREE.Object3D, camera: THREE.OrthographicCam
  * wall's outline in step 5: the wall fills the frame edge to edge and floor to ceiling, with its doors and
  * windows and only the pieces the outline shows on it, at their real size and place. Needs WebGL.
  */
-export function renderGuide(m: ShowroomModel, wall: Wall, width = 1536, canvasHeight?: number, floorM = 0, pitch = FLOOR_PITCH): Guide {
+/**
+ * `empty`: the same view (same framing, as if every piece were there) with no piece or wall item drawn: the empty
+ * room the layered pictures are built up from, one piece at a time.
+ */
+export function renderGuide(m: ShowroomModel, wall: Wall, width = 1536, canvasHeight?: number, floorM = 0, pitch = FLOOR_PITCH, empty = false): Guide {
   const len = wall === "A" || wall === "C" ? m.room.w : m.room.l, H = m.room.h;
   const height = canvasHeight ?? Math.max(256, Math.min(2048, Math.round((width * H) / len)));
   // only what the outline shows on this wall (rugs lie flat and can't be seen straight on)
@@ -1088,8 +1092,12 @@ export function renderGuide(m: ShowroomModel, wall: Wall, width = 1536, canvasHe
     // seen from above, the other walls would stand in the way: only this wall is drawn
     if (floorM > 0) built.scene.traverse((o) => { if (o.userData.id === "walls" && o.userData.wall && o.userData.wall !== wall) o.visible = false; });
     keepInFrame(built.scene, camera, len / 2);
+    const things = new Set([...onWall.pieces.map((p) => p.id), ...onWall.extras.map((e) => e.id)]);
+    const hidden = empty ? built.scene.children.filter((o) => things.has(o.userData.id as string)) : [];
+    hidden.forEach((o) => { o.visible = false; });
     renderer.render(built.scene, camera);
     const image = canvas.toDataURL("image/jpeg", 0.92);
+    hidden.forEach((o) => { o.visible = true; });
     const boxes: Guide["boxes"] = {};
     for (const o of built.scene.children) {
       const id = o.userData.id as string | undefined;
