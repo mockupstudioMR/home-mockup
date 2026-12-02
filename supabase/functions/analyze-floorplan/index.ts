@@ -136,8 +136,11 @@ ${WRITTEN_RULES}
     // and everything stays inside the ~150 s edge-function limit: the strong model's answer is used when it comes
     // within its budget, otherwise the fast one's. (Trying them one after the other could pass the limit, the
     // function was killed and the app silently kept the door-width guess.)
+    let creditsOut = false;
+    const noteErr = (e: unknown) => { if (/\b402\b|credits? (are )?depleted|RESOURCE_EXHAUSTED/i.test(String((e as Error)?.message ?? e))) creditsOut = true; };
     const tryRead = (model: string, ms: number) =>
       ask(model, readPrompt, "Copy the sizes printed for every room, exactly as written, with each room's position.", readTool, ms).catch((e) => {
+        noteErr(e);
         console.warn("analyze-floorplan: printed-size read failed on", model, (e as Error).message);
         return null;
       });
@@ -154,11 +157,17 @@ ${WRITTEN_RULES}
     // The shape pass failing must not lose the printed sizes (and the other way round).
     const [shapeRes, printed] = await Promise.all([
       ask("google/gemini-2.5-flash", systemPrompt, "Analyze this floor plan image and extract the room shape as wall segments with angles. Be precise about proportions.", shapeTool, 90_000).catch((e) => {
+        noteErr(e);
         console.warn("analyze-floorplan: shape pass failed", (e as Error).message);
         return null;
       }),
       readSizes(),
     ]);
+    if (!shapeRes && !printed && creditsOut) {
+      return new Response(JSON.stringify({ error: "The AI service has run out of credits, so the plan can't be read right now. Please top up the AI account, or enter the room sizes by hand.", code: "CREDITS_EXHAUSTED", retryable: false }), {
+        status: 402, headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
     if (!shapeRes && !printed) throw new Error("We couldn't read the plan. Try again or use a clearer image.");
     const parsed = shapeRes ?? { walls: [], openings: [], shape_description: "" };
 
