@@ -421,3 +421,36 @@ export function notPieceMask(img: Rgba, plate: Rgba, blob: Float32Array, area: P
   }
   return out;
 }
+
+/**
+ * Any layer in Generator PRO's own format: the item carved out hard on opaque black, full picture size (drawn
+ * with lighten), and its shadow image: black where the item is, white everywhere else (drawn with multiply
+ * first, so whatever was under the item goes black and the item shows exactly as it is, darker or lighter).
+ * `alpha` (0–1): where the item is; a pixel counts from half on, so the edge is hard.
+ */
+export function onBlack(img: Rgba, alpha: Float32Array): { colour: Rgba; shadow: Rgba } {
+  const { width: w, height: h } = img;
+  const colour: Rgba = { data: new Uint8ClampedArray(w * h * 4), width: w, height: h };
+  const shadow: Rgba = { data: new Uint8ClampedArray(w * h * 4).fill(255), width: w, height: h };
+  for (let p = 0, i = 0; p < w * h; p++, i += 4) {
+    colour.data[i + 3] = 255;
+    if (alpha[p] < 0.5) continue;
+    colour.data[i] = img.data[i]; colour.data[i + 1] = img.data[i + 1]; colour.data[i + 2] = img.data[i + 2];
+    shadow.data[i] = shadow.data[i + 1] = shadow.data[i + 2] = 0;
+  }
+  return { colour, shadow };
+}
+
+/** A see-through layer (RGBA, its own alpha) in Generator PRO's format: see onBlack. */
+export function layerOnBlack(layer: Rgba): { colour: Rgba; shadow: Rgba } {
+  const a = new Float32Array(layer.width * layer.height);
+  for (let p = 0; p < a.length; p++) a[p] = layer.data[p * 4 + 3] / 255;
+  return onBlack(layer, a);
+}
+
+/** The picture with `mask` (0–1, from half on) painted black: the empty room without its floor, which is a layer. */
+export function blackOut(img: Rgba, mask: Float32Array): Rgba {
+  const out: Rgba = { data: new Uint8ClampedArray(img.data), width: img.width, height: img.height };
+  for (let p = 0, i = 0; p < mask.length; p++, i += 4) if (mask[p] >= 0.5) { out.data[i] = out.data[i + 1] = out.data[i + 2] = 0; }
+  return out;
+}

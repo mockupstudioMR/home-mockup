@@ -3,8 +3,8 @@
  * options (its main option and two alternatives) and swaps the layer on the spot. The person's choices are
  * kept with the journey. Reads the wall's manifest (background, and per item its aligned variation layers).
  *
- * A "pro" manifest is built the Generator PRO way: the background is the empty room and every piece is drawn
- * over it as a shadow image (multiply) and the piece on black (lighten), so a piece brings its own contact
+ * A "pro" manifest is built the Generator PRO way: the background is the empty room (its floor black: the floor
+ * is a layer) and every item, surfaces too, is drawn over it as a shadow image (multiply) and the item on black (lighten), so a piece brings its own contact
  * shadow and none of the wall behind it. Like PRO's renderer, everything is drawn on one canvas once all its
  * pictures are loaded (no half-drawn wall while they come in), and a picture that fails to load is left out
  * instead of breaking the wall. "Confirm options" flattens the same drawing into one final picture, which

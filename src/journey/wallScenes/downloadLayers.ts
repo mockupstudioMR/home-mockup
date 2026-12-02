@@ -3,9 +3,10 @@
  * everyone), so a wall can be used or checked file by file.
  * One folder per picture (wall-A … wall-D, whole-room), each with:
  *   manifest.json                 the Generator PRO manifest as published
- *   00-empty-room.* / 00-photo.*  the background the layers are drawn on, and the photo they were cut from
+ *   00-empty-room.* / 00-photo.*  the background the layers are drawn on (walls only, the floor black: it is a
+ *                                 layer), and the photo they were cut from
  *   NN-<layer>/                   one folder per layer, NN = drawing order (01 is drawn first, at the bottom)
- *     1-<option>.webp             the colour image of each option (the piece on black: drawn with lighten)
+ *     1-<option>.webp             the colour image of each option (the item carved out on black: lighten)
  *     1-<option>-shadow.webp      that option's own shadow (multiply), or shadow.webp when shared
  *     1-<option>-thumb.jpg        its thumbnail
  *   layers.txt                    the same, as a list: order, blend, options and which shadow each one uses
@@ -61,7 +62,7 @@ function filesOf(folder: string, m: Manifest, scene: WallScene) {
     `${folder}  ·  ${scene.status}${scene.at ? `  ·  made ${scene.at}` : ""}`,
     `size ${m.imageSize?.width ?? "?"} × ${m.imageSize?.height ?? "?"}${scene.canvas ? `  ·  canvas ${scene.canvas.preset}, ${scene.canvas.pxPerCm} px/cm` : ""}`,
     "",
-    "Drawn bottom to top: the background, then each layer in order. A layer with a shadow: shadow (multiply), then the option (lighten). Without one: the option as a see-through image.",
+    "Drawn bottom to top: the background (the empty room, its floor black), then each layer in order: its shadow (multiply), then the option on black (lighten). A wall made the simple way has see-through cut-outs instead, drawn normally.",
     "",
   ];
   if (m.background) files.push([`${folder}/00-empty-room${ext(m.background, ".jpg")}`, m.background]);
@@ -109,6 +110,7 @@ export async function downloadWallLayers(scenes: Partial<Record<Pic, WallScene>>
       `key: ${scene.key}`,
       scene.manifestUrl ? `manifest: ${scene.manifestUrl}` : "no manifest: the picture was not finished",
       scene.skipped?.length ? `without alternatives: ${scene.skipped.join(", ")}` : "",
+      scene.simple ? `made the simple way (cut-outs over the photo, not layers on black): ${scene.simple}` : "",
     ].filter(Boolean).join("\n") + "\n");
     if (!scene.manifestUrl) {
       // not finished: whatever its run had saved so far

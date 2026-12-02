@@ -114,6 +114,7 @@ function RoomPictures() {
                   <small>
                     {p ? `${p.step} · ${p.done} of ${p.total}` : st === "failed" ? scenes[w]?.error : st === "ready" ? `${scenes[w]?.layers?.length ?? 0} swappable pieces` : ""}
                   </small>
+                  {!p && st === "ready" && scenes[w]?.simple && <small className="wo-pics-simple">Simple layers only, not on black: {scenes[w]!.simple}.</small>}
                 </span>
               </Go>
               {p && <span className="bar" aria-hidden="true"><span style={{ width: `${Math.max(4, (p.done / Math.max(1, p.total)) * 100)}%` }} /></span>}

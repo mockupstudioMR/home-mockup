@@ -116,6 +116,7 @@
 .mu.b-S5-Walls .wo-pics-l .st-ready i{background:var(--plum);border-color:var(--plum);color:#fff}
 .mu.b-S5-Walls .wo-pics-l .st-making{border-color:var(--plum);box-shadow:0 0 0 3px var(--plum-l)}
 .mu.b-S5-Walls .wo-pics-l .st-failed small{color:#8A3B1A}
+.mu.b-S5-Walls .wo-pics-l small.wo-pics-simple{color:#8A3B1A}
 .mu.b-S5-Walls .wo-pics-l .bar{height:6px;border-radius:6px;background:#EADCD3;overflow:hidden}
 .mu.b-S5-Walls .wo-pics-l .bar span{display:block;height:100%;background:var(--plum);transition:width .4s}
 
