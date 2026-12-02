@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { blackOut, drawPro, layerOnBlack, onBlack } from "@/journey/wallScenes/proLayers";
 import type { Rgba } from "@/journey/wallScenes/layers";
+import { DEFAULT_WALL, whiteFirst } from "@/journey/wallScenes/runner";
+import { paintWall } from "@/journey/wallScenes/wallPaint";
+import { composite } from "@/journey/wallScenes/layers";
 
 const W = 20, H = 10;
 const fill = (f: (x: number, y: number) => number[]): Rgba => {
@@ -37,5 +40,30 @@ describe("layers in Generator PRO's format", () => {
     expect(px(drawn, 5, 3)).toEqual(navy);
     expect(px(drawn, 5, 8)).toEqual(oak); // the floor untouched
     expect(px(onBlack(plate, wallM).colour, 5, 8)).toEqual([0, 0, 0]);
+  });
+});
+
+
+describe("the wall is white by default", () => {
+  const item = { id: "walls", title: "Wall colour", group: "walls" as const, current: "terracotta painted wall", mainName: "Terracotta", alts: [
+    { name: "Plain white", paint: DEFAULT_WALL, target: "white" }, { name: "Sage wall", paint: "#9BAA8F", target: "sage" },
+  ] };
+  it("white is the main option, the room's own colour one of the others", () => {
+    const w = whiteFirst(item, "#B4503C");
+    expect(w.mainName).toBe("Plain white");
+    expect(w.alts.map((a) => [a.name, a.paint])).toEqual([["Terracotta", "#B4503C"], ["Sage wall", "#9BAA8F"]]);
+  });
+  it("a terracotta wall repainted white keeps its light, and a colour lays on it cleanly", () => {
+    // a wall darker towards the right (its light), terracotta
+    const wallPx = fill((x, y) => (y < 6 ? terracotta.map((v) => Math.round(v * (1 - x * 0.02))) : oak));
+    const seeds = { x0: 0, y0: 0, x1: 6, y1: 3 };
+    const white = composite(wallPx, paintWall(wallPx, wallM, seeds, DEFAULT_WALL));
+    const [l, r] = [px(white, 1, 2), px(white, 18, 2)];
+    expect(Math.min(...l)).toBeGreaterThan(200); // white, not terracotta
+    expect(Math.abs(l[0] - l[2])).toBeLessThan(15);
+    expect(r[0]).toBeLessThan(l[0]); // still darker on the right
+    expect(px(white, 5, 8)).toEqual(oak); // the floor untouched
+    const sage = drawPro(white, layerOnBlack(paintWall(white, wallM, seeds, "#9BAA8F")));
+    expect(Math.abs(px(sage, 1, 2)[1] - 0xaa)).toBeLessThan(25);
   });
 });

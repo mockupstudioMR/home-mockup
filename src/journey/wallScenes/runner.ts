@@ -46,6 +46,15 @@ export const PICTURES: Pic[] = [...WALLS, "room"];
 const ALIGN_LIMIT = 14; // mean change outside the item (0–255), after matching tones, above which an alternative moved the photo
 const PARALLEL = 4;
 /** Raised when the way pictures are made changes, so walls made the old way are made again. */
+/** The wall's default colour on the layered pictures: plain warm white, so any colour lays on it cleanly. */
+export const DEFAULT_WALL = "#F4F1EC";
+/** The wall item with white as its main option: the "Plain white" option becomes the room's own wall colour. */
+export function whiteFirst(item: WallItem, own: string): WallItem {
+  const white = item.alts.find((a) => a.paint === DEFAULT_WALL);
+  const alts = item.alts.map((a) => (a === white ? { name: item.mainName, paint: own, target: `the whole wall painted ${item.mainName.toLowerCase()} in smooth flat matt paint` } : a));
+  if (!white) alts.unshift({ name: item.mainName, paint: own, target: `the whole wall painted ${item.mainName.toLowerCase()} in smooth flat matt paint` });
+  return { ...item, mainName: white?.name ?? "Plain white", alts };
+}
 const PICTURE_VERSION = 21; // 20: thin legs and rockers kept (cleanEdge); 21: camera angle per layout box. Walls made after 2026-12-02 have every layer on black and the floor as its own layer; older walls keep theirs until made again
 
 const previewImage = (s: JourneyState) => s.preview?.versions[s.preview.current]?.image;
@@ -374,7 +383,12 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
     // the item, multiply). The background is the empty room with the floor black: the floor is a layer of its own
     const white = await up.put("clear-shadow.webp", await toBlob({ data: new Uint8ClampedArray([255, 255, 255, 255]), width: 1, height: 1 }, "image/webp"), "image/webp");
     const floorMask = items.some((it) => it.id === "floor") ? plateMasks["floor"] : undefined;
-    const emptyUrl = floorMask ? await up.put("empty-room.jpg", await toBlob(blackOut(plate, floorMask), "image/jpeg"), "image/jpeg") : plateUrl;
+    // the wall is white by default (repainted on the empty room, keeping its light), so every colour is laid on a
+    // plain white wall; the room's own colour becomes one of the wall's options. The pieces are still cut against
+    // the empty room as photographed (`plate`), which matches the photo they come from
+    const wallItem = items.find((it) => it.id === "walls" && it.alts.some((a) => a.paint));
+    const room = wallItem ? composite(plate, paintWall(plate, wallOf(plate), seedsFor(plate), DEFAULT_WALL)) : plate;
+    const emptyUrl = floorMask || wallItem ? await up.put("empty-room.jpg", await toBlob(floorMask ? blackOut(room, floorMask) : room, "image/jpeg"), "image/jpeg") : plateUrl;
     /** One option of a surface (wall, floor, door, window, wall decor) uploaded in PRO's format: [colour, shadow]. */
     const putOnBlack = async (file: string, v: { colour: Rgba; shadow: Rgba }) => [
       await up.put(`${file}.webp`, await toBlob(v.colour, "image/webp"), "image/webp"),
@@ -464,17 +478,19 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
       }
       // the wall colour: repainted on the empty room
       if (item.id === "walls" && item.alts.some((a) => a.paint)) {
-        const painted = await paintLayers(plate, item);
-        // the main option is the wall itself, carved from the empty room; each colour is the same wall repainted
-        const own = wallOf(plate);
-        const [c0, s0] = await putOnBlack(`${name}-1`, onBlack(plate, own));
-        const urls = [c0], shadows = [s0], thumbs = [await up.put(`${name}-1-thumb.jpg`, await toBlob(plate, "image/jpeg", thumbArea, 260), "image/jpeg")];
+        // white first (the default); "Plain white" among the options becomes the room's own colour
+        const asWhite = whiteFirst(item, m.surfaces.wall);
+        const painted = await paintLayers(room, asWhite);
+        // the main option is the white wall itself, carved from the empty room; each colour is that wall repainted
+        const own = wallOf(room);
+        const [c0, s0] = await putOnBlack(`${name}-1`, onBlack(room, own));
+        const urls = [c0], shadows = [s0], thumbs = [await up.put(`${name}-1-thumb.jpg`, await toBlob(room, "image/jpeg", thumbArea, 260), "image/jpeg")];
         for (const [i, p] of painted.entries()) {
           const [c, sh] = await putOnBlack(`${name}-${i + 2}`, layerOnBlack(p.layer));
           urls.push(c); shadows.push(sh);
-          thumbs.push(await up.put(`${name}-${i + 2}-thumb.jpg`, await toBlob(composite(plate, p.layer), "image/jpeg", thumbArea, 260), "image/jpeg"));
+          thumbs.push(await up.put(`${name}-${i + 2}-thumb.jpg`, await toBlob(composite(room, p.layer), "image/jpeg", thumbArea, 260), "image/jpeg"));
         }
-        const names = [item.mainName, ...painted.map((p) => p.name)];
+        const names = [asWhite.mainName, ...painted.map((p) => p.name)];
         layers[name] = { title: item.title, group: item.group, order, visible: true, blend: "pro", variations: urls, shadows, shadow: shadows[0], thumbnails: thumbs, variationNames: names, hotspot };
         assets[item.id] = { variations: urls, thumbnails: thumbs, names };
         saved.push({ id: item.id, title: item.title, names });
@@ -489,7 +505,7 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
         continue;
       }
       if (!ok.length && !item.note) skipped.push(item.title);
-      const [c0, s0] = mainMask ? await putOnBlack(`${name}-1`, onBlack(plate, mainMask)) : [blank, white];
+      const [c0, s0] = mainMask ? await putOnBlack(`${name}-1`, onBlack(room, mainMask)) : [blank, white];
       const urls = [c0], shadows = [s0], thumbs = [await up.put(`${name}-1-thumb.jpg`, await toBlob(kind === "free" ? base : plate, "image/jpeg", thumbArea, 260), "image/jpeg")];
       for (const [i, o] of ok.entries()) {
         const [c, sh] = await putOnBlack(`${name}-${i + 2}`, kind === "surface" ? onBlack(o.px, plateMasks[item.id]) : layerOnBlack(cutLayer(o.px, cutOffWall(o.alpha!, o.px))));
