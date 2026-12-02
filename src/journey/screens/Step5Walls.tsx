@@ -72,6 +72,8 @@ function RoomPictures() {
   const again = all.filter((w) => status(w) !== "ready" && status(w) !== "making" && status(w) !== "waiting");
   // anyone can download one picture's layers as a ZIP (see downloadLayers.ts)
   type Pack = { busy?: { done: number; total: number }; note?: string; url?: string; link?: string; name?: string; size?: number };
+  // inside a frame (the Lovable editor's preview) the browser blocks every download: offer the address to paste
+  const framed = (() => { try { return window.self !== window.top; } catch { return true; } })();
   const [packs, setPacks] = useState<Partial<Record<(typeof all)[number], Pack>>>({});
   const setPack = (w: (typeof all)[number], p: Pack) => setPacks((o) => ({ ...o, [w]: p }));
   const downloadOne = async (w: (typeof all)[number]) => {
@@ -124,6 +126,12 @@ function RoomPictures() {
                     </button>
                     {k.link && <a href={k.link} download={k.name} target="_blank" rel="noopener noreferrer">Not downloaded? Save the ZIP ({Math.max(1, Math.round((k.size ?? 0) / 1e6))} MB)</a>}
                     {k.note && <small role="status">{k.note}</small>}
+                    {k.link && framed && /^https?:/.test(k.link) && (
+                      <small className="wo-pics-dl-framed">
+                        This page is shown inside another one (like the Lovable preview), which blocks downloads. Paste this address into a new browser tab to get the ZIP:
+                        <input readOnly value={k.link} aria-label={`Download address for ${w === "room" ? "the whole room" : `wall ${w}`}`} onFocus={(e) => e.currentTarget.select()} />
+                      </small>
+                    )}
                   </div>
                 );
               })()}

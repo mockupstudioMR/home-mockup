@@ -152,6 +152,8 @@
 .mu .lw-confirm{background:var(--ink,#2B2422);color:#fff;border-color:transparent}
 .mu .lw-confirm.on{background:#E7F1EA;color:#2f6b45}
 .mu.b-S5-Walls .wo-pics-dl{display:flex;flex-direction:column;align-items:flex-start;gap:2px;font-size:13px}
+.mu.b-S5-Walls .wo-pics-dl-framed{display:flex;flex-direction:column;gap:4px;margin-top:4px;color:var(--ink2)}
+.mu.b-S5-Walls .wo-pics-dl-framed input{width:100%;font-size:12px;padding:4px 6px;border:1px solid var(--line2,#E2D2CA);border-radius:8px;background:#fff}
 .mu.b-S5-Walls .wo-pics-dl a{min-height:0;display:inline;color:var(--plum);text-decoration:underline}
 .wo-tour { display: flex; justify-content: space-between; align-items: center; gap: 14px; flex-wrap: wrap; padding: 14px 16px; margin: 12px 0; border-radius: 14px; border: 1px solid hsl(var(--border)); background: hsl(var(--card)); }
 .wo-tour > div { display: flex; flex-direction: column; gap: 2px; }
