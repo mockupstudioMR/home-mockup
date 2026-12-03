@@ -1,0 +1,59 @@
+/**
+ * The 3D render a library piece is made from: one piece of the given type and style alone in a plain room, seen by
+ * the library's fixed camera (LIB_CAMERA), turned to the given side, cropped square round it. The AI makes the real
+ * piece from it (make-library-piece), in exactly that pose and size. Browser only (WebGL).
+ */
+import { EMPTY, type JourneyState } from "../state";
+import { buildModel, type ShowroomModel } from "../showroom3d/model";
+import { LIBRARY } from "../showroom3d/library";
+import { LIB_CAMERA, SAMPLE, type LibKey } from "./pieceLibrary";
+
+/** A room with only that piece in it, against wall A (or free-standing in front of it), facing the camera. */
+export function sampleRoom(k: LibKey): { m: ShowroomModel; id: string } {
+  const sm = SAMPLE[k.category];
+  const free = ["table", "dining", "dchair", "chair", "rug", "bench"].includes(k.category);
+  const state = {
+    ...EMPTY,
+    room: { ...EMPTY.room, widthM: 6, lengthM: 6, ceilingM: 2.6 },
+    placements: [],
+    layouts: [{ id: "L", name: "L", zones: [], notes: [], items: [{ label: sm.kind, kind: sm.kind, x: 50 - sm.w / 2, y: free ? 7 : 1, w: sm.w, h: sm.h }] }],
+    chosenLayout: 0,
+    moodboard: { name: "Library", feels: [], palette: [
+      { name: "Light grey", hex: "#D9D7D2", use: "Fabric, upholstery, seating" },
+      { name: "Oak", hex: "#A88A66", use: "Wood, floor" },
+      { name: "White", hex: "#F4F1EC", use: "Walls" },
+    ] },
+  } as unknown as JourneyState;
+  const m = buildModel(state);
+  // cushions and trims in the same light grey: the AI makes the whole piece neutral, to be recoloured
+  m.surfaces = { ...m.surfaces, accent: "#CFCBC4", seating: "#D9D7D2" };
+  const p = m.pieces[0];
+  if (p) {
+    const shape = LIBRARY[k.category]?.find((x) => x.id === k.shape);
+    p.shape = k.shape; if (shape) p.shapeName = shape.name;
+    // turned in place: 0 its front to the camera, 90 / 270 a side, 180 its back
+    p.rot = (k.view * Math.PI) / 180;
+    p.color = "#D9D7D2";
+  }
+  return { m, id: p?.id ?? "" };
+}
+
+/** The render, cropped square round the piece (with a margin), as a PNG data URL of `size` px. */
+export async function renderReference(k: LibKey, size = 1024): Promise<{ image: string; box: { x0: number; y0: number; x1: number; y1: number } }> {
+  const { renderGuide } = await import("../showroom3d/scene");
+  const { m, id } = sampleRoom(k);
+  const W = 1536, H = 1024;
+  const g = renderGuide(m, "A", W, H, LIB_CAMERA.floorM, (LIB_CAMERA.pitchDeg * Math.PI) / 180);
+  const b = g.boxes[id];
+  if (!b) throw new Error("This piece could not be drawn.");
+  const bx0 = (b[0] / 100) * W, by0 = (b[1] / 100) * H, bw = (b[2] / 100) * W, bh = (b[3] / 100) * H;
+  const side = Math.min(Math.max(W, H), Math.max(bw, bh) * 1.3);
+  const sx = Math.max(0, Math.min(W - side, bx0 + bw / 2 - side / 2)), sy = Math.max(0, Math.min(H - side, by0 + bh / 2 - side / 2));
+  const im = await new Promise<HTMLImageElement>((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error("The render could not be read.")); i.src = g.image; });
+  const c = document.createElement("canvas"); c.width = size; c.height = size;
+  const ctx = c.getContext("2d")!;
+  ctx.fillStyle = "#EEEAE4"; ctx.fillRect(0, 0, size, size);
+  ctx.drawImage(im, sx, sy, Math.min(side, W - sx), Math.min(side, H - sy), 0, 0, (Math.min(side, W - sx) / side) * size, (Math.min(side, H - sy) / side) * size);
+  const k2 = size / side;
+  return { image: c.toDataURL("image/png"), box: { x0: Math.round((bx0 - sx) * k2), y0: Math.round((by0 - sy) * k2), x1: Math.round((bx0 + bw - sx) * k2), y1: Math.round((by0 + bh - sy) * k2) } };
+}
