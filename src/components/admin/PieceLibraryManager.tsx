@@ -4,7 +4,7 @@
  * sketch at the library's fixed camera, have the AI make the real piece from it in neutral grey on a transparent
  * background, check it on black and recoloured, approve it. Only approved pieces are used.
  */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/lib/looseDb";
 import { invokeAi } from "@/lib/invokeAi";
@@ -45,6 +45,89 @@ async function previews(pieceUrl: string): Promise<string[]> {
   return [urlOf(colour), ...SAMPLES.map((h) => urlOf(recolour(colour, alpha, h)))];
 }
 
+const sideName = (v: View) => SIDES.find(([x]) => x === v)?.[1].toLowerCase() ?? "front";
+const pieceName = (k: LibKey) => { const sh = LIBRARY[k.category].find((x) => x.id === k.shape); return sh ? `${sh.name} (${sh.note})` : k.shape; };
+
+/** One AI picture: the real piece made from its 3D sketch. Returns both (data URLs). */
+async function makePiece(k: LibKey, frame: string, note?: string, reference?: string) {
+  const ref = reference ?? (await renderReference(k)).image;
+  const { data, error } = await invokeAi<{ imageUrl?: string; error?: string }>("make-library-piece", { body: { reference: ref, piece: pieceName(k), side: sideName(k.view), frame, note } });
+  if (error || !data?.imageUrl) throw error ?? new Error(data?.error ?? "No picture came back.");
+  return { reference: ref, piece: data.imageUrl };
+}
+
+/** Stores a piece (its picture and its sketch) and its library row. */
+async function savePiece(k: LibKey, asset: LibAsset | undefined, made: string | null, ref: string | null, approved: boolean) {
+  let pieceUrl = asset?.pieceUrl ?? "", referenceUrl = asset?.referenceUrl ?? "";
+  const bucket = supabase.storage.from(LIB_BUCKET);
+  const dir = `library/${LIB_CAMERA.key}/${keyOf(k).replace(/:/g, "-")}`, stamp = Date.now().toString(36);
+  const put = async (name: string, dataUrl: string) => {
+    const path = `${dir}/${name}-${stamp}.png`;
+    const { error } = await bucket.upload(path, await (await fetch(dataUrl)).blob(), { contentType: "image/png", upsert: true });
+    if (error) throw new Error(error.message);
+    return bucket.getPublicUrl(path).data.publicUrl as string;
+  };
+  if (made) pieceUrl = await put("piece", made);
+  if (ref && (made || !referenceUrl)) referenceUrl = await put("sketch", ref);
+  if (!pieceUrl || !referenceUrl) throw new Error("Make the piece first.");
+  const row = toRow({ id: asset?.id, key: k, pieceUrl, referenceUrl, width: 1024, height: 1024, approved });
+  const { error } = await supabase.from("showroom_asset_library").upsert(row, { onConflict: "room_type,camera_key,asset_key,width,height" });
+  if (error) throw new Error(error.message);
+}
+
+/**
+ * Fill the library in one go: every style not made yet (front view), one AI picture each, one at a time (a failed
+ * one is listed and skipped, never retried by itself: pictures are billed). "Approve for testing" lets the walls
+ * use them straight away; untick it to approve each one by hand.
+ */
+function FillLibrary({ have, onSaved }: { have: Set<string>; onSaved: () => void }) {
+  const todo = LIB_CATEGORIES.flatMap((c) => LIBRARY[c].map((sh) => ({ category: c, shape: sh.id, view: 0 as View }))).filter((k) => !have.has(keyOf(k)));
+  const [run, setRun] = useState<{ done: number; total: number; now: string } | null>(null);
+  const [failed, setFailed] = useState<string[]>([]);
+  const [approve, setApprove] = useState(true);
+  const stop = useRef(false);
+  async function go() {
+    stop.current = false; setFailed([]);
+    const list = [...todo];
+    for (const [i, k] of list.entries()) {
+      if (stop.current) break;
+      setRun({ done: i, total: list.length, now: `${NAMES[k.category] ?? k.category}: ${pieceName(k)}` });
+      try {
+        const { reference, piece } = await makePiece(k, FRAMES[0]);
+        await savePiece(k, undefined, piece, reference, approve);
+        onSaved();
+      } catch (e) {
+        const msg = (e as Error).message || "failed";
+        setFailed((f) => [...f, `${keyOf(k)}: ${msg}`]);
+        if (/credit|blocked|sign in|admins only/i.test(msg)) break; // the next ones would fail the same way
+      }
+    }
+    setRun(null);
+  }
+  return (
+    <div style={{ border: "1px solid #EEE1D9", borderRadius: 14, padding: 12, background: "#FBF4EF", marginBottom: 14 }}>
+      <b>Fill the library</b>
+      <p className="small" style={{ margin: "4px 0 8px" }}>
+        {todo.length ? `${todo.length} styles not made yet (front view): ${todo.length} AI pictures, about a minute each. Keep this page open while it runs.` : "Every style has a front view. Use the cards below to remake or approve single pieces."}
+      </p>
+      {todo.length > 0 && (
+        <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+          {run ? (
+            <button type="button" className="btn ghost sm" onClick={() => { stop.current = true; }}>Stop after this one</button>
+          ) : (
+            <button type="button" className="btn sm" onClick={go}>Make all {todo.length}</button>
+          )}
+          <label className="small" style={{ display: "flex", gap: 6, alignItems: "center" }}>
+            <input type="checkbox" checked={approve} onChange={(e) => setApprove(e.target.checked)} disabled={!!run} /> Approve for testing (the walls can use them at once)
+          </label>
+        </div>
+      )}
+      {run && <p className="small" role="status" style={{ margin: "8px 0 0" }}>Making {run.done + 1} of {run.total} · {run.now}</p>}
+      {failed.length > 0 && <p className="small" role="alert" style={{ margin: "8px 0 0", color: "#8A3B1A" }}>Not made ({failed.length}): {failed.join(" · ")}</p>}
+    </div>
+  );
+}
+
 export default function PieceLibraryManager() {
   const { toast } = useToast();
   const qc = useQueryClient();
@@ -68,6 +151,7 @@ export default function PieceLibraryManager() {
       <p className="small" style={{ margin: "0 0 12px", color: "#6E6166" }}>
         Ready-made pieces for the walls: each made once from its 3D sketch at the library camera ({LIB_CAMERA.pitchDeg}° from above, orthographic), in light grey so it can be recoloured to any moodboard. Only approved pieces are used. Each "Make" is one AI picture.
       </p>
+      <FillLibrary have={new Set(byKey.keys())} onSaved={refresh} />
       <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 10 }}>
         {LIB_CATEGORIES.map((c) => (
           <button key={c} type="button" className={`btn sm ${c === category ? "" : "ghost"}`} onClick={() => setCategory(c)}>
@@ -106,12 +190,9 @@ function PieceCard({ k, name, asset, onSaved, toast }: { k: LibKey; name: string
   async function make() {
     setBusy("Making the piece (about a minute)…");
     try {
-      const reference = ref ?? (await renderReference(k)).image;
-      setRef(reference);
-      const side = SIDES.find(([v]) => v === k.view)?.[1].toLowerCase() ?? "front";
-      const { data, error } = await invokeAi<{ imageUrl?: string; error?: string }>("make-library-piece", { body: { reference, piece: name, side, frame, note: note.trim() || undefined } });
-      if (error || !data?.imageUrl) throw error ?? new Error(data?.error ?? "No picture came back.");
-      setMade(data.imageUrl);
+      const r = await makePiece(k, frame, note.trim() || undefined, ref ?? undefined);
+      setRef(r.reference);
+      setMade(r.piece);
     } catch (e) {
       toast({ title: "Couldn't make the piece", description: (e as Error).message, variant: "destructive" });
     } finally { setBusy(""); }
@@ -119,21 +200,7 @@ function PieceCard({ k, name, asset, onSaved, toast }: { k: LibKey; name: string
   async function save(approved: boolean) {
     setBusy(approved ? "Approving…" : "Saving…");
     try {
-      let pieceUrl = asset?.pieceUrl ?? "", referenceUrl = asset?.referenceUrl ?? "";
-      const bucket = supabase.storage.from(LIB_BUCKET);
-      const dir = `library/${LIB_CAMERA.key}/${keyOf(k).replace(/:/g, "-")}`, stamp = Date.now().toString(36);
-      const put = async (name: string, dataUrl: string) => {
-        const path = `${dir}/${name}-${stamp}.png`;
-        const { error } = await bucket.upload(path, await (await fetch(dataUrl)).blob(), { contentType: "image/png", upsert: true });
-        if (error) throw new Error(error.message);
-        return bucket.getPublicUrl(path).data.publicUrl as string;
-      };
-      if (made) pieceUrl = await put("piece", made);
-      if (ref && (made || !referenceUrl)) referenceUrl = await put("sketch", ref);
-      if (!pieceUrl || !referenceUrl) throw new Error("Make the piece first.");
-      const row = toRow({ id: asset?.id, key: k, pieceUrl, referenceUrl, width: 1024, height: 1024, approved });
-      const { error } = await supabase.from("showroom_asset_library").upsert(row, { onConflict: "room_type,camera_key,asset_key,width,height" });
-      if (error) throw new Error(error.message);
+      await savePiece(k, asset, made, ref, approved);
       setMade(null);
       onSaved();
       toast({ title: approved ? "Approved: the walls can use it" : "Saved (not approved)" });
