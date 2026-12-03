@@ -4,3 +4,4 @@
 {"date":"2026-12-01","commit":"b739a26","score":98.37,"metrics":{"wrongOwner":3.79,"orderInversion":0,"overlapPieces":1.28,"overlapRoom":1.19,"missing":1.56,"doubleCover":1.33,"shadowOnFront":0.59,"compositeError":0.45}}
 {"date":"2026-12-01","commit":"ffde5b1","score":99.31,"metrics":{"wrongOwner":1.82,"orderInversion":0,"overlapPieces":0.16,"overlapRoom":0.23,"missing":0.9,"doubleCover":0.13,"shadowOnFront":0.06,"compositeError":0.42}}
 {"date":"2026-12-02","commit":"b7154cc","score":99.31,"metrics":{"wrongOwner":1.82,"orderInversion":0,"overlapPieces":0.16,"overlapRoom":0.23,"missing":0.9,"doubleCover":0.13,"shadowOnFront":0.06,"compositeError":0.42}}
+{"date":"2026-12-03","commit":"afcddec","score":99.31,"metrics":{"wrongOwner":1.82,"orderInversion":0,"overlapPieces":0.16,"overlapRoom":0.23,"missing":0.9,"doubleCover":0.13,"shadowOnFront":0.06,"compositeError":0.42}}
