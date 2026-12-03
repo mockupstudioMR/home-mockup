@@ -114,6 +114,7 @@ function RoomPictures() {
                   </small>
                   {!p && st === "ready" && scenes[w]?.simple && <small className="wo-pics-simple">Simple layers only, not on black: {scenes[w]!.simple}.</small>}
                 {!p && st === "ready" && scenes[w]?.built && <small>Built up piece by piece (new layers).</small>}
+                {!p && st === "ready" && scenes[w]?.library && <small>Made from the piece library.</small>}
                 </span>
               </Go>
               {p && <span className="bar" aria-hidden="true"><span style={{ width: `${Math.max(4, (p.done / Math.max(1, p.total)) * 100)}%` }} /></span>}
@@ -131,10 +132,11 @@ function RoomPictures() {
                       : <a href={k.link} download={k.name}>Not downloaded? Save the ZIP ({Math.max(1, Math.round((k.size ?? 0) / 1e6))} MB)</a>)}
                     {k.note && <small role="status">{k.note}</small>}
                     {k.err && <small role="alert">{k.err}</small>}
-                    {w !== "room" && !running && (
-                      // test: remake this wall the new way (empty room first, then each piece added and kept as its own layer)
+                    {w !== "room" && !running && (<>
+                      {/* tests: remake this wall built up piece by piece, or from the piece library */}
                       <button type="button" className="link-btn" onClick={() => start([w], "built")}>Remake with the new layers (test)</button>
-                    )}
+                      <button type="button" className="link-btn" onClick={() => start([w], "library")}>Make from the piece library (test)</button>
+                    </>)}
                   </div>
                 );
               })()}

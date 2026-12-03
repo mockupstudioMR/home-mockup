@@ -13,7 +13,11 @@ import { getAiErrorMessage } from "@/lib/aiErrorMessage";
 import { storeDesignImage } from "../services";
 import type { JourneyState, Wall } from "../state";
 import { buildModel, seenOn, type ShowroomModel } from "../showroom3d/model";
-import { addedByEdit, blackOut, flatIntrusion, growByColours, layerOnBlack, notPieceMask, onBlack, pasteRegion, proPiece, type ProPiece } from "./proLayers";
+import { addedByEdit, blackOut, drawPro, flatIntrusion, growByColours, layerOnBlack, notPieceMask, onBlack, pasteRegion, proPiece, type ProPiece } from "./proLayers";
+import { LIB_CAMERA, keyFor, keyOf, type LibKey } from "../library/pieceLibrary";
+import { loadLibrary } from "../library/loadLibrary";
+import { castShadow, placePiece, recolour } from "../library/compose";
+import { LIBRARY } from "../showroom3d/library";
 import { editMaskFrom, segmentPhoto } from "./segment";
 import { dyeSurface, paintWall, wallMask, wallSeeds } from "./wallPaint";
 import { alphaBox, altMask, keepOff, limitAlpha, centreOf, composite, cutAlt, cutLayer, driftOutside, matchTone, morph, pxBox, unionAlpha, type AltCut, type PctBox, type Rgba } from "./layers";
@@ -35,6 +39,8 @@ export type WallScene = {
   simple?: string;
   /** Built up from the empty room one piece at a time (each layer is what that piece's edit added). */
   built?: boolean;
+  /** Made from the piece library (ready-made pieces, sized and recoloured). */
+  library?: boolean;
   /** The canvas it was drawn on (one of the stored presets) and its scale. */
   canvas?: { preset: string; width: number; height: number; pxPerCm: number };
   at: string;
@@ -211,9 +217,12 @@ async function inBatches<T>(jobs: (() => Promise<T>)[], n: number, onDone: () =>
  * and an empty room painted in behind them. "built": the empty room first (from the 3D room with nothing in it),
  * then every piece added into it one at a time, back to front, each by a masked edit limited to that piece's 3D
  * silhouette (widened); the piece's layer is exactly what its edit added (addedByEdit), like Generator PRO's
- * per-object renders. Alternatives are the same edit with another piece, on the same picture.
+ * per-object renders. Alternatives are the same edit with another piece, on the same picture. "library": the empty
+ * room as in "built", then every piece taken from the piece library (src/journey/library: made once, approved by an
+ * admin), sized and placed by its 3D box at the library's fixed camera and recoloured to the person's colours, its
+ * shadow drawn from its outline; its alternatives are the library's other styles and the moodboard's other colours.
  */
-export type Method = "taken-apart" | "built";
+export type Method = "taken-apart" | "built" | "library";
 
 async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p: Progress) => void, stopped: () => boolean, method: Method = "taken-apart"): Promise<WallScene> {
   const key = wallKey(s, m, wall);
@@ -225,8 +234,10 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
   // the whole room is seen from its corner at eye height, on a 16:9 canvas
   // each wall is seen at the angle its layout boxes need: straight on for pieces against it, from above (and
   // with floor in front) for seating, a coffee table, a bed or a dining set, so every piece shows whole
-  const floorM = wall === "room" ? 0 : floorDepthFor(m, wall);
-  const pitch = wall === "room" ? 0 : pitchFor(m, wall);
+  // the piece library's pictures all use its one fixed camera (pieces made once fit every wall)
+  const fromLibrary = method === "library" && wall !== "room";
+  const floorM = wall === "room" ? 0 : fromLibrary ? Math.max(1.2, floorDepthFor(m, wall)) : floorDepthFor(m, wall);
+  const pitch = wall === "room" ? 0 : fromLibrary ? (LIB_CAMERA.pitchDeg * Math.PI) / 180 : pitchFor(m, wall);
   const ext = wall === "room" ? { w: 16, h: 9 } : wallViewExtent(m.room, wall, floorM, pitch);
   const canvas = canvasFor(ext.w * 100, ext.h * 100, rules.presets);
   const guide = wall === "room" ? renderRoomGuide(m, canvas.width, canvas.height) : renderGuide(m, wall, canvas.width, canvas.height, floorM, pitch);
@@ -297,6 +308,8 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
   let built: Built | undefined;
   if (method === "built" && wall !== "room" && guide.ids) {
     built = await buildUp();
+  } else if (fromLibrary) {
+    built = await fromTheLibrary();
   } else {
     report({ wall, step: "Making the photograph of your wall", done, total });
     baseData = await ai({ mode: "base", size, floorView: floorM > 0, viewDeg, imageUrl: guideUrl, styleImageUrl: previewImage(s), wall, style: s.moodboard?.name, palette: m.palette, pieces, moodboardDescription: s.moodboard?.description, styleText, roomType: s.current ?? s.startRoom });
@@ -309,13 +322,9 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
 
   type Added = { px: Rgba; piece: ProPiece };
   type Built = { plate: Rgba; plateUrl: string; mains: Map<string, Added>; pieceAlt: (item: WallItem, alt: number) => Promise<Added> };
-  /** The "built" method (see Method): the empty room, then every piece added into it, back to front. */
-  async function buildUp(): Promise<Built> {
-    const W = canvas.width, H = canvas.height, ids = guide.ids!;
-    const full = { x0: 0, y0: 0, x1: W, y1: H };
-    const pieceIds = new Set([...m.pieces.map((p) => p.id), ...m.extras.map((e) => e.id)]);
-    const order = items.filter((it) => pieceIds.has(it.id)).sort((a, b) => (placed.get(a.id)?.zOrder ?? 10) - (placed.get(b.id)?.zOrder ?? 10));
-    // 1. the empty room: the same view of the 3D room with nothing in it, its walls white
+  /** The empty room: the same view of the 3D room with nothing in it, its walls white, made a photograph. */
+  async function emptyRoom() {
+    const W = canvas.width, H = canvas.height;
     report({ wall, step: "Making your empty room", done, total });
     const eg = renderGuide({ ...m, surfaces: { ...m.surfaces, wall: DEFAULT_WALL } }, wall as Wall, W, H, floorM, pitch, true);
     const egUrl = await up.put("guide-empty.jpg", await (await fetch(eg.image)).blob(), "image/jpeg");
@@ -323,6 +332,76 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
     if (stopped()) throw new Error("Stopped.");
     const plate = await pixels(plateData, W, H);
     const plateUrl = await up.put("room.jpg", await toBlob(plate, "image/jpeg"), "image/jpeg");
+    return { plate, plateUrl };
+  }
+
+  /** The "library" method (see Method): the empty room, then every piece from the piece library, no AI per piece. */
+  async function fromTheLibrary(): Promise<Built> {
+    const W = canvas.width, H = canvas.height;
+    const lib = await loadLibrary(true);
+    // what hangs on the wall (art, curtains, mirrors) isn't in the library yet: left out of these pictures
+    const pieceModels = new Map(m.pieces.map((p) => [p.id, p]));
+    for (let i = items.length - 1; i >= 0; i--) if (m.extras.some((e) => e.id === items[i].id)) items.splice(i, 1);
+    const order = items.filter((it) => pieceModels.has(it.id)).sort((a, b) => (placed.get(a.id)?.zOrder ?? 10) - (placed.get(b.id)?.zOrder ?? 10));
+    // the library pieces each needs, and its alternatives: the library's other styles, then the moodboard's other colours
+    const choice = new Map<string, { key: LibKey; colour: string }[]>();
+    for (const it of order) {
+      const p = pieceModels.get(it.id)!;
+      const want = keyFor(p, wall as Wall);
+      // that side of it, or else its front (a side not made yet)
+      const sideOf = (v: number) => [...lib.values()].filter((a) => a.key.category === want.category && a.key.view === v).map((a) => a.key);
+      const styles = sideOf(want.view).length ? sideOf(want.view) : sideOf(0);
+      const main = styles.find((k) => k.shape === want.shape) ?? styles[0];
+      if (!main) throw new Error(`The piece library has no approved ${p.category} yet (Admin › Sizes › Piece library).`);
+      const colours = m.palette.map((x) => x.hex).filter((h) => h.toLowerCase() !== p.color.toLowerCase()).slice(0, 2);
+      const opts = [{ key: main, colour: p.color }, ...styles.filter((k) => k.shape !== main.shape).slice(0, 2).map((k) => ({ key: k, colour: p.color })), ...colours.map((c) => ({ key: main, colour: c }))];
+      choice.set(it.id, opts);
+      const nameOf = (o: { key: LibKey; colour: string }) => `${LIBRARY[o.key.category]?.find((x) => x.id === o.key.shape)?.name ?? o.key.shape}${o.colour !== p.color ? ` in ${m.palette.find((x) => x.hex === o.colour)?.name ?? o.colour}` : ""}`;
+      it.mainName = nameOf(opts[0]);
+      it.alts = opts.slice(1).map((o) => ({ name: nameOf(o), target: `library ${keyOf(o.key)}` }));
+    }
+    const { plate, plateUrl } = await emptyRoom();
+    const piecePx = new Map<string, Rgba>();
+    const make = async (it: WallItem, o: { key: LibKey; colour: string }): Promise<ProPiece> => {
+      const a = lib.get(keyOf(o.key))!;
+      const src = piecePx.get(a.pieceUrl) ?? (await pixels(a.pieceUrl));
+      piecePx.set(a.pieceUrl, src);
+      const target = pxBox(guide.boxes[it.id] as PctBox, W, H, 0);
+      const { colour, alpha } = placePiece(src, target, W, H);
+      const p = pieceModels.get(it.id)!;
+      const kind = p.category === "rug" ? "flat" : "standing";
+      let n = 0, x0 = W, y0 = H, x1 = 0, y1 = 0;
+      for (let q = 0; q < alpha.length; q++) if (alpha[q]) { n++; const x = q % W, y = (q - x) / W; x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x + 1); y1 = Math.max(y1, y + 1); }
+      return { alpha, colour: recolour(colour, alpha, o.colour), shadow: castShadow(alpha, W, H, kind), box: n ? { x0, y0, x1, y1 } : target, cover: n ? 1 : 0, clipped: false };
+    };
+    const mains = new Map<string, Added>();
+    let photo = plate;
+    for (const [k, it] of order.entries()) {
+      report({ wall, step: `Placing ${it.title.toLowerCase()} (${k + 1} of ${order.length})`, done, total });
+      const piece = await make(it, choice.get(it.id)![0]);
+      photo = drawPro(photo, piece);
+      mains.set(it.id, { px: photo, piece });
+    }
+    base = photo;
+    background = await up.put("background.jpg", await toBlob(base, "image/jpeg"), "image/jpeg");
+    baseData = background;
+    const pieceAlt = async (it: WallItem, alt: number): Promise<Added> => {
+      const o = choice.get(it.id)?.[alt + 1];
+      if (!o) throw new Error(`${it.title} has no such option.`);
+      const piece = await make(it, o);
+      return { px: drawPro(plate, piece), piece };
+    };
+    return { plate, plateUrl, mains, pieceAlt };
+  }
+
+  /** The "built" method (see Method): the empty room, then every piece added into it, back to front. */
+  async function buildUp(): Promise<Built> {
+    const W = canvas.width, H = canvas.height, ids = guide.ids!;
+    const full = { x0: 0, y0: 0, x1: W, y1: H };
+    const pieceIds = new Set([...m.pieces.map((p) => p.id), ...m.extras.map((e) => e.id)]);
+    const order = items.filter((it) => pieceIds.has(it.id)).sort((a, b) => (placed.get(a.id)?.zOrder ?? 10) - (placed.get(b.id)?.zOrder ?? 10));
+    // 1. the empty room: the same view of the 3D room with nothing in it, its walls white
+    const { plate, plateUrl } = await emptyRoom();
 
     // 2. every piece, back to front: an edit limited to its 3D silhouette (widened), its layer what the edit added
     const grow = Math.max(4, Math.round(W * 0.02));
@@ -629,7 +708,7 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
     const manifestUrl = await up.put("manifest.json", new Blob([JSON.stringify(manifest)], { type: "application/json" }), "application/json");
     if (wall !== "room") void saveComposition(s, comp, { sceneKey: key, guideUrl, background: plateUrl, manifestUrl, assets });
     tick("Done");
-    return { status: "ready", key, manifestUrl, assetsUrl: up.assetsUrl, background: plateUrl, layers: saved, skipped, ...(built ? { built: true } : {}), canvas: { preset: canvas.preset, width: W, height: H, pxPerCm: canvas.pxPerCm }, at: new Date().toISOString() };
+    return { status: "ready", key, manifestUrl, assetsUrl: up.assetsUrl, background: plateUrl, layers: saved, skipped, ...(fromLibrary ? { library: true } : built ? { built: true } : {}), canvas: { preset: canvas.preset, width: W, height: H, pxPerCm: canvas.pxPerCm }, at: new Date().toISOString() };
   }
 
   // every alternative of every item, a few at a time
