@@ -127,6 +127,20 @@
       "when": 1795697157603,
       "tag": "0017_restrict_scheme_combination_members_read",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1796402991510,
+      "tag": "0018_showroom_asset_library",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1796403003366,
+      "tag": "0019_showroom_scene_asset_policies",
+      "breakpoints": true
     }
   ]
 }
