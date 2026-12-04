@@ -99,7 +99,8 @@ function FillLibrary({ have, onSaved }: { have: Set<string>; onSaved: () => void
       } catch (e) {
         const msg = (e as Error).message || "failed";
         setFailed((f) => [...f, `${keyOf(k)}: ${msg}`]);
-        if (/credit|blocked|sign in|admins only/i.test(msg)) break; // the next ones would fail the same way
+        // the next ones would fail the same way: out of credit, not allowed, the function not deployed, a missing key
+        if (/credit|blocked|sign in|admins only|isn't deployed|_API_KEY/i.test(msg)) break;
       }
     }
     setRun(null);

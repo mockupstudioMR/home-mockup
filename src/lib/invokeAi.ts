@@ -16,7 +16,11 @@ export const GENERATION_TIMEOUT_MS = 170_000;
 export const TIMEOUT_MESSAGE =
   "This is taking longer than expected. Please try again in a moment.";
 
-const messageFromHttpError = async (error: FunctionsHttpError): Promise<string> => {
+/** The message when the backend has no such function: its code is on main but it was never deployed. */
+export const notDeployedMessage = (fn: string) =>
+  `The backend function "${fn}" isn't deployed yet. In Lovable, ask: "Deploy the edge function ${fn} from main. Do not change any code."`;
+
+const messageFromHttpError = async (error: FunctionsHttpError, fn: string): Promise<string> => {
   const response = error.context as Response | undefined;
   const status = response?.status;
   let bodyMessage = "";
@@ -30,6 +34,8 @@ const messageFromHttpError = async (error: FunctionsHttpError): Promise<string> 
   }
   if (status === 401) return bodyMessage || "Your session has expired. Please sign in again.";
   if (status === 504) return bodyMessage || TIMEOUT_MESSAGE;
+  // Supabase's own answer for a function it doesn't have (our functions always send { error })
+  if (status === 404 && !bodyMessage) return notDeployedMessage(fn);
   return bodyMessage || `Request failed (${status ?? "unknown status"}). Please try again.`;
 };
 
@@ -45,7 +51,7 @@ export async function invokeAi<T = any>(
   if (!error) return { data: data as T, error: null };
 
   if (error instanceof FunctionsHttpError) {
-    return { data: null, error: new Error(await messageFromHttpError(error)) };
+    return { data: null, error: new Error(await messageFromHttpError(error, fn)) };
   }
   const aborted =
     error instanceof FunctionsFetchError &&
