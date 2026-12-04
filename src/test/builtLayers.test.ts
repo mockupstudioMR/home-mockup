@@ -48,3 +48,29 @@ describe("layers built up one piece at a time", () => {
     expect(px(next, 70, 50)).toEqual(px(empty, 70, 50));
   });
 });
+
+describe("what an edit added: the threshold follows the edit's own noise", () => {
+  // a table whose colour is near the oak floor's (28 apart at most, the grain brings it to 20), added with a clean edit
+  const near = [178, 120, 104];
+  const inTable = (x: number, y: number) => x >= 30 && x < 50 && y >= 34 && y < 46;
+  const clean = fill((x, y) => (inTable(x, y) ? near.map((v, c) => v + ((x * 7 + y * 3 + c) % 5) - 2) : room(x, y)));
+  it("a clean edit keeps a piece in nearly the floor's colour whole", () => {
+    const m = addedByEdit(empty, clean, region, box(0, 0, W, H));
+    let lost = 0, extra = 0;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const p = y * W + x; if (inTable(x, y) && !m[p]) lost++; if (!inTable(x, y) && m[p]) extra++; }
+    expect(lost).toBe(0);
+    expect(extra).toBe(0);
+  });
+  it("a noisy edit (the room round the piece redrawn ±12) takes none of that room", () => {
+    const noisy = fill((x, y) => {
+      if (inTable(x, y)) return blue;
+      const r = room(x, y), n = ((x * 13 + y * 7) % 25) - 12;
+      return x >= 24 && x < 56 && y >= 16 && y < 56 ? r.map((v) => v + n) : r;
+    });
+    const m = addedByEdit(empty, noisy, region, box(0, 0, W, H));
+    let lost = 0, extra = 0;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const p = y * W + x; if (inTable(x, y) && !m[p]) lost++; if (!inTable(x, y) && m[p]) extra++; }
+    expect(lost).toBe(0);
+    expect(extra).toBe(0);
+  });
+});

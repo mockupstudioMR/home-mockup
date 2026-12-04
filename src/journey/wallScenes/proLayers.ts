@@ -459,25 +459,38 @@ export function blackOut(img: Rgba, mask: Float32Array): Rgba {
  * What a masked edit added to a picture (a piece put into the empty room): pixels inside `region` (0–1) where
  * `after` is unlike `before` at that spot and at every spot `reach` pixels round it (so the AI redrawing the
  * floor's grain a pixel off doesn't count), and isn't just `before` evenly darkened (that is the new piece's
- * shadow, which proPiece finds itself). Returns 0/1 per pixel: hand it to proPiece as the piece's outline.
+ * shadow, which proPiece finds itself). How unlike is "unlike" follows the edit itself: the region's outer rim
+ * (within `reach` of its border) is the room the edit redrew round the piece, so its differences are the edit's
+ * own noise; the threshold is twice their 90th percentile, between 12 and `threshold`. A clean edit then keeps a
+ * piece whose colour is near the floor's (a pink table on oak), a noisy one stays at `threshold`.
+ * Returns 0/1 per pixel: hand it to proPiece as the piece's outline.
  */
 export function addedByEdit(before: Rgba, after: Rgba, region: Float32Array, area: PxBox, threshold = 26, reach = 2): Float32Array {
   const { width: w, height: h } = before;
   const a = after.data, b = before.data;
-  const out = new Float32Array(w * h);
+  const out = new Float32Array(w * h), near = new Float32Array(w * h).fill(-1);
+  const rim: number[] = [];
   for (let y = area.y0; y < area.y1; y++) for (let x = area.x0; x < area.x1; x++) {
     const p = y * w + x;
     if (region[p] < 0.5) continue;
     const i = p * 4;
-    let near = Infinity;
-    for (let dy = -reach; dy <= reach && near > threshold; dy++) for (let dx = -reach; dx <= reach; dx++) {
+    let n = Infinity, edge = false;
+    for (let dy = -reach; dy <= reach; dy++) for (let dx = -reach; dx <= reach; dx++) {
       const xx = x + dx, yy = y + dy;
       if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
+      if (region[yy * w + xx] < 0.5) edge = true;
       const j = (yy * w + xx) * 4;
-      near = Math.min(near, Math.max(Math.abs(a[i] - b[j]), Math.abs(a[i + 1] - b[j + 1]), Math.abs(a[i + 2] - b[j + 2])));
-      if (near <= threshold) break;
+      n = Math.min(n, Math.max(Math.abs(a[i] - b[j]), Math.abs(a[i + 1] - b[j + 1]), Math.abs(a[i + 2] - b[j + 2])));
     }
-    if (near <= threshold) continue;
+    near[p] = n;
+    // the rim's noise, leaving out its shadow (the room darkened: not noise, proPiece's cast shadow)
+    if (edge && lum(after, i) >= 0.95 * lum(before, i)) rim.push(n);
+  }
+  rim.sort((u, v) => u - v);
+  const limit = rim.length >= 20 ? Math.max(16, Math.min(threshold, 2 * rim[Math.floor(rim.length * 0.9)])) : threshold;
+  for (let y = area.y0; y < area.y1; y++) for (let x = area.x0; x < area.x1; x++) {
+    const p = y * w + x;
+    if (near[p] < 0 || near[p] <= limit) continue;
     if (shaded(after, before, p) <= 2 * SHADED_ROOM) continue; // the room in the new piece's shadow
     out[p] = 1;
   }
