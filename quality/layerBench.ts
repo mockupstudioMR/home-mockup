@@ -24,7 +24,7 @@ import * as THREE from "three";
 import { buildModel, seenOn, type ShowroomModel } from "@/journey/showroom3d/model";
 import { buildScene, elevationCamera, floorDepthFor, keepInFrame, pitchFor, screenBox, wallViewExtent } from "@/journey/showroom3d/scene";
 import { canvasFor, composeWall, wallLength } from "@/journey/wallScenes/composition";
-import { drawPro, notPieceMask, proPiece } from "@/journey/wallScenes/proLayers";
+import { addedByEdit, drawPro, notPieceMask, pasteRegion, proPiece } from "@/journey/wallScenes/proLayers";
 import { morph, pxBox, type PctBox, type Rgba } from "@/journey/wallScenes/layers";
 import type { JourneyState } from "@/journey/state";
 
@@ -32,6 +32,8 @@ type Wall = "A" | "B" | "C" | "D";
 export const WALLS: Wall[] = ["A", "B", "C", "D"];
 export const WEIGHTS = { wrongOwner: 0.25, orderInversion: 0.15, overlapPieces: 0.15, overlapRoom: 0.1, missing: 0.15, doubleCover: 0.05, shadowOnFront: 0.05, compositeError: 0.1 } as const;
 export type Metrics = Record<keyof typeof WEIGHTS, number>;
+/** How the layers are made (runner.ts's Method): cut out of one photo, or built up from the empty room piece by piece. */
+export type BenchMethod = "taken-apart" | "built";
 export type WallResult = { room: string; wall: Wall; pieces: number; metrics: Metrics; score: number; worst: string[]; image?: Rgba };
 
 const WIDTH = 240;
@@ -93,7 +95,7 @@ function paint(t: Trace, W: number, H: number, room: typeof ROOM_OLD, shade: ((p
 type Piece = { id: string; category: string; box: PctBox; depth: number; vis: Float32Array; blob: Float32Array; foot: { x0: number; x1: number; z0: number; z1: number } };
 
 /** One wall of one room through the pipeline, measured. */
-export function benchWall(s: JourneyState, roomName: string, wall: Wall, keepImage = false): WallResult | null {
+export function benchWall(s: JourneyState, roomName: string, wall: Wall, keepImage = false, method: BenchMethod = "taken-apart"): WallResult | null {
   const m: ShowroomModel = buildModel(s);
   const floorM = floorDepthFor(m, wall), pitch = pitchFor(m, wall);
   const ext = wallViewExtent(m.room, wall, floorM, pitch);
@@ -139,16 +141,17 @@ export function benchWall(s: JourneyState, roomName: string, wall: Wall, keepIma
 
   // contact shadows: floor (and rugs) darken near each piece's footprint, like a real photo
   const isRoom = (t: Trace, p: number) => { const i = t.id[p]; const id = i >= 0 ? t.ids[i] : "sky"; return id === "floor" || !standing.some((q) => q.id === id); };
-  const shade = (p: number) => {
-    if (!isRoom(tPhoto, p) || tPhoto.pos[p * 3 + 1] > 0.05) return 1;
-    const x = tPhoto.pos[p * 3], z = tPhoto.pos[p * 3 + 2];
+  const shadeBy = (t: Trace, by: Piece[]) => (p: number) => {
+    if (!isRoom(t, p) || t.pos[p * 3 + 1] > 0.05) return 1;
+    const x = t.pos[p * 3], z = t.pos[p * 3 + 2];
     let k = 1;
-    for (const q of pieces) {
+    for (const q of by) {
       const dx = Math.max(q.foot.x0 - x, 0, x - q.foot.x1), dz = Math.max(q.foot.z0 - z, 0, z - q.foot.z1);
       k *= 1 - 0.45 * Math.exp(-Math.hypot(dx, dz) / 0.12);
     }
     return k;
   };
+  const shade = shadeBy(tPhoto, pieces);
   const photo = paint(tPhoto, W, H, ROOM_OLD, shade), plate = paint(tPlate, W, H, ROOM_OLD, null);
   const truthNew = paint(tPhoto, W, H, ROOM_NEW, shade), plateNew = paint(tPlate, W, H, ROOM_NEW, null);
 
@@ -168,17 +171,48 @@ export function benchWall(s: JourneyState, roomName: string, wall: Wall, keepIma
   const boxes: Record<string, [number, number, number, number]> = Object.fromEntries(pieces.map((q) => [q.id, q.box]));
   const comp = composeWall(m, wall, boxes, canvasFor(Math.round(wallLength(m, wall) * 100), Math.round(m.room.h * 100)), []);
   const zOf = (id: string) => comp.items.find((it) => it.key === id)?.zOrder ?? 10;
-  for (const q of pieces) {
+  const asLayer = (q: Piece, made: { shadow: Rgba; colour: Rgba }): Layer => {
+    // the piece is where its shadow image is black (the colour image is opaque black around it, drawn with lighten)
+    const shadow = new Uint8ClampedArray(W * H), alpha = new Float32Array(W * H);
+    for (let p = 0; p < shadow.length; p++) { shadow[p] = made.shadow.data[p * 4]; alpha[p] = shadow[p] < 40 ? 1 : 0; }
+    return { ...q, alpha, shadow, colour: made.colour, z: zOf(q.id) };
+  };
+  if (method === "built") {
+    // runner.ts's buildUp: the empty room, then every piece added back to front by an edit limited to its 3D
+    // silhouette (the visible pixels of the whole room's id render), widened; only that region is pasted in, and
+    // the piece's layer is what the edit added. The edit is the room with the pieces so far, ray-traced, with
+    // AI-like noise (the region redrawn: a different grain per step).
+    const grow = Math.max(4, Math.round(W * 0.02));
+    const order = [...pieces].sort((a, b) => zOf(a.id) - zOf(b.id));
+    const sceneOf = (ids: Set<string>) => {
+      const sc = buildScene({ ...onWall, pieces: onWall.pieces.filter((p) => p.category === "rug" || ids.has(p.id)) }, false);
+      if (floorM > 0) sc.scene.traverse((o) => { if (o.userData.id === "walls" && o.userData.wall && o.userData.wall !== wall) o.visible = false; });
+      keepInFrame(sc.scene, camera, wallLength(m, wall) / 2);
+      return sc.scene;
+    };
+    let before = plate;
+    const inSoFar = new Set<string>();
+    order.forEach((q, k) => {
+      inSoFar.add(q.id);
+      const t = trace(sceneOf(inSoFar), camera, W, H);
+      const raw = paint(t, W, H, ROOM_OLD, shadeBy(t, pieces.filter((o) => inSoFar.has(o.id))));
+      for (let p = 0; p < W * H; p++) { const x = p % W, y = (p - x) / W; for (let c = 0; c < 3; c++) raw.data[p * 4 + c] += noise(x + 31 * (k + 1) + c * 5, y + 17 * (k + 1)) * 10; }
+      const region = morph(q.vis, W, all, grow, true);
+      const after = pasteRegion(before, raw, region);
+      const cut = comp.items.find((it) => it.key === q.id)?.cutPadding ?? 0.28;
+      const core = pxBox(q.box, W, H, 0.03), area = pxBox(q.box, W, H, cut + 0.4);
+      const ad = addedByEdit(before, after, region, area);
+      const L = asLayer(q, proPiece(after, before, ad, core, area));
+      layers.push(L);
+      before = after;
+    });
+  } else for (const q of pieces) {
     const core = pxBox(q.box, W, H, 0.03), area = pxBox(q.box, W, H, 0.68);
     const others = new Float32Array(W * H);
     for (const o of pieces) if (o !== q) for (let p = 0; p < others.length; p++) if (o.blob[p] > others[p]) others[p] = o.blob[p];
     // the app's own rule (runner.ts → notPieceMask); the wall here is the true wall (runner.ts finds it by colour)
     const notPiece = notPieceMask(photo, plate, q.blob, area, wallTruth, { surface, standingOthers: others, anyPiece });
-    const made = proPiece(photo, plate, q.blob, core, area, others, notPiece);
-    // the piece is where its shadow image is black (the colour image is opaque black around it, drawn with lighten)
-    const shadow = new Uint8ClampedArray(W * H), alpha = new Float32Array(W * H);
-    for (let p = 0; p < shadow.length; p++) { shadow[p] = made.shadow.data[p * 4]; alpha[p] = shadow[p] < 40 ? 1 : 0; }
-    layers.push({ ...q, alpha, shadow, colour: made.colour, z: zOf(q.id) });
+    layers.push(asLayer(q, proPiece(photo, plate, q.blob, core, area, others, notPiece)));
   }
   layers.sort((a, b) => a.z - b.z);
 
@@ -262,9 +296,9 @@ function sideBySide(...imgs: Rgba[]): Rgba {
 }
 
 /** Every room and wall of the benchmark. */
-export function runBench(cases: { name: string; state: JourneyState }[], keepImages = false) {
+export function runBench(cases: { name: string; state: JourneyState }[], keepImages = false, method: BenchMethod = "taken-apart") {
   const walls: WallResult[] = [];
-  for (const c of cases) for (const w of WALLS) { const r = benchWall(c.state, c.name, w, keepImages); if (r) walls.push(r); }
+  for (const c of cases) for (const w of WALLS) { const r = benchWall(c.state, c.name, w, keepImages, method); if (r) walls.push(r); }
   const avg = (k: keyof Metrics) => walls.reduce((s, r) => s + r.metrics[k], 0) / Math.max(1, walls.length);
   const metrics = Object.fromEntries((Object.keys(WEIGHTS) as (keyof Metrics)[]).map((k) => [k, avg(k)])) as Metrics;
   return { score: walls.reduce((s, r) => s + r.score, 0) / Math.max(1, walls.length), metrics, walls };

@@ -23,6 +23,12 @@ new room colour and compared with the truth.
 | shadowOnFront | a piece's shadow darkening a piece in front of it |
 | compositeError | colour error of the rebuilt wall against the truth |
 
+The **"built" method** (on trial in the app: runner.ts `buildUp`) is measured too, as its own score with its own
+baseline: the empty room, then every piece added back to front by an "edit" limited to its silhouette (widened),
+the room with the pieces so far ray-traced with AI-like noise in the edited region; each layer is what its edit
+added (`addedByEdit` → `proPiece`). Pictures in `results/images/built/`. A kept change must not drop either score
+(more than 0.3) or any wall of either (more than 2 points); it may raise either one by the +0.2 bar.
+
 Score = 100 − weighted sum (weights in `layerBench.ts`); 100 is perfect. Results go to `quality/results/`
 (`latest.md`, `latest.json`, a picture per wall: truth | rebuilt | problems in red/yellow). A recorded run
 (`QUALITY_RECORD=1`) adds a line to `history.jsonl`. `baseline.json` holds the best score; the benchmark fails
@@ -31,7 +37,8 @@ can't ship.
 
 Known simplifications (worth improving): the wall is the true wall (the app finds it by colour, `wallMask`);
 outlines are the visible pixels rounded (Gemini's are rougher); one option per piece (no alternatives); flat
-colours with noise instead of photographs; rugs count as room, not as layers.
+colours with noise instead of photographs; rugs count as room, not as layers. Built method: no `matchTone`, the
+edit never draws outside its region or changes the piece's shape, and the "library" method isn't measured yet.
 
 ## Rules for the layer quality agent
 
