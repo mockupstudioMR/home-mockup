@@ -1,7 +1,7 @@
 {
  "date": "2026-12-04",
- "commit": "e9d6c91",
- "score": 99.03,
+ "commit": "2128461",
+ "score": 99.38,
  "walls": {
   "living-A": 99.71,
   "living-C": 99.95,
@@ -11,7 +11,7 @@
   "bedroom-C": 99.56,
   "bedroom-D": 99.89,
   "living-dining-A": 99.85,
-  "living-dining-B": 93.39,
+  "living-dining-B": 96.87,
   "living-dining-C": 99.67
  },
  "built": {

@@ -391,8 +391,19 @@ export function flatIntrusion(img: Rgba, blob: Float32Array, surface: Float32Arr
   if (by1 < 0) return new Float32Array(blob.length);
   const low = Math.round(by0 + (by1 - by0) * 0.4);
   const free = (p: number) => blob[p] < 0.5 && surface[p] >= 0.5 && !(others && others[p] >= 0.5);
-  return growByColours(img, free, (p) => blob[p] >= 0.5, area, low, plate);
+  const taken = growByColours(img, free, (p) => blob[p] >= 0.5, area, low, plate);
+  // floor is seen through a piece between its legs or under it, never as a band across its whole width above the
+  // rim of its outline: such a band is the piece's own lower part in the floor's colours (a wooden bookcase on a
+  // wooden floor), so it stays with the piece; only the outline's rim (BAND_RIM rows) still goes
+  const share = (y: number) => { let n = 0, k = 0; for (let x = area.x0; x < area.x1; x++) { const p = y * w + x; if (blob[p] >= 0.5) { n++; if (taken[p]) k++; } } return n ? k / n : 0; };
+  let top = by1 + 1;
+  while (top - 1 >= low && share(top - 1) >= 0.9) top--;
+  if (by1 + 1 - top > BAND_RIM + 2 && share(top - 1) < 0.5) {
+    for (let y = top; y <= by1 - BAND_RIM; y++) for (let x = area.x0; x < area.x1; x++) taken[y * w + x] = 0;
+  }
+  return taken;
 }
+const BAND_RIM = 2;
 
 /**
  * What must not be drawn with a piece: the wall, and (for anything but a floor or rug itself) floor or rugs seen

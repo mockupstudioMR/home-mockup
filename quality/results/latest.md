@@ -1,14 +1,14 @@
-# Layer quality — 2026-12-04 (e9d6c91)
+# Layer quality — 2026-12-04 (2128461)
 
-**Score 99.0 / 100** over 10 walls (100 = perfect). Lower is better for every metric (%).
+**Score 99.4 / 100** over 10 walls (100 = perfect). Lower is better for every metric (%).
 
 | Metric | All walls |
 |---|---|
-| wrongOwner | 2.4 |
+| wrongOwner | 1.5 |
 | orderInversion | 0.0 |
 | overlapPieces | 0.2 |
-| overlapRoom | 0.5 |
-| missing | 1.5 |
+| overlapRoom | 0.6 |
+| missing | 0.7 |
 | doubleCover | 0.2 |
 | shadowOnFront | 0.0 |
 | compositeError | 0.5 |
@@ -17,7 +17,7 @@
 
 | Room · wall | Score | Layers | wrongOwner | orderInversion | overlapPieces | overlapRoom | missing | doubleCover | shadowOnFront | compositeError | Most wrong pixels |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| living-dining · B | 93.4 | 6 | 16.4 | 0.0 | 0.1 | 0.3 | 15.5 | 0.1 | 0.0 | 1.5 | Bookcase (15.7%), Dining chair (0.2%), Dining chair (0.2%) |
+| living-dining · B | 96.9 | 6 | 7.8 | 0.0 | 0.1 | 0.8 | 6.5 | 0.1 | 0.0 | 1.0 | Bookcase (7.2%), Dining chair (0.2%), Dining chair (0.2%) |
 | bedroom · A | 99.0 | 3 | 2.9 | 0.0 | 0.0 | 2.8 | 0.0 | 0.0 | 0.0 | 0.4 | Double bed (2.7%), Nightstand (0.1%), Nightstand (0.1%) |
 | dining · B | 99.4 | 5 | 0.9 | 0.0 | 1.5 | 0.1 | 0.0 | 1.4 | 0.1 | 0.9 | Dining chair (0.6%), Dining chair (0.1%), Dining chair (0.1%) |
 | bedroom · C | 99.6 | 2 | 1.3 | 0.0 | 0.2 | 0.2 | 0.0 | 0.1 | 0.2 | 0.6 | Desk chair (0.9%), Desk (0.3%) |
