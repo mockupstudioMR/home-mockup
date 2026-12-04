@@ -403,7 +403,7 @@ export function flatIntrusion(img: Rgba, blob: Float32Array, surface: Float32Arr
   }
   return taken;
 }
-const BAND_RIM = 2;
+const BAND_RIM = 2, WALL_OFF_MIN = 12, WALL_OFF_MAX = 30;
 
 /**
  * What must not be drawn with a piece: the wall, and (for anything but a floor or rug itself) floor or rugs seen
@@ -421,14 +421,18 @@ export function notPieceMask(img: Rgba, plate: Rgba, blob: Float32Array, area: P
     for (let c = 0; c < 3; c++) { sum[c] += img.data[i + c]; sum[c + 3] += plate.data[i + c]; }
   }
   const gain = [0, 1, 2].map((c) => (sum[c + 3] > 0 ? Math.min(1.4, Math.max(0.7, sum[c] / sum[c + 3])) : 1));
+  const off = (p: number) => { const i = p * 4; let dd = 0; for (let c = 0; c < 3; c++) dd = Math.max(dd, Math.abs(img.data[i + c] - plate.data[i + c] * gain[c])); return dd; };
+  // as close to the empty room as the bare wall away from every piece is (its 95th percentile, 1.5×, 12–30): the
+  // empty room matches some photos closely, and then a piece's top in a colour near the wall's isn't the wall
+  const seen: number[] = [];
+  for (let p = 0; p < wall.length; p += 3) if (wall[p] >= 0.5 && !o.anyPiece?.[p]) seen.push(off(p));
+  seen.sort((a, b) => a - b);
+  const T = seen.length >= 50 ? Math.min(WALL_OFF_MAX, Math.max(WALL_OFF_MIN, 1.5 * seen[Math.floor(seen.length * 0.95)])) : WALL_OFF_MAX;
   const out = new Float32Array(wall.length);
   for (let p = 0; p < out.length; p++) {
     if (flat[p]) { out[p] = 1; continue; }
     if (wall[p] < 0.5) continue;
-    const i = p * 4;
-    let dd = 0;
-    for (let c = 0; c < 3; c++) dd = Math.max(dd, Math.abs(img.data[i + c] - plate.data[i + c] * gain[c]));
-    if (dd <= 30) out[p] = 1;
+    if (off(p) <= T) out[p] = 1;
   }
   return out;
 }
