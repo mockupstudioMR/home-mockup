@@ -100,7 +100,7 @@ export async function saveMoodboardAsset(input: SaveMoodboardAssetInput): Promis
       image_url: finalUrl,
       storage_path: mirrored?.path ?? undefined,
       is_pinned: !!input.isPinned,
-      metadata: (input.metadata ?? {}) as Json,
+      metadata: (input.metadata ?? {}) as unknown as NonNullable<Json>,
     });
     if (insertError) console.error("[journeyPersistence] saveMoodboardAsset insert failed", insertError);
   } catch (e) {
@@ -147,7 +147,7 @@ export async function saveJourneyProduct(input: SaveJourneyProductInput): Promis
       storage_path: storagePath,
       price: input.price ?? undefined,
       currency: input.currency ?? "EUR",
-      metadata: (input.metadata ?? {}) as Json,
+      metadata: (input.metadata ?? {}) as unknown as NonNullable<Json>,
     });
   } catch (e) {
     console.warn("[journeyPersistence] saveJourneyProduct failed", e);
@@ -185,7 +185,7 @@ export async function saveStylePrompt(input: SaveStylePromptInput): Promise<void
       prompt: input.prompt,
       generated_image_url: finalImage,
       storage_path: storagePath,
-      metadata: (input.metadata ?? {}) as Json,
+      metadata: (input.metadata ?? {}) as unknown as NonNullable<Json>,
     });
   } catch (e) {
     console.warn("[journeyPersistence] saveStylePrompt failed", e);
@@ -211,11 +211,11 @@ export async function saveDesignJourneyMetadata(input: SaveDesignJourneyMetadata
         user_id: userId,
         design_id: input.designId,
         health_score: input.healthScore ?? undefined,
-        style_dna: (input.styleDna ?? {}) as Json,
-        budget: (input.budget ?? {}) as Json,
-        roadmap: (input.roadmap ?? {}) as Json,
-        shopping: (input.shopping ?? {}) as Json,
-        metadata: (input.metadata ?? {}) as Json,
+        style_dna: (input.styleDna ?? {}) as unknown as NonNullable<Json>,
+        budget: (input.budget ?? {}) as unknown as NonNullable<Json>,
+        roadmap: (input.roadmap ?? {}) as unknown as NonNullable<Json>,
+        shopping: (input.shopping ?? {}) as unknown as NonNullable<Json>,
+        metadata: (input.metadata ?? {}) as unknown as NonNullable<Json>,
       },
       { onConflict: "design_id" },
     );

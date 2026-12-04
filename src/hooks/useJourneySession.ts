@@ -49,7 +49,7 @@ export function useJourneySession() {
     const next = pendingRef.current;
     pendingRef.current = null;
     await supabase.from("journey_sessions").upsert(
-      { user_id: user.id, stage: next.stage, sub_step: next.sub_step, payload: next.payload as Json },
+      { user_id: user.id, stage: next.stage, sub_step: next.sub_step, payload: next.payload as unknown as NonNullable<Json> },
       { onConflict: "user_id" },
     );
   }, [user]);

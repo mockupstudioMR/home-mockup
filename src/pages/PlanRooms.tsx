@@ -217,7 +217,7 @@ const PlanRooms = () => {
             image_hash: hash,
             image_url: urlData.publicUrl,
             storage_path: path,
-            plan: normalized as unknown as Json,
+            plan: normalized as unknown as NonNullable<Json>,
             metadata: { file_name: file.name, size: file.size },
           },
           { onConflict: "user_id,image_hash" },

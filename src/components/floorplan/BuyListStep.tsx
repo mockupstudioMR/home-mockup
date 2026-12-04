@@ -115,9 +115,9 @@ const BuyListStep = ({ measurements, payload, roomLabel, design, roomId, designI
             room_id: roomId ?? null,
             design_id: designId ?? null,
             room_label: roomLabel ?? null,
-            measurements: measurements as unknown as Json,
-            list: built as unknown as Json,
-            metadata: { payload } as unknown as Json,
+            measurements: measurements as unknown as NonNullable<Json>,
+            list: built as unknown as NonNullable<Json>,
+            metadata: { payload } as unknown as NonNullable<Json>,
           },
           { onConflict: "user_id,scope_key" },
         );

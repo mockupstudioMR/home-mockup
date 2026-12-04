@@ -279,9 +279,9 @@ function specToRow(spec: RoomSpec & { user_id: string }): TablesInsert<"rooms"> 
     shape: spec.shape,
     dimensions: spec.dimensions,
     custom_walls: spec.custom_walls ?? null,
-    walls: spec.walls as unknown as Json,
-    style: spec.style as unknown as Json,
-    furniture: spec.furniture as unknown as Json,
+    walls: spec.walls as unknown as NonNullable<Json>,
+    style: spec.style as unknown as NonNullable<Json>,
+    furniture: spec.furniture as unknown as NonNullable<Json>,
     layout: (spec.layout ?? null) as unknown as Json,
     schema_version: spec.schema_version,
   };
