@@ -141,6 +141,13 @@
       "when": 1796403003366,
       "tag": "0019_showroom_scene_asset_policies",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1796482644517,
+      "tag": "0020_restrict_showroom_asset_reads",
+      "breakpoints": true
     }
   ]
 }
