@@ -8,7 +8,7 @@
  * side, 180 its back), photographed in neutral light grey on a transparent background (the AI turns a render of the
  * 3D piece into a real one, once; an admin approves it). Its shadow is drawn from its own outline (compose.ts).
  *
- * Stored in `showroom_asset_library` (approved rows only are read by everyone), files in the public
+ * Stored in `showroom_asset_library` (approved rows only are read by everyone), files in the private (signed-in read)
  * `showroom-scene-assets` bucket under `library/<camera>/<key>/`.
  */
 import type { Category } from "../showroom3d/library";

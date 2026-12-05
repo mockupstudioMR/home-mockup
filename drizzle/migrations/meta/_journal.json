@@ -155,6 +155,13 @@
       "when": 1796482790915,
       "tag": "0021_admin_only_showroom_asset_listing",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1796483801049,
+      "tag": "0022_showroom_assets_signed_in_read",
+      "breakpoints": true
     }
   ]
 }

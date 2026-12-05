@@ -1,0 +1,1 @@
+CREATE POLICY "Signed-in users can read showroom assets" ON storage.objects FOR SELECT TO authenticated USING (bucket_id = 'showroom-scene-assets');
