@@ -46,11 +46,19 @@ export async function requireUser(
   if (serviceKey && token === serviceKey) return { kind: "service" };
 
   try {
-    const { data, error } = await adminClient().auth.getUser(token);
-    if (error || !data?.user) {
+    // Verify the signed token itself (signing keys); getUser also demands a live
+    // server session and rejects valid tokens with "Auth session missing".
+    const anon = Deno.env.get("SUPABASE_ANON_KEY") ?? Deno.env.get("SUPABASE_PUBLISHABLE_KEY") ?? "";
+    const client = createClient(Deno.env.get("SUPABASE_URL")!, anon, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    const { data, error } = await client.auth.getClaims(token);
+    const claims = data?.claims as { sub?: string; email?: string; role?: string } | undefined;
+    if (error || !claims?.sub || claims.role !== "authenticated") {
+      console.error("[auth] token rejected", error?.message, claims?.role);
       return json({ error: "Your session has expired. Please sign in again." }, 401, corsHeaders);
     }
-    return { kind: "user", userId: data.user.id, email: data.user.email ?? null };
+    return { kind: "user", userId: claims.sub, email: claims.email ?? null };
   } catch (e) {
     console.error("[auth] user verification failed", e);
     return json({ error: "Could not verify your session. Please try again." }, 401, corsHeaders);
@@ -60,11 +68,11 @@ export async function requireUser(
 /** True when the caller is the service role or has the admin role. */
 export async function isAdmin(caller: AuthedCaller): Promise<boolean> {
   if (caller.kind === "service") return true;
-  const { data, error } = await adminClient().rpc("has_role", {
-    _user_id: caller.userId,
-    _role: "admin",
-  });
-  return !error && data === true;
+  const args = { _user_id: caller.userId, _role: "admin" };
+  const { data, error } = await adminClient().rpc("has_role", args);
+  if (!error) return data === true;
+  console.error("[auth] has_role via service key failed", error.message);
+  return false;
 }
 
 /** Like requireUser, but only admins (or the service role) get through. */
