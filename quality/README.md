@@ -27,7 +27,19 @@ The **"built" method** (on trial in the app: runner.ts `buildUp`) is measured to
 baseline: the empty room, then every piece added back to front by an "edit" limited to its silhouette (widened),
 the room with the pieces so far ray-traced with AI-like noise in the edited region; each layer is what its edit
 added (`addedByEdit` → `proPiece`). Pictures in `results/images/built/`. A kept change must not drop either score
-(more than 0.3) or any wall of either (more than 2 points); it may raise either one by the +0.2 bar.
+(more than 0.3) or any wall of either (more than 2 points); it may raise either one by the +0.2 bar. The same
+holds for the library score.
+
+The **"library" method** (the default for walls, runner.ts `fromTheLibrary`, and how a shop product picked in step 5
+shows) is measured too, as its own score with its own baseline: the empty room, then every piece a ready-made piece
+stretched to its outline box at the library camera (`exactBox` of `Guide.outlines`, `placePiece`), kept off the
+pieces in front of it (`keepOffOthers`, from the 3D room's id render), its shadow drawn from its outline
+(`castShadow`). The ready-made piece is the library's sample piece of its kind and style at its typical size
+(`sampleRoom`, the sketch the AI makes real), or for a picked shop product the sketch at the room piece's own size
+(the 3D room takes the product's real size): ideal pieces, the AI's own drift isn't measured, never recoloured.
+Pictures in `results/images/library/`. The `shop` room has four picked products whose real sizes differ from the
+plan's. Its losses are honest: a typical-size library desk or table stretched to another size distorts its top and
+legs (bedroom C, dining B).
 
 Score = 100 − weighted sum (weights in `layerBench.ts`); 100 is perfect. Results go to `quality/results/`
 (`latest.md`, `latest.json`, a picture per wall: truth | rebuilt | problems in red/yellow). A recorded run

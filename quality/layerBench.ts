@@ -19,12 +19,22 @@
  *   shadowOnFront  a piece's shadow darkening a piece that stands in front of it
  *   compositeError mean colour error of the rebuilt wall against the truth (in % of full scale)
  * score = 100 − the weighted sum (WEIGHTS), so 100 is perfect.
+ *
+ * Methods (runner.ts's Method): "taken-apart" (cut out of one photo), "built" (added to the empty room one edit at a
+ * time) and "library" (the default for walls, and how a picked shop product is shown: every piece a ready-made
+ * piece, placed by its 3D box at the library camera with `placePiece`, its shadow drawn from its outline with
+ * `castShadow`). The library's pieces are made once by the AI from a 3D sketch or a product's photos; here each is
+ * the piece itself rendered alone at the same camera (an ideal one: the AI's own drift isn't measured), never
+ * recoloured, as a shop product's piece is shown.
  */
 import * as THREE from "three";
 import { buildModel, seenOn, type ShowroomModel } from "@/journey/showroom3d/model";
-import { buildScene, elevationCamera, floorDepthFor, keepInFrame, pitchFor, screenBox, wallViewExtent } from "@/journey/showroom3d/scene";
+import { buildScene, elevationCamera, floorDepthFor, keepInFrame, outlineBox, pitchFor, screenBox, wallViewExtent } from "@/journey/showroom3d/scene";
 import { canvasFor, composeWall, wallLength } from "@/journey/wallScenes/composition";
 import { addedByEdit, drawPro, notPieceMask, pasteRegion, proPiece } from "@/journey/wallScenes/proLayers";
+import { castShadow, exactBox, keepOffOthers, placePiece } from "@/journey/library/compose";
+import { LIB_CAMERA, keyFor } from "@/journey/library/pieceLibrary";
+import { sampleRoom } from "@/journey/library/reference";
 import { morph, pxBox, type PctBox, type Rgba } from "@/journey/wallScenes/layers";
 import type { JourneyState } from "@/journey/state";
 
@@ -33,7 +43,7 @@ export const WALLS: Wall[] = ["A", "B", "C", "D"];
 export const WEIGHTS = { wrongOwner: 0.25, orderInversion: 0.15, overlapPieces: 0.15, overlapRoom: 0.1, missing: 0.15, doubleCover: 0.05, shadowOnFront: 0.05, compositeError: 0.1 } as const;
 export type Metrics = Record<keyof typeof WEIGHTS, number>;
 /** How the layers are made (runner.ts's Method): cut out of one photo, or built up from the empty room piece by piece. */
-export type BenchMethod = "taken-apart" | "built";
+export type BenchMethod = "taken-apart" | "built" | "library";
 export type WallResult = { room: string; wall: Wall; pieces: number; metrics: Metrics; score: number; worst: string[]; image?: Rgba };
 
 const WIDTH = 240;
@@ -103,7 +113,9 @@ type Piece = { id: string; category: string; box: PctBox; depth: number; vis: Fl
 /** One wall of one room through the pipeline, measured. */
 export function benchWall(s: JourneyState, roomName: string, wall: Wall, keepImage = false, method: BenchMethod = "taken-apart"): WallResult | null {
   const m: ShowroomModel = buildModel(s);
-  const floorM = floorDepthFor(m, wall), pitch = pitchFor(m, wall);
+  // the library's pictures all use its one fixed camera (runner.ts: fromLibrary)
+  const lib = method === "library";
+  const floorM = lib ? Math.max(1.2, floorDepthFor(m, wall)) : floorDepthFor(m, wall), pitch = lib ? (LIB_CAMERA.pitchDeg * Math.PI) / 180 : pitchFor(m, wall);
   const ext = wallViewExtent(m.room, wall, floorM, pitch);
   const W = WIDTH, H = Math.max(96, Math.min(200, Math.round((W * ext.h) / ext.w)));
   const onWall: ShowroomModel = { ...m, openings: m.openings.filter((o) => o.wall === wall), pieces: m.pieces.filter((p) => seenOn(p, wall) && (p.category !== "rug" || floorM > 0)), extras: [] };
@@ -183,7 +195,32 @@ export function benchWall(s: JourneyState, roomName: string, wall: Wall, keepIma
     for (let p = 0; p < shadow.length; p++) { shadow[p] = made.shadow.data[p * 4]; alpha[p] = shadow[p] < 40 ? 1 : 0; }
     return { ...q, alpha, shadow, colour: made.colour, z: zOf(q.id) };
   };
-  if (method === "built") {
+  if (method === "library") {
+    // runner.ts's fromTheLibrary: every piece a ready-made piece (here the piece rendered alone at this camera, whole),
+    // its opaque box stretched to the piece's 3D box (placePiece), its shadow from its outline (castShadow)
+    // the 3D room's id render (renderGuide's ids): which item each pixel shows, front-most
+    const idsOf = { data: Uint16Array.from(tPhoto.id, (v) => v + 1), keys: tPhoto.ids };
+    const picked = new Set(WALLS.flatMap((w) => s.walls?.[w]?.items ?? []).filter((it) => it.ref && it.choice?.productId).map((it) => it.ref!));
+    for (const q of pieces) {
+      // the ready-made piece: the library's sample piece of its kind and style at its typical size (reference.ts's
+      // sketch, which the AI makes real), or for a picked shop product the sketch at the room piece's own size
+      // (productPieces.ts's makeProductPiece); seen by the library camera, in this piece's colours
+      const pm = m.pieces.find((p) => p.id === q.id)!;
+      const sample = sampleRoom(keyFor(pm, wall), picked.has(q.id) ? { w: pm.w, d: pm.d, h: pm.h } : undefined);
+      const sCam = elevationCamera(sample.m.room, "A", 1.5, LIB_CAMERA.floorM, (LIB_CAMERA.pitchDeg * Math.PI) / 180);
+      const sScene = buildScene(sample.m, false).scene;
+      sScene.traverse((o) => { if (o.userData.id === "walls" && o.userData.wall && o.userData.wall !== "A") o.visible = false; });
+      const AW = 360, AH = 240, t = trace(sScene, sCam, AW, AH), k = t.ids.indexOf(sample.id);
+      if (k >= 0) t.ids[k] = q.id; // painted in this piece's own colour
+      const look = paint(t, AW, AH, ROOM_OLD, null);
+      const asset: Rgba = { data: new Uint8ClampedArray(AW * AH * 4), width: AW, height: AH };
+      for (let p = 0; p < AW * AH; p++) if (k >= 0 && t.id[p] === k) asset.data.set([look.data[p * 4], look.data[p * 4 + 1], look.data[p * 4 + 2], 255], p * 4);
+      const obj = full.scene.children.find((c) => c.userData.id === q.id);
+      const placed = placePiece(asset, exactBox((obj && outlineBox(obj, camera)) || q.box, W, H), W, H);
+      const kept = keepOffOthers({ ...placed, shadow: castShadow(placed.alpha, W, H, "standing") }, idsOf, q.id, (id) => standing.some((p) => p.id === id));
+      layers.push(asLayer(q, kept));
+    }
+  } else if (method === "built") {
     // runner.ts's buildUp: the empty room, then every piece added back to front by an edit limited to its 3D
     // silhouette (the visible pixels of the whole room's id render), widened; only that region is pasted in, and
     // the piece's layer is what the edit added. The edit is the room with the pieces so far, ray-traced, with

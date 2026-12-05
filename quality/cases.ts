@@ -7,10 +7,18 @@
  */
 import { EMPTY, type JourneyState, type LayoutItem } from "@/journey/state";
 
-const room = (name: string, w: number, l: number, items: LayoutItem[], placements: unknown[] = []) => ({
+/** A shop product picked in step 5 for layout piece `i` (lay-i), with its real size from its shop page (cm). */
+type Pick = { i: number; name: string; sizeCm: { w: number; d: number; h: number | null } };
+const picks = (ps: Pick[]) => ({
+  A: { role: "Shop pieces", status: "kept", items: ps.map((p, n) => ({ n: n + 1, group: "furniture", name: p.name, note: "", action: "Buy", x: 50, y: 50, ref: `lay-${p.i}`,
+    choice: { name: p.name, image: `https://shop.example/${n}.jpg`, productId: `00000000-0000-4000-8000-00000000000${n + 1}`, sizeCm: p.sizeCm } })) },
+});
+
+const room = (name: string, w: number, l: number, items: LayoutItem[], placements: unknown[] = [], picked: Pick[] = []) => ({
   name,
   state: {
     ...EMPTY,
+    ...(picked.length ? { walls: picks(picked) } : {}),
     room: { ...EMPTY.room, widthM: w, lengthM: l, ceilingM: 2.6 },
     placements,
     layouts: [{ id: "L", name: "L", zones: [], notes: [], items }],
@@ -59,4 +67,18 @@ export const CASES = [
     { label: "Dining chair", kind: "dining chair", x: 77, y: 64, w: 9, h: 7 },
     { label: "Bookcase", kind: "bookcase", x: 90, y: 5, w: 9, h: 25 },
   ], [{ id: "d1", kind: "doors", n: 1, wall: "C", pos: 85 }]),
+  // shop products picked in step 5, their real sizes off the plan's: a longer sofa, a lower round coffee table, a
+  // taller bookcase, a smaller armchair (the 3D room takes each product's size; the library method shows each as
+  // its own piece, made from a sketch at that size)
+  room("shop", 4.8, 5.0, [
+    { label: "3-seat sofa", kind: "sofa", x: 25, y: 1, w: 46, h: 19, group: "living-lounge" },
+    { label: "Coffee table", kind: "table", x: 36, y: 27, w: 24, h: 12, group: "living-lounge" },
+    { label: "Armchair", kind: "chair", x: 74, y: 8, w: 16, h: 16, group: "living-lounge" },
+    { label: "Bookcase", kind: "bookcase", x: 3, y: 1, w: 18, h: 8 },
+  ], [{ id: "d1", kind: "doors", n: 1, wall: "C", pos: 70 }], [
+    { i: 0, name: "Velluto sofa", sizeCm: { w: 248, d: 98, h: 78 } },
+    { i: 1, name: "Orbit coffee table", sizeCm: { w: 100, d: 70, h: 34 } },
+    { i: 2, name: "Nook armchair", sizeCm: { w: 66, d: 70, h: 92 } },
+    { i: 3, name: "Tall bookcase", sizeCm: { w: 80, d: 36, h: 210 } },
+  ]),
 ];
