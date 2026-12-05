@@ -185,6 +185,11 @@ describe("what can be swapped on each wall", () => {
     expect(wallsToMake(done(false))).toEqual([]);
     expect(wallsToMake(done(true))).toEqual(["A"]);
   });
+  it("but not when trying again can't change it (withdrawn, gone, no photo): no remake paid for nothing", () => {
+    const m = buildModel(anna);
+    const st = { ...anna, showroom: { edits: {}, scenes: Object.fromEntries((["A", "B", "C", "D", "room"] as const).map((w) => [w, { status: "ready", key: wallKey(anna, m, w), at: "", ...(w === "A" ? { productsMissing: [{ name: "Velluto", reason: "An admin withdrew this product's wall piece.", permanent: true }] } : {}) }])) } } as JourneyState;
+    expect(wallsToMake(st)).toEqual([]);
+  });
   it("a shop product picked for a piece makes its wall out of date; walls without picks keep their key", () => {
     const k = wallKey(anna, buildModel(anna), "A"), kc = wallKey(anna, buildModel(anna), "C");
     const pick = (productId: string) => ({ ...anna, walls: { A: { ...anna.walls.A!, items: anna.walls.A!.items.map((it) => ({ ...it, choice: { ...it.choice!, productId } })) } } }) as JourneyState;

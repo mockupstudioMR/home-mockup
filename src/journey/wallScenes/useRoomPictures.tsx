@@ -39,7 +39,7 @@ export function useRoomPictures(autoStart = false) {
     if (sc.status === "making") return running ? "waiting" : "stopped";
     if (sc.status === "failed") return sc.key === keys[w] ? "failed" : running ? "waiting" : "outdated";
     if (sc.key !== keys[w]) return running ? "waiting" : "outdated";
-    return sc.productsMissing?.length ? "incomplete" : "ready";
+    return sc.productsMissing?.some((x) => !x.permanent) ? "incomplete" : "ready";
   };
   const ready = canMake(s);
 

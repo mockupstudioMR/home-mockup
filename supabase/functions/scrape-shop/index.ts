@@ -356,7 +356,7 @@ ${productsToExtract}`;
       };
       // read again: the same product page updates its row instead of adding a copy
       const { data: existing } = product.source_url && pageUrls.has(product.source_url)
-        ? await supabase.from("shop_products").select("id, metadata, image_urls").eq("shop_id", userId).eq("source_url", product.source_url).limit(1).maybeSingle()
+        ? await supabase.from("shop_products").select("id, metadata, image_urls").eq("shop_id", userId).eq("source_url", product.source_url).or("is_active.eq.true,shop_ref.not.is.null").limit(1).maybeSingle()
         : { data: null };
       const row = { ...fields, image_urls: imageUrls.length ? imageUrls : existing?.image_urls ?? [], metadata: metadataOf(facts, existing?.metadata) };
       const { data, error } = existing

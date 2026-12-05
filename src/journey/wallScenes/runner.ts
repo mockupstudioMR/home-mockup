@@ -48,7 +48,7 @@ export type WallScene = {
    *  wall item (art, curtains, mirrors) the library doesn't hold. By title. */
   leftOut?: string[];
   /** Shop products picked for a piece whose wall piece couldn't be made (the library's piece shows instead), with why. */
-  productsMissing?: { name: string; reason: string }[];
+  productsMissing?: { name: string; reason: string; /** Trying again can't change it (withdrawn, gone, no photo). */ permanent?: boolean }[];
   /** The canvas it was drawn on (one of the stored presets) and its scale. */
   canvas?: { preset: string; width: number; height: number; pxPerCm: number };
   at: string;
@@ -323,7 +323,7 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
   let base: Rgba = { data: new Uint8ClampedArray(0), width: 0, height: 0 };
   let built: Built | undefined;
   const leftOut: string[] = [];
-  let productsMissing: { name: string; reason: string }[] = [];
+  let productsMissing: { name: string; reason: string; permanent?: boolean }[] = [];
   if (method === "built" && wall !== "room" && guide.ids) {
     built = await buildUp();
   } else if (fromLibrary) {
@@ -889,7 +889,7 @@ export function wallsToMake(s: JourneyState): Pic[] {
   return PICTURES.filter((w) => {
     const sc = s.showroom?.scenes?.[w];
     // a wall where a picked shop product couldn't be drawn yet is made again too (when the person asks)
-    return !sc || sc.status !== "ready" || sc.key !== wallKey(s, m, w) || !!sc.productsMissing?.length;
+    return !sc || sc.status !== "ready" || sc.key !== wallKey(s, m, w) || !!sc.productsMissing?.some((x) => !x.permanent);
   });
 }
 

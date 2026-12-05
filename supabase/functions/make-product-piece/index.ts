@@ -157,10 +157,11 @@ Deno.serve(async (req) => {
       return db.storage.from(BUCKET).getPublicUrl(path).data.publicUrl as string;
     };
     const pieceUrl = await put("piece", bytesOfDataUrl(made)), referenceUrl = await put("sketch", sketch);
-    const { error } = await db.from("showroom_asset_library").update({ image_paths: [pieceUrl, referenceUrl], style_tags: ["product", b.category, `by:${uid}`, "ready"] }).eq("id", reserved);
+    // only while the reservation is still this attempt's (one cut off as stuck meanwhile was renamed "failed:")
+    const { data: saved, error } = await db.from("showroom_asset_library").update({ image_paths: [pieceUrl, referenceUrl], style_tags: ["product", b.category, `by:${uid}`, "ready"] }).eq("id", reserved).eq("asset_key", own).select("id");
     if (error) { await fail(); return json({ error: `The piece couldn't be saved: ${error.message}` }, 500); }
     reserved = null;
-    return json({ asset: { pieceUrl, referenceUrl, shared: false }, made: true });
+    return json({ asset: { pieceUrl, referenceUrl, shared: false }, made: true, ...(saved?.length ? {} : { unsaved: true }) });
   } catch (e) {
     await fail();
     if (e instanceof UpstreamTimeoutError) return json({ error: e.message, retryable: true }, 504);

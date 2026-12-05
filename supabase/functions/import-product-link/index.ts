@@ -59,13 +59,16 @@ Deno.serve(async (req) => {
     if (url && !/^https?:\/\//i.test(url)) url = `https://${url}`;
     try { if (!/^https?:$/.test(new URL(url).protocol)) throw 0; } catch { return json({ error: "Paste a full shop link, starting with https://" }, 400); }
 
-    // at most DAILY_LIMIT links read a day per person (each is a scraped page and an AI call); fails closed
+    // at most DAILY_LIMIT attempts a day per person (each is a scraped page and an AI call): every attempt leaves a
+    // marker first, in a folder only the backend and admins can write (the person can't reset it), then they are
+    // counted, so parallel calls can't slip past; the count failing refuses
     const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
     const uid = caller.userId;
-    const since = new Date(Date.now() - 24 * 3600_000).toISOString();
-    const { count, error: countError } = await db.from("shop_products").select("id", { count: "exact", head: true }).eq("shop_id", uid).is("shop_ref", null).eq("metadata->>source", "link").gte("updated_at", since);
-    if (countError) return json({ error: "Links can't be read just now. Please try again later." }, 503);
-    if ((count ?? 0) >= DAILY_LIMIT) return json({ error: `You've added ${DAILY_LIMIT} products from links today. More can be added tomorrow.`, limit: true }, 429);
+    const usage = db.storage.from("showroom-scene-assets"), day = `usage/product-links/${uid}/${new Date().toISOString().slice(0, 10)}`;
+    const { error: markError } = await usage.upload(`${day}/${crypto.randomUUID()}.txt`, new TextEncoder().encode("1"), { contentType: "text/plain", upsert: false });
+    const { data: marks, error: countError } = markError ? { data: null, error: markError } : await usage.list(day, { limit: DAILY_LIMIT + 5 });
+    if (countError || !marks) return json({ error: "Links can't be read just now. Please try again later." }, 503);
+    if (marks.length > DAILY_LIMIT) return json({ error: `You've added ${DAILY_LIMIT} products from links today. More can be added tomorrow.`, limit: true }, 429);
 
     // 1. the page
     const page = await fetchWithTimeout("https://api.firecrawl.dev/v1/scrape", {

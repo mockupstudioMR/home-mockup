@@ -76,6 +76,16 @@ describe("making the pieces of a wall's picked products", () => {
   });
 });
 
+describe("a product whose piece can never be made", () => {
+  beforeEach(() => { rows.length = 0; invokeAi.mockReset(); });
+  it("is marked permanent (withdrawn, gone, no photo), so its wall isn't offered to be made again for it", async () => {
+    invokeAi.mockResolvedValueOnce({ data: null, error: new Error("An admin withdrew this product's wall piece.") });
+    invokeAi.mockResolvedValueOnce({ data: null, error: new Error("The image service answered 502.") });
+    const r = await productPiecesFor(new Map([["lay-0", { productId: P1, name: "Velluto" }], ["lay-1", { productId: P2, name: "Arco" }]]), (id) => (id === "lay-0" ? sofaKey : lampKey), () => ({ w: 1, d: 1, h: 1 }));
+    expect(r.failed).toEqual([{ name: "Velluto", reason: "An admin withdrew this product's wall piece.", permanent: true }, { name: "Arco", reason: "The image service answered 502." }]);
+  });
+});
+
 describe("a picked product on a wall made from the piece library", () => {
   const asset = (k: LibKey) => ({ key: k, pieceUrl: `p/${keyOf(k)}`, referenceUrl: `r/${keyOf(k)}`, width: 1024, height: 1024, approved: true });
   const lib = new Map([asset(sofaKey), asset({ category: "sofa", shape: "straight", view: 0 }), asset({ category: "sofa", shape: "corner", view: 0 })].map((a) => [keyOf(a.key), a]));

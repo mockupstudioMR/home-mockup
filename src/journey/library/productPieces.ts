@@ -15,6 +15,9 @@ import { LIB_CAMERA, signAssets, storedUrl, type LibAsset, type LibKey } from ".
 /** A shop product's piece, ready to place (its URLs signed). */
 export type ProductPiece = { productId: string; key: LibKey; pieceUrl: string; referenceUrl: string; name: string };
 
+/** Reasons make-product-piece gives that trying again can't change. */
+export const PERMANENT = /withdrew|isn't available|photos couldn't be loaded|no photo/i;
+
 export const productKeyOf = (productId: string, k: Pick<LibKey, "category" | "view">) => `product:${productId}:${k.category}:${k.view}`;
 /** A product piece's key: shared (approved by an admin), or one person's own (`by`: their id). */
 export function parseProductKey(s: string): { productId: string; category: string; view: number; by?: string } | null {
@@ -74,10 +77,10 @@ export async function productPiecesFor(
   keyOf: (pieceId: string) => LibKey | null,
   pieceOf: (pieceId: string) => Pick<PieceModel, "w" | "d" | "h"> | undefined,
   onMake?: (name: string) => void,
-): Promise<{ pieces: Map<string, ProductPiece>; failed: { name: string; reason: string }[] }> {
+): Promise<{ pieces: Map<string, ProductPiece>; failed: { name: string; reason: string; permanent?: boolean }[] }> {
   const want = [...picked.entries()].map(([id, pr]) => ({ id, pr, k: keyOf(id) })).filter((x): x is { id: string; pr: { productId: string; name: string }; k: LibKey } => !!x.k);
   const have = await loadProductPieces(want.map((x) => productKeyOf(x.pr.productId, x.k)));
-  const pieces = new Map<string, ProductPiece>(), failed: { name: string; reason: string }[] = [];
+  const pieces = new Map<string, ProductPiece>(), failed: { name: string; reason: string; permanent?: boolean }[] = [];
   let stop = "";
   for (const { id, pr, k } of want) {
     const key = productKeyOf(pr.productId, k);
@@ -90,7 +93,8 @@ export async function productPiecesFor(
         got = await makeProductPiece(pr.productId, k, p);
       } catch (e) {
         const reason = (e as Error).message || "it couldn't be made";
-        failed.push({ name: pr.name, reason });
+        // what trying again can't change: withdrawn by an admin, the product gone, no photo to make it from
+        failed.push({ name: pr.name, reason, ...(PERMANENT.test(reason) ? { permanent: true } : {}) });
         // the next ones would fail the same way: out of credit, the daily limit, not deployed, a missing key
         if (/credit|limit|isn't deployed|not set up|_API_KEY|sign in/i.test(reason)) stop = reason;
         continue;

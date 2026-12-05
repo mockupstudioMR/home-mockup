@@ -362,10 +362,15 @@ function OneWall({ param }: { param?: string }) {
     // the item it is for, found again after the wait by its layout piece (or its name): numbers can shift meanwhile
     const target = wp.items.find((i) => i.n === n);
     if (!target) return;
-    const same = (i: WallItem) => (target.ref ? i.ref === target.ref : i.name === target.name && !i.ref);
+    // by its layout piece, or else by its name and place among items of that name (two "Wall art" stay apart)
+    const nth = (items: WallItem[], it: WallItem) => items.filter((x) => !x.ref && x.name === it.name).indexOf(it);
+    const at = target.ref ? -1 : nth(wp.items, target), picked = JSON.stringify(target.choice ?? null);
+    const same = (items: WallItem[]) => (i: WallItem) => (target.ref ? i.ref === target.ref : !i.ref && i.name === target.name && nth(items, i) === at);
     const apply = (patch: Partial<WallItem>) => {
-      const items = latestWalls.current[w].items;
-      if (items.some(same)) setWall(w, { items: items.map((i) => (same(i) ? { ...i, ...patch } : i)) });
+      const items = latestWalls.current[w].items, hit = items.find(same(items));
+      // something else was picked for it meanwhile: that choice stands
+      if (!hit || JSON.stringify(hit.choice ?? null) !== picked) return;
+      setWall(w, { items: items.map((i) => (i === hit ? { ...i, ...patch } : i)) });
     };
     setReading(true);
     const { data, error } = await invokeAi<{ product?: ImportedProduct; error?: string }>("import-product-link", { body: { url }, timeoutMs: 120_000 });

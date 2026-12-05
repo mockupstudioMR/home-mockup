@@ -205,7 +205,7 @@ function ShopPieces({ toast }: { toast: ReturnType<typeof useToast>["toast"] }) 
   const { data = [] } = useQuery({
     queryKey: ["piece-library-products"],
     queryFn: async () => {
-      const { data, error } = await supabase.from("showroom_asset_library").select("id, asset_key, image_paths, approved, created_at, style_tags").eq("camera_key", LIB_CAMERA.key).like("asset_key", "product:%").order("created_at", { ascending: false }).limit(300);
+      const { data, error } = await supabase.from("showroom_asset_library").select("id, asset_key, image_paths, approved, created_at, style_tags").eq("camera_key", LIB_CAMERA.key).like("asset_key", "product:%").or("style_tags.cs.{shared},style_tags.cs.{ready}").order("created_at", { ascending: false }).limit(500);
       if (error) throw error;
       // the shared pieces, and people's own ones that are ready (not those still being made)
       const rows = ((data ?? []) as ShopRow[]).filter((r) => { const k = parseProductKey(r.asset_key); return k && (r.image_paths ?? []).length >= 2 && (!k.by || (r.style_tags ?? []).includes("ready")); });

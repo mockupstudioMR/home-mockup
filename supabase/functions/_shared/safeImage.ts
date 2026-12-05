@@ -12,16 +12,54 @@ const MAX_BYTES = 8_000_000;
 
 /** A host that must never be fetched from the server: names and IP literals of private networks. */
 export function privateHost(host: string): boolean {
-  const h = host.toLowerCase().replace(/^\[|\]$/g, "");
+  const h = host.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.+$/, "");
   if (!h || h === "localhost" || h.endsWith(".localhost") || h.endsWith(".local") || h.endsWith(".internal") || h === "metadata" || h === "metadata.google.internal") return true;
   const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(h);
-  if (v4) {
-    const [a, b] = [Number(v4[1]), Number(v4[2])];
-    return a === 0 || a === 10 || a === 127 || (a === 100 && b >= 64 && b <= 127) || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || a >= 224;
-  }
-  if (h.includes(":")) return h === "::" || h === "::1" || /^(fc|fd|fe8|fe9|fea|feb)/.test(h) || h.startsWith("::ffff:");
-  // decimal / hex IP forms ("2130706433", "0x7f000001") are not hostnames
-  return /^(0x[0-9a-f]+|\d+)$/.test(h);
+  if (v4) return privateV4([1, 2, 3, 4].map((i) => Number(v4[i])));
+  if (h.includes(":")) return privateV6(h);
+  // decimal / hex / octal IP forms ("2130706433", "0x7f000001", "017700000001") are not hostnames
+  return /^(0x[0-9a-f]+|\d+)$/.test(h) || /^[\d.x]+$/.test(h);
+}
+function privateV4([a, b]: number[]): boolean {
+  return a === 0 || a === 10 || a === 127 || (a === 100 && b >= 64 && b <= 127) || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 192 && b === 0) || (a === 198 && (b === 18 || b === 19)) || a >= 224;
+}
+/** An IPv6 address: loopback, unspecified, unique-local, link- or site-local, multicast, or an IPv4 inside it
+ *  (mapped ::ffff:, compatible ::a.b.c.d / ::x:y, NAT64 64:ff9b::, 6to4 2002::) judged by that IPv4. */
+function privateV6(h: string): boolean {
+  if (h === "::" || h === "::1") return true;
+  if (/^(fc|fd|fe[89ab]|fe[c-f]|ff)/.test(h)) return true;
+  const dotted = /(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(h);
+  if (dotted) return true; // any IPv4 written inside an IPv6 address: never a shop's image server
+  const groups = expandV6(h);
+  if (!groups) return true;
+  const v4of = (hi: number, lo: number) => [hi >> 8, hi & 255, lo >> 8, lo & 255];
+  if (groups.slice(0, 5).every((g) => g === 0) && (groups[5] === 0 || groups[5] === 0xffff)) return privateV4(v4of(groups[6], groups[7]));
+  if (groups[0] === 0x64 && groups[1] === 0xff9b) return privateV4(v4of(groups[6], groups[7]));
+  if (groups[0] === 0x2002) return privateV4(v4of(groups[1], groups[2]));
+  return false;
+}
+function expandV6(h: string): number[] | null {
+  const [head, tail] = h.split("::");
+  if (h.split("::").length > 2) return null;
+  const parse = (x: string) => (x ? x.split(":").map((g) => parseInt(g, 16)) : []);
+  const a = parse(head), b = tail !== undefined ? parse(tail) : [];
+  const groups = tail !== undefined ? [...a, ...Array(8 - a.length - b.length).fill(0), ...b] : a;
+  return groups.length === 8 && groups.every((g) => Number.isInteger(g) && g >= 0 && g <= 0xffff) ? groups : null;
+}
+
+/** Whether a public-looking name resolves only to public addresses (checked when the runtime can resolve names). */
+async function resolvesPublic(host: string): Promise<boolean> {
+  const dns = (globalThis as unknown as { Deno?: { resolveDns?: (n: string, t: "A" | "AAAA") => Promise<string[]> } }).Deno?.resolveDns;
+  if (!dns || /^[\d.]+$/.test(host) || host.includes(":")) return true;
+  const name = host.replace(/\.+$/, "");
+  let unable = 0;
+  const found = (await Promise.all((["A", "AAAA"] as const).map((t) => dns(name, t).catch((e: unknown) => {
+    // "no such name / no such record" is an answer; anything else (lookups not allowed here) is not
+    if (!/NotFound|no data|NXDOMAIN|not found/i.test(`${(e as Error)?.name} ${(e as Error)?.message}`)) unable++;
+    return [] as string[];
+  })))).flat();
+  if (!found.length) return unable === 2; // can't look names up in this runtime: the host checks above stand
+  return found.every((ip) => !privateHost(ip));
 }
 
 /** An https URL on a public host, or null. */
@@ -39,6 +77,8 @@ export async function fetchImage(url: string, maxBytes = MAX_BYTES, fetcher: typ
   let at = publicHttps(url);
   try {
     for (let hop = 0; at && hop <= 3; hop++) {
+      // the name must not lead to a private address either (a public name can point anywhere)
+      if (!(await resolvesPublic(at.hostname))) return null;
       const r = await fetcher(at.href, { redirect: "manual", headers: { "User-Agent": "Mozilla/5.0", Accept: "image/jpeg,image/png,image/webp" } });
       if (r.status >= 300 && r.status < 400) {
         const next = r.headers.get("location");

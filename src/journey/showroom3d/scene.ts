@@ -1069,6 +1069,9 @@ function alonePass(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: TH
   const out: Record<string, Uint8Array> = {};
   try {
     const top = scene.children.filter((o) => o.visible);
+    // no background or environment: only the piece's own pixels may read as non-zero
+    const bg = scene.background, env = scene.environment;
+    scene.background = null; scene.environment = null;
     const rt = new THREE.WebGLRenderTarget(width, height), buf = new Uint8Array(width * height * 4);
     renderer.setClearColor(0x000000, 1);
     for (const id of pieceIds) {
@@ -1080,9 +1083,13 @@ function alonePass(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: TH
       renderer.readRenderTargetPixels(rt, 0, 0, width, height, buf);
       const m = new Uint8Array(width * height);
       for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) { const i = ((height - 1 - y) * width + x) * 4; if (buf[i] || buf[i + 1]) m[y * width + x] = 1; }
-      out[id] = m;
+      // a mask that covers (nearly) the whole picture means the pass didn't isolate the piece: not used
+      let on = 0;
+      for (let i = 0; i < m.length; i++) on += m[i];
+      if (on > 0 && on < m.length * 0.9) out[id] = m;
     }
     top.forEach((o) => { o.visible = true; });
+    scene.background = bg; scene.environment = env;
     renderer.setRenderTarget(null);
     rt.dispose();
   } catch { /* no outlines: pieces are then kept off others everywhere the id render shows them */ }
