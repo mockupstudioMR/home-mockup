@@ -1,16 +1,16 @@
 {
  "date": "2026-12-05",
- "commit": "ec0a979",
- "score": 99.63815253288617,
+ "commit": "ca992e5",
+ "score": 99.66174303891222,
  "metrics": {
-  "wrongOwner": 0.90079643238161,
+  "wrongOwner": 0.8369867142958548,
   "orderInversion": 0,
-  "overlapPieces": 0.17145332669328517,
-  "overlapRoom": 0.5925434523577987,
-  "missing": 0.005016100474934769,
-  "doubleCover": 0.1682831441933181,
-  "shadowOnFront": 0.03468931000948351,
-  "compositeError": 0.4077497699728303
+  "overlapPieces": 0.15812377618705203,
+  "overlapRoom": 0.5522185591205738,
+  "missing": 0.00456009134084979,
+  "doubleCover": 0.15448966935303943,
+  "shadowOnFront": 0.033042475261941845,
+  "compositeError": 0.40009239241820893
  },
  "walls": [
   {
@@ -213,19 +213,40 @@
    "worst": [
     "Tv unit (0.9%)"
    ]
+  },
+  {
+   "room": "shop",
+   "wall": "A",
+   "pieces": 4,
+   "metrics": {
+    "wrongOwner": 0.19888953343830282,
+    "orderInversion": 0,
+    "overlapPieces": 0.02482827112472068,
+    "overlapRoom": 0.1489696267483241,
+    "missing": 0,
+    "doubleCover": 0.016554920950252464,
+    "shadowOnFront": 0.016574127786525235,
+    "compositeError": 0.32351861687199496
+   },
+   "score": 99.89764809917284,
+   "worst": [
+    "Bookcase (0.1%)",
+    "3-seat sofa (0.1%)",
+    "Armchair (0.0%)"
+   ]
   }
  ],
  "built": {
-  "score": 99.31181992587491,
+  "score": 99.3083192621325,
   "metrics": {
-   "wrongOwner": 0.7382389997737233,
+   "wrongOwner": 0.6892072301068669,
    "orderInversion": 0,
-   "overlapPieces": 1.1509719085844792,
-   "overlapRoom": 0.2086853797949726,
-   "missing": 0.07001386695410053,
-   "doubleCover": 1.1092431732734147,
-   "shadowOnFront": 2.4445641569497036,
-   "compositeError": 1.2191355336021519
+   "overlapPieces": 1.248571523322166,
+   "overlapRoom": 0.18971398163179326,
+   "missing": 0.0636489699582732,
+   "doubleCover": 1.2129219254412293,
+   "shadowOnFront": 2.465669382456442,
+   "compositeError": 1.196448927906694
   },
   "walls": [
    {
@@ -422,6 +443,262 @@
     "score": 99.75663560250706,
     "worst": [
      "Tv unit (0.6%)"
+    ]
+   },
+   {
+    "room": "shop",
+    "wall": "A",
+    "pieces": 4,
+    "metrics": {
+     "wrongOwner": 0.19888953343830282,
+     "orderInversion": 0,
+     "overlapPieces": 2.224567670699034,
+     "overlapRoom": 0,
+     "missing": 0,
+     "doubleCover": 2.249709447119376,
+     "shadowOnFront": 2.6767216375238254,
+     "compositeError": 0.9695828709521163
+    },
+    "score": 99.2733126247082,
+    "worst": [
+     "Armchair (0.1%)",
+     "Coffee table (0.1%)",
+     "3-seat sofa (0.0%)"
+    ]
+   }
+  ]
+ },
+ "library": {
+  "score": 98.6419905748781,
+  "metrics": {
+   "wrongOwner": 3.4023668198324795,
+   "orderInversion": 0,
+   "overlapPieces": 0,
+   "overlapRoom": 2.189915440609443,
+   "missing": 0.022582102071101364,
+   "doubleCover": 0.028822861392226652,
+   "shadowOnFront": 0,
+   "compositeError": 2.8359771772255806
+  },
+  "walls": [
+   {
+    "room": "living",
+    "wall": "A",
+    "pieces": 5,
+    "metrics": {
+     "wrongOwner": 2.3737650933040615,
+     "orderInversion": 0,
+     "overlapPieces": 0,
+     "overlapRoom": 1.3138086766114685,
+     "missing": 0,
+     "doubleCover": 0,
+     "shadowOnFront": 0,
+     "compositeError": 2.2160894673139993
+    },
+    "score": 99.05356891228143,
+    "worst": [
+     "Coffee table (0.9%)",
+     "Floor lamp (0.7%)",
+     "Armchair (0.4%)"
+    ]
+   },
+   {
+    "room": "living",
+    "wall": "C",
+    "pieces": 1,
+    "metrics": {
+     "wrongOwner": 0.1443001443001443,
+     "orderInversion": 0,
+     "overlapPieces": 0,
+     "overlapRoom": 0.10814708002883922,
+     "missing": 0,
+     "doubleCover": 0,
+     "shadowOnFront": 0,
+     "compositeError": 3.960617556731951
+    },
+    "score": 99.55704850024888,
+    "worst": [
+     "Sideboard (0.1%)"
+    ]
+   },
+   {
+    "room": "dining",
+    "wall": "A",
+    "pieces": 2,
+    "metrics": {
+     "wrongOwner": 1.169869881819267,
+     "orderInversion": 0,
+     "overlapPieces": 0,
+     "overlapRoom": 0.6320810971973763,
+     "missing": 0,
+     "doubleCover": 0,
+     "shadowOnFront": 0,
+     "compositeError": 1.0736568569599385
+    },
+    "score": 99.53695873412946,
+    "worst": [
+     "Plant (1.1%)",
+     "Sideboard (0.1%)"
+    ]
+   },
+   {
+    "room": "dining",
+    "wall": "B",
+    "pieces": 5,
+    "metrics": {
+     "wrongOwner": 12.347294938917976,
+     "orderInversion": 0,
+     "overlapPieces": 0,
+     "overlapRoom": 8.829568788501026,
+     "missing": 0,
+     "doubleCover": 0.16454134101192924,
+     "shadowOnFront": 0,
+     "compositeError": 3.9840058716493703
+    },
+    "score": 95.62359173220487,
+    "worst": [
+     "Dining table (5.7%)",
+     "Dining chair (2.1%)",
+     "Dining chair (1.7%)"
+    ]
+   },
+   {
+    "room": "bedroom",
+    "wall": "A",
+    "pieces": 3,
+    "metrics": {
+     "wrongOwner": 1.8481317798312575,
+     "orderInversion": 0,
+     "overlapPieces": 0,
+     "overlapRoom": 1.2375249500998005,
+     "missing": 0,
+     "doubleCover": 0,
+     "shadowOnFront": 0,
+     "compositeError": 2.046812261961249
+    },
+    "score": 99.20953333383608,
+    "worst": [
+     "Double bed (1.0%)",
+     "Nightstand (0.4%)",
+     "Nightstand (0.4%)"
+    ]
+   },
+   {
+    "room": "bedroom",
+    "wall": "C",
+    "pieces": 2,
+    "metrics": {
+     "wrongOwner": 14.084507042253522,
+     "orderInversion": 0,
+     "overlapPieces": 0,
+     "overlapRoom": 8.618654073199528,
+     "missing": 0,
+     "doubleCover": 0.05906674542232723,
+     "shadowOnFront": 0,
+     "compositeError": 3.3180896890861087
+    },
+    "score": 95.28224552593694,
+    "worst": [
+     "Desk (9.8%)",
+     "Desk chair (4.3%)"
+    ]
+   },
+   {
+    "room": "bedroom",
+    "wall": "D",
+    "pieces": 1,
+    "metrics": {
+     "wrongOwner": 1.421848402923801,
+     "orderInversion": 0,
+     "overlapPieces": 0,
+     "overlapRoom": 1.2864918357248887,
+     "missing": 0,
+     "doubleCover": 0,
+     "shadowOnFront": 0,
+     "compositeError": 2.0271671182654045
+    },
+    "score": 99.31317200387002,
+    "worst": [
+     "Wardrobe (1.4%)"
+    ]
+   },
+   {
+    "room": "living-dining",
+    "wall": "A",
+    "pieces": 2,
+    "metrics": {
+     "wrongOwner": 0.6060606060606061,
+     "orderInversion": 0,
+     "overlapPieces": 0,
+     "overlapRoom": 0.29331247555729373,
+     "missing": 0,
+     "doubleCover": 0,
+     "shadowOnFront": 0,
+     "compositeError": 2.3677001343065474
+    },
+    "score": 99.58238358749847,
+    "worst": [
+     "Coffee table (0.5%)",
+     "Corner sofa (0.1%)"
+    ]
+   },
+   {
+    "room": "living-dining",
+    "wall": "B",
+    "pieces": 6,
+    "metrics": {
+     "wrongOwner": 2.7258566978193146,
+     "orderInversion": 0,
+     "overlapPieces": 0,
+     "overlapRoom": 1.4625797417146413,
+     "missing": 0.248403122782115,
+     "doubleCover": 0.09344338888023672,
+     "shadowOnFront": 0,
+     "compositeError": 4.480074557704192
+    },
+    "score": 98.68233775774196,
+    "worst": [
+     "Dining table (1.4%)",
+     "Bookcase (0.4%)",
+     "Dining chair (0.3%)"
+    ]
+   },
+   {
+    "room": "living-dining",
+    "wall": "C",
+    "pieces": 1,
+    "metrics": {
+     "wrongOwner": 0,
+     "orderInversion": 0,
+     "overlapPieces": 0,
+     "overlapRoom": 0,
+     "missing": 0,
+     "doubleCover": 0,
+     "shadowOnFront": 0,
+     "compositeError": 4.1488491048594165
+    },
+    "score": 99.58511508951406,
+    "worst": []
+   },
+   {
+    "room": "shop",
+    "wall": "A",
+    "pieces": 4,
+    "metrics": {
+     "wrongOwner": 0.7044004309273224,
+     "orderInversion": 0,
+     "overlapPieces": 0,
+     "overlapRoom": 0.30690112806901126,
+     "missing": 0,
+     "doubleCover": 0,
+     "shadowOnFront": 0,
+     "compositeError": 1.5726863306432122
+    },
+    "score": 99.63594114639695,
+    "worst": [
+     "Coffee table (0.4%)",
+     "Armchair (0.3%)",
+     "3-seat sofa (0.0%)"
     ]
    }
   ]

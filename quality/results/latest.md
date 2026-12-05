@@ -1,10 +1,10 @@
-# Layer quality — 2026-12-05 (ec0a979)
+# Layer quality — 2026-12-05 (ca992e5)
 
-**Score 99.6 / 100** over 10 walls (100 = perfect). Lower is better for every metric (%).
+**Score 99.7 / 100** over 11 walls (100 = perfect). Lower is better for every metric (%).
 
 | Metric | All walls |
 |---|---|
-| wrongOwner | 0.9 |
+| wrongOwner | 0.8 |
 | orderInversion | 0.0 |
 | overlapPieces | 0.2 |
 | overlapRoom | 0.6 |
@@ -25,6 +25,7 @@
 | living · A | 99.7 | 5 | 0.8 | 0.0 | 0.0 | 0.4 | 0.0 | 0.0 | 0.0 | 0.7 | 3-seat sofa (0.3%), Coffee table (0.2%), Floor lamp (0.1%) |
 | living-dining · A | 99.9 | 2 | 0.3 | 0.0 | 0.0 | 0.2 | 0.0 | 0.0 | 0.0 | 0.6 | Corner sofa (0.2%), Coffee table (0.0%) |
 | bedroom · D | 99.9 | 1 | 0.3 | 0.0 | 0.0 | 0.3 | 0.0 | 0.0 | 0.0 | 0.1 | Wardrobe (0.3%) |
+| shop · A | 99.9 | 4 | 0.2 | 0.0 | 0.0 | 0.1 | 0.0 | 0.0 | 0.0 | 0.3 | Bookcase (0.1%), 3-seat sofa (0.1%), Armchair (0.0%) |
 | dining · A | 99.9 | 2 | 0.1 | 0.0 | 0.0 | 0.1 | 0.0 | 0.0 | 0.0 | 0.1 | Sideboard (0.1%), Plant (0.0%) |
 | living · C | 100.0 | 1 | 0.1 | 0.0 | 0.0 | 0.1 | 0.0 | 0.0 | 0.0 | 0.1 | Sideboard (0.1%) |
 
@@ -41,8 +42,8 @@ The layers built up from the empty room one piece at a time (runner.ts `buildUp`
 | overlapPieces | 1.2 |
 | overlapRoom | 0.2 |
 | missing | 0.1 |
-| doubleCover | 1.1 |
-| shadowOnFront | 2.4 |
+| doubleCover | 1.2 |
+| shadowOnFront | 2.5 |
 | compositeError | 1.2 |
 
 | Room · wall | Score | Layers | wrongOwner | orderInversion | overlapPieces | overlapRoom | missing | doubleCover | shadowOnFront | compositeError | Most wrong pixels |
@@ -53,9 +54,41 @@ The layers built up from the empty room one piece at a time (runner.ts `buildUp`
 | living-dining · A | 99.0 | 2 | 0.2 | 0.0 | 2.2 | 0.0 | 0.0 | 2.1 | 7.4 | 1.6 | Coffee table (0.1%), Corner sofa (0.1%) |
 | bedroom · C | 99.0 | 2 | 0.7 | 0.0 | 2.4 | 0.0 | 0.1 | 2.2 | 2.4 | 1.9 | Desk (0.3%), Desk chair (0.3%) |
 | dining · A | 99.2 | 2 | 2.3 | 0.0 | 0.0 | 1.7 | 0.0 | 0.0 | 0.0 | 0.8 | Sideboard (1.4%), Plant (0.9%) |
+| shop · A | 99.3 | 4 | 0.2 | 0.0 | 2.2 | 0.0 | 0.0 | 2.2 | 2.7 | 1.0 | Armchair (0.1%), Coffee table (0.1%), 3-seat sofa (0.0%) |
 | living-dining · C | 99.8 | 1 | 0.6 | 0.0 | 0.0 | 0.2 | 0.0 | 0.0 | 0.0 | 0.7 | Tv unit (0.6%) |
 | bedroom · D | 99.8 | 1 | 0.3 | 0.0 | 0.0 | 0.2 | 0.0 | 0.0 | 0.0 | 0.7 | Wardrobe (0.3%) |
 | bedroom · A | 99.8 | 3 | 0.1 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 1.2 | Nightstand (0.1%) |
 | living · C | 99.9 | 1 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.6 |  |
 
 Pictures: `quality/results/images/built/<room>-<wall>.png`.
+
+## The "library" method (the default for walls, and how picked shop products show): **98.6 / 100**
+
+Every piece a ready-made piece (runner.ts `fromTheLibrary`): the library's sample piece of its kind at its typical size, or for a picked shop product a sketch at its real size, stretched to the piece's outline box at the library camera (`placePiece`), kept off the pieces in front of it (`keepOffOthers`), its shadow drawn from its outline (`castShadow`). Ideal pieces (the AI's own drift isn't measured), never recoloured. Scored on its own, with its own baseline.
+
+| Metric | All walls |
+|---|---|
+| wrongOwner | 3.4 |
+| orderInversion | 0.0 |
+| overlapPieces | 0.0 |
+| overlapRoom | 2.2 |
+| missing | 0.0 |
+| doubleCover | 0.0 |
+| shadowOnFront | 0.0 |
+| compositeError | 2.8 |
+
+| Room · wall | Score | Layers | wrongOwner | orderInversion | overlapPieces | overlapRoom | missing | doubleCover | shadowOnFront | compositeError | Most wrong pixels |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| bedroom · C | 95.3 | 2 | 14.1 | 0.0 | 0.0 | 8.6 | 0.0 | 0.1 | 0.0 | 3.3 | Desk (9.8%), Desk chair (4.3%) |
+| dining · B | 95.6 | 5 | 12.3 | 0.0 | 0.0 | 8.8 | 0.0 | 0.2 | 0.0 | 4.0 | Dining table (5.7%), Dining chair (2.1%), Dining chair (1.7%) |
+| living-dining · B | 98.7 | 6 | 2.7 | 0.0 | 0.0 | 1.5 | 0.2 | 0.1 | 0.0 | 4.5 | Dining table (1.4%), Bookcase (0.4%), Dining chair (0.3%) |
+| living · A | 99.1 | 5 | 2.4 | 0.0 | 0.0 | 1.3 | 0.0 | 0.0 | 0.0 | 2.2 | Coffee table (0.9%), Floor lamp (0.7%), Armchair (0.4%) |
+| bedroom · A | 99.2 | 3 | 1.8 | 0.0 | 0.0 | 1.2 | 0.0 | 0.0 | 0.0 | 2.0 | Double bed (1.0%), Nightstand (0.4%), Nightstand (0.4%) |
+| bedroom · D | 99.3 | 1 | 1.4 | 0.0 | 0.0 | 1.3 | 0.0 | 0.0 | 0.0 | 2.0 | Wardrobe (1.4%) |
+| dining · A | 99.5 | 2 | 1.2 | 0.0 | 0.0 | 0.6 | 0.0 | 0.0 | 0.0 | 1.1 | Plant (1.1%), Sideboard (0.1%) |
+| living · C | 99.6 | 1 | 0.1 | 0.0 | 0.0 | 0.1 | 0.0 | 0.0 | 0.0 | 4.0 | Sideboard (0.1%) |
+| living-dining · A | 99.6 | 2 | 0.6 | 0.0 | 0.0 | 0.3 | 0.0 | 0.0 | 0.0 | 2.4 | Coffee table (0.5%), Corner sofa (0.1%) |
+| living-dining · C | 99.6 | 1 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 4.1 |  |
+| shop · A | 99.6 | 4 | 0.7 | 0.0 | 0.0 | 0.3 | 0.0 | 0.0 | 0.0 | 1.6 | Coffee table (0.4%), Armchair (0.3%), 3-seat sofa (0.0%) |
+
+Pictures: `quality/results/images/library/<room>-<wall>.png`.
