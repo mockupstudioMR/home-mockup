@@ -91,3 +91,26 @@ describe("what an edit added: a piece a shade darker than the floor isn't its sh
     expect(shadow).toBe(0);
   });
 });
+
+describe("what an edit added: a chair in front of a desk of its colour, in a deep contact shadow", () => {
+  const green = [60, 100, 72];
+  const inDesk = (x: number, y: number) => x >= 20 && x < 60 && y >= 20 && y < 26;
+  const inChair = (x: number, y: number) => x >= 32 && x < 48 && y >= 26 && y < 46;
+  // the desk (behind) is already in; its bottom edge runs right above the chair's top
+  const withDesk = fill((x, y) => (inDesk(x, y) ? green.map((v) => v + 4) : room(x, y)));
+  const withChair = fill((x, y) => {
+    if (inDesk(x, y)) return green.map((v) => v + 4);
+    if (inChair(x, y)) return green;
+    const r = room(x, y);
+    return y >= 46 && y < 49 && x >= 30 && x < 50 ? r.map((v) => v * 0.35) : r; // a deep shadow where it stands
+  });
+  const chairRegion = new Float32Array(W * H).map((_, p) => { const x = p % W, y = Math.floor(p / W); return x >= 28 && x < 52 && y >= 22 && y < 52 ? 1 : 0; });
+  it("keeps the chair's top strip next to the desk, and leaves the deep shadow to the shadow image", () => {
+    const m = addedByEdit(withDesk, withChair, chairRegion, box(0, 0, W, H));
+    let top = 0, shadow = 0;
+    for (let x = 32; x < 48; x++) for (let y = 26; y < 28; y++) if (m[y * W + x]) top++;
+    for (let y = 46; y < 49; y++) for (let x = 30; x < 50; x++) if (m[y * W + x]) shadow++;
+    expect(top).toBe(32);
+    expect(shadow).toBe(0);
+  });
+});

@@ -180,12 +180,12 @@ export function peelEdge(photo: Rgba, plate: Rgba, m: Float32Array, w: number, a
 }
 
 /** How unlike the empty room, darkened to the photo's brightness there (down to SHADOW_MIN), a pixel is. */
-function shaded(photo: Rgba, plate: Rgba, p: number): number {
+function shaded(photo: Rgba, plate: Rgba, p: number, min = SHADOW_MIN): number {
   const a = photo.data, b = plate.data, i = p * 4;
   const bb = b[i] * b[i] + b[i + 1] * b[i + 1] + b[i + 2] * b[i + 2];
   if (!bb) return Infinity;
   const k = (a[i] * b[i] + a[i + 1] * b[i + 1] + a[i + 2] * b[i + 2]) / bb;
-  if (k < SHADOW_MIN || k > 0.97) return Infinity; // not darker than the room: no shadow (the edge rule decides)
+  if (k < min || k > 0.97) return Infinity; // not darker than the room: no shadow (the edge rule decides)
   return Math.max(Math.abs(a[i] - k * b[i]), Math.abs(a[i + 1] - k * b[i + 1]), Math.abs(a[i + 2] - k * b[i + 2]));
 }
 const SHADOW_MIN = 0.45, SHADED_ROOM = 8, DEEP_SHADOW = 0.2;
@@ -511,7 +511,7 @@ export function addedByEdit(before: Rgba, after: Rgba, region: Float32Array, are
   for (let y = area.y0; y < area.y1; y++) for (let x = area.x0; x < area.x1; x++) {
     const p = y * w + x;
     if (near[p] < 0 || near[p] <= limit) continue;
-    if (shaded(after, before, p) <= 2 * SHADED_ROOM) {
+    if (shaded(after, before, p, DEEP_SHADOW) <= 2 * SHADED_ROOM) {
       shade[p] = 1;
       const i = p * 4, k = (a[i] * b[i] + a[i + 1] * b[i + 1] + a[i + 2] * b[i + 2]) / (b[i] * b[i] + b[i + 1] * b[i + 1] + b[i + 2] * b[i + 2]);
       for (let c = 0; c < 3; c++) lean[p * 3 + c] = a[i + c] - k * b[i + c];
@@ -532,6 +532,25 @@ export function addedByEdit(before: Rgba, after: Rgba, region: Float32Array, are
       for (let c = 0; c < 3; c++) sum[c] += lean[q * 3 + c];
     }
     if (n >= 12 && Math.max(...sum.map((v) => Math.abs(v / n))) > HUE_LEAN) out[p] = 1;
+  }
+  // `reach` hides a strip of the piece lying right next to something of its colour in `before` (a chair's top just
+  // under a desk's edge in the desk's green): grow what was found into pixels that look like the piece beside
+  // them and unlike the room at that very spot, as far as `reach` can hide (2 × reach + 1 px)
+  const diff = (i: number, j: number, u: Uint8ClampedArray, v: Uint8ClampedArray) => Math.max(Math.abs(u[i] - v[j]), Math.abs(u[i + 1] - v[j + 1]), Math.abs(u[i + 2] - v[j + 2]));
+  let front: number[] = [];
+  for (let y = area.y0; y < area.y1; y++) for (let x = area.x0; x < area.x1; x++) if (out[y * w + x]) front.push(y * w + x);
+  for (let step = 0; step < 2 * reach + 1 && front.length; step++) {
+    const next: number[] = [];
+    for (const p of front) {
+      const x = p % w, y = (p - x) / w;
+      for (const q of [x > area.x0 ? p - 1 : -1, x < area.x1 - 1 ? p + 1 : -1, y > area.y0 ? p - w : -1, y < area.y1 - 1 ? p + w : -1]) {
+        if (q < 0 || out[q] || near[q] < 0 || shade[q]) continue;
+        if (diff(q * 4, q * 4, a, b) <= limit || diff(q * 4, p * 4, a, a) > limit) continue;
+        if (shaded(after, before, q, DEEP_SHADOW) <= 2 * SHADED_ROOM) continue;
+        out[q] = 1; next.push(q);
+      }
+    }
+    front = next;
   }
   return out;
 }
