@@ -8,6 +8,7 @@
  * not describe them — they are reached through `projectDb`, a loosely-typed view of
  * the same client, so this module stays honest about what is and isn't set up.
  */
+import { currentSessionUser } from "@/lib/currentSession";
 import { supabase } from "@/integrations/supabase/client";
 
 /**
@@ -118,7 +119,7 @@ export async function createProjectFromGround(data: {
 }): Promise<string | null> {
   if (!(await projectsReady())) return null;
   try {
-    const { data: auth } = await supabase.auth.getUser();
+    const { data: auth } = await currentSessionUser();
     const userId = auth.user?.id;
     if (!userId) return null;
     const state = STATE_MAP[data.houseState] ?? null;
@@ -169,7 +170,7 @@ export async function createProjectFromGround(data: {
 export async function ensureProject(): Promise<string | null> {
   if (!(await projectsReady())) return null;
   try {
-    const { data: auth } = await supabase.auth.getUser();
+    const { data: auth } = await currentSessionUser();
     const userId = auth.user?.id;
     if (!userId) return null;
     const remembered = safeStorage.get(PROJECT_KEY);
@@ -257,7 +258,7 @@ export async function removeProjectShop(projectId: string, shopId: string) {
 
 /** Read a shop the user added so its products can be matched (runs the existing scrape-shop function). */
 export async function readShop(shop: ProjectShop) {
-  const { data: auth } = await supabase.auth.getUser();
+  const { data: auth } = await currentSessionUser();
   const { data, error } = await supabase.functions.invoke("scrape-shop", {
     body: { shopUrl: shop.url ?? `https://${shop.domain}`, userId: auth.user?.id, shopRef: shop.id },
   });

@@ -4,6 +4,7 @@
  * Newer answers from another device come in step by step through useCloudSync (step_progress); this is
  * the safety net for an empty browser. Best effort: without the table or a signed-in person, the journey works from this browser.
  */
+import { currentSessionUser } from "@/lib/currentSession";
 import { supabase } from "@/lib/looseDb";
 import type { JourneyState } from "./state";
 
@@ -12,7 +13,7 @@ let off = false; // the table isn't there (or not allowed): stop trying for this
 
 const userId = async () => {
   try {
-    return (await supabase.auth.getUser()).data.user?.id ?? null;
+    return (await currentSessionUser()).data.user?.id ?? null;
   } catch {
     return null;
   }

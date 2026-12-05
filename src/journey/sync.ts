@@ -2,6 +2,7 @@
  * Mirrors journey answers to the database (projects, rooms, step progress). Best effort: when the
  * project tables are not in the database yet, nothing is written and the journey keeps working from this browser.
  */
+import { currentSessionUser } from "@/lib/currentSession";
 import { supabase } from "@/lib/looseDb";
 import type { Tables } from "@/lib/looseDb";
 import { projectsReady } from "@/lib/projectStore";
@@ -33,7 +34,7 @@ const isQa = () => {
 export async function saveStep1(s: JourneyState): Promise<{ projectId: string; roomId: string | null } | null> {
   if (isQa() || !(await projectsReady())) return null;
   try {
-    const { data: auth } = await supabase.auth.getUser();
+    const { data: auth } = await currentSessionUser();
     const userId = auth.user?.id;
     if (!userId) return null;
     const [bmin, bmax] = BUDGET[s.brief.budget ?? ""] ?? [null, null];

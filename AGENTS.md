@@ -21,3 +21,4 @@
 - Photo cleanup for listings uses `enhance-listing-photo` (GPT Image via aiModels `edit`, direct to OpenAI); the page sends one photo at a time and resends a failed photo only when the person taps Try again, because image edits are billed.
 
 - Edge functions verify callers with `auth.getClaims` (signed token) in `_shared/auth.ts`, not `getUser`: getUser rejects valid signing-key tokens with "Auth session missing".
+- Browser identity lookups use `currentSessionUser` / `currentSessionUserId`, refreshing near expiry; database/storage policies remain authoritative, avoiding a separate user lookup that can reject the UI's valid sign-in.

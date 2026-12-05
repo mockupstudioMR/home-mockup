@@ -8,6 +8,7 @@
  * Runs in the browser; the page has to stay open while it works.
  */
 import { supabase } from "@/lib/looseDb";
+import { currentSessionUserId } from "@/lib/currentSession";
 import { invokeAi } from "@/lib/invokeAi";
 import { getAiErrorMessage } from "@/lib/aiErrorMessage";
 import { storeDesignImage } from "../services";
@@ -117,8 +118,7 @@ function toBlob(px: Rgba, type: "image/webp" | "image/jpeg", crop?: { x0: number
 /* ---------- storage ---------- */
 
 async function uploader(folderKey: string) {
-  const { data } = await supabase.auth.getUser();
-  const uid = data.user?.id;
+  const uid = await currentSessionUserId();
   if (!uid) throw new Error("Sign in to make your room's pictures.");
   const folder = `${uid}/scenes/${folderKey}`;
   const put = async (name: string, body: Blob, contentType: string) => {

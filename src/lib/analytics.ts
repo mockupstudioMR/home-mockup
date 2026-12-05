@@ -1,3 +1,4 @@
+import { currentSessionUser } from "@/lib/currentSession";
 import { supabase } from "@/integrations/supabase/client";
 
 export type AnalyticsEventType =
@@ -17,7 +18,7 @@ export async function trackEvent(
   metadata: Record<string, unknown> = {}
 ) {
   try {
-    const { data: { user } } = await supabase.auth.getUser();
+    const { data: { user } } = await currentSessionUser();
     if (!user) return;
 
     await supabase.from("analytics_events").insert({

@@ -1,3 +1,4 @@
+import { currentSessionUser } from "@/lib/currentSession";
 import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -31,7 +32,7 @@ const AnalyticsDashboard = ({ scope }: Props) => {
         .limit(2000);
 
       if (scope === "user") {
-        const { data: { user } } = await supabase.auth.getUser();
+        const { data: { user } } = await currentSessionUser();
         if (!user) {
           setEvents([]);
           setLoading(false);

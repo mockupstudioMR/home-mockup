@@ -2,6 +2,7 @@
  * The files picked for a new scan batch, and the progress of batches being detected. Kept outside React,
  * so detection keeps running when the admin leaves the page ("Run in background").
  */
+import { currentSessionUser } from "@/lib/currentSession";
 import { supabase } from "@/lib/looseDb";
 
 type Listener = () => void;
@@ -46,7 +47,7 @@ export type BatchSetup = {
 /** Create the batch, upload its images (skipping duplicates), then detect image by image. Returns the batch id at once. */
 export async function startBatch(setup: BatchSetup, onDone?: (p: Progress) => void): Promise<string> {
   const { files, links } = pending;
-  const { data: auth } = await supabase.auth.getUser();
+  const { data: auth } = await currentSessionUser();
   const { data: batch, error } = await supabase
     .from("ingest_batches")
     .insert({

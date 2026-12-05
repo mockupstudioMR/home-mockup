@@ -3,6 +3,7 @@
  * once, as decided), shows how far it got, and keeps the saved style record of the room up to date.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useAuth } from "@/contexts/AuthContext";
 import { saveStyleRecord } from "../sync";
 import { useJourney, type JourneyState } from "../state";
 import { buildModel } from "../showroom3d/model";
@@ -14,6 +15,7 @@ export type WallStatus = "ready" | "making" | "waiting" | "failed" | "outdated" 
 
 export function useRoomPictures(autoStart = false) {
   const { s, set } = useJourney();
+  const { user } = useAuth();
   const latest = useRef(s);
   latest.current = s;
   const [prog, setProg] = useState<Progress | null>(currentProgress());
@@ -65,7 +67,15 @@ export function useRoomPictures(autoStart = false) {
     return () => window.clearTimeout(t);
   }, [recordKey, layoutId, set]);
 
-  return { scenes, status, progress: prog, running, start, stop: stopMaking, ready };
+  // A saved failure describes the old attempt, not the current sign-in. Keep it stored and
+  // require an explicit remake; never replay paid image calls just because sign-in changed.
+  const error = (w: Pic) => {
+    const message = scenes[w]?.error;
+    return user && message && /sign in|session has expired|not signed in/i.test(message)
+      ? "Please try again."
+      : message;
+  };
+  return { scenes, status, error, progress: prog, running, start, stop: stopMaking, ready };
 }
 
 /** Whether the pictures can be made yet, or what is missing. */

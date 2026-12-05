@@ -1,5 +1,6 @@
 // @ts-nocheck -- tables/columns come from migrations not yet applied to this backend; re-enable once applied.
 /** Projects support: the list, and G1 · one project, read-only */
+import { currentSessionUser } from "@/lib/currentSession";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/lib/looseDb";
@@ -128,7 +129,7 @@ export function ProjectDetail({ id }: { id: string }) {
   const { data } = useQuery({
     queryKey: ["admin-project", id],
     queryFn: async () => {
-      const { data: auth } = await supabase.auth.getUser();
+      const { data: auth } = await currentSessionUser();
       // Opening a project for support is logged, and shows in the user's history.
       await supabase.from("admin_audit_log").insert({ actor_id: auth.user?.id ?? null, table_name: "projects", row_id: id, action: "support_view" });
       const [{ data: project }, { data: rooms }, { data: collab }, { data: choices }, { data: shops }, { data: log }, { data: steps }] = await Promise.all([

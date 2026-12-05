@@ -1,3 +1,4 @@
+import { currentSessionUser } from "@/lib/currentSession";
 import { useEffect, useMemo, useState } from "react";
 import {
   Pencil,
@@ -541,7 +542,7 @@ const MoodboardRefinePanel = ({
   ): Promise<string | null> => {
     const {
       data: { user },
-    } = await supabase.auth.getUser();
+    } = await currentSessionUser();
     if (!user) return null;
     const optimized = await optimizeImageFileSafe(file, { maxDimension: 2048 });
     const path = `${user.id}/${folder}/${Date.now()}-${Math.random()

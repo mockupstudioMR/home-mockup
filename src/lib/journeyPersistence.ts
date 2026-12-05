@@ -6,13 +6,14 @@
  * All functions are fire-and-forget: they swallow errors and log them so
  * a persistence failure never blocks the UI.
  */
+import { currentSessionUser } from "@/lib/currentSession";
 import { supabase } from "@/integrations/supabase/client";
 import type { Json } from "@/integrations/supabase/types";
 
 const BUCKET = "moodboard-assets";
 
 async function getUserId(): Promise<string | undefined> {
-  const { data } = await supabase.auth.getUser();
+  const { data } = await currentSessionUser();
   return data?.user?.id ?? undefined;
 }
 

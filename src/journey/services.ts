@@ -2,6 +2,7 @@
  * What the journey screens ask of the backend: photo uploads and the AI functions that already exist
  * (analyze-style, generate-design, read-design …). Each returns plain data the screens put in the journey state.
  */
+import { currentSessionUser } from "@/lib/currentSession";
 import { supabase } from "@/integrations/supabase/client";
 import { invokeAi } from "@/lib/invokeAi";
 import { getAiErrorMessage } from "@/lib/aiErrorMessage";
@@ -13,7 +14,7 @@ import { curRoom, uid, type JourneyState, type Layout, type Piece, type StyleMat
 import { fallbackLayout, footprint, loadRules, placeLayout, requestsFromItems, roomGroupings } from "./plan/arrangeLayout";
 import type { GroupRequest } from "../../supabase/functions/_shared/arrange";
 
-const userId = async () => (await supabase.auth.getUser()).data.user?.id ?? null;
+const userId = async () => (await currentSessionUser()).data.user?.id ?? null;
 
 /** Upload one photo to the room-photos bucket and return its public address. */
 export async function uploadPhoto(file: File, bucket = "room-photos"): Promise<string> {

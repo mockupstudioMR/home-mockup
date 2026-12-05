@@ -1,3 +1,4 @@
+import { currentSessionUser } from "@/lib/currentSession";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -105,7 +106,7 @@ const BuyListStep = ({ measurements, payload, roomLabel, design, roomId, designI
   const persist = useCallback(
     async (built: BuyList) => {
       try {
-        const { data: auth } = await supabase.auth.getUser();
+        const { data: auth } = await currentSessionUser();
         const userId = auth?.user?.id;
         if (!userId) return;
         const { error } = await supabase.from("shopping_lists").upsert(
@@ -135,7 +136,7 @@ const BuyListStep = ({ measurements, payload, roomLabel, design, roomId, designI
     try {
       if (!force) {
         // Reuse the stored list for this room/design instead of regenerating.
-        const { data: auth } = await supabase.auth.getUser();
+        const { data: auth } = await currentSessionUser();
         const userId = auth?.user?.id;
         if (userId) {
           const { data: saved } = await supabase
@@ -459,7 +460,7 @@ const BuyListStep = ({ measurements, payload, roomLabel, design, roomId, designI
   };
 
   const createHostedDownload = async (blob: Blob, filename: string) => {
-    const { data: auth, error: authError } = await supabase.auth.getUser();
+    const { data: auth, error: authError } = await currentSessionUser();
     const userId = auth?.user?.id;
     if (authError || !userId) throw authError || new Error("Sign in is required to download files");
 

@@ -1,3 +1,4 @@
+import { currentSessionUser } from "@/lib/currentSession";
 import { useState } from "react";
 import { Pencil, Trash2, Plus, Upload, Loader2, X, Sofa, Lamp, Pin, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -104,7 +105,7 @@ const MoodboardElementsPanel = ({ items, onAction, disabled }: MoodboardElements
   const [uploadingAdd, setUploadingAdd] = useState(false);
 
   const uploadOne = async (file: File, folder: string): Promise<string | null> => {
-    const { data: { user } } = await supabase.auth.getUser();
+    const { data: { user } } = await currentSessionUser();
     if (!user) return null;
     const optimized = await optimizeImageFileSafe(file, { maxDimension: 2048 });
     const path = `${user.id}/${folder}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.webp`;

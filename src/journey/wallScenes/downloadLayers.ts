@@ -16,6 +16,7 @@
  *   MISSING.txt                   files that could not be fetched (only if any)
  */
 import { supabase } from "@/lib/looseDb";
+import { currentSessionUserId } from "@/lib/currentSession";
 import type { Pic, WallScene } from "./runner";
 
 /** Files a run of one picture saved, newest run first: [path inside the run folder, URL]. */
@@ -23,8 +24,7 @@ export type StoredFiles = (pic: Pic, scene: WallScene) => Promise<{ path: string
 
 /** The person's own scene folders for this picture (`<user>/scenes/<key>-<wall>-<time>/`), the two newest runs. */
 export const storedFiles: StoredFiles = async (pic, scene) => {
-  const { data: u } = await supabase.auth.getUser();
-  const uid = u.user?.id;
+  const uid = await currentSessionUserId();
   if (!uid || !scene.key) return [];
   const bucket = supabase.storage.from("design-images");
   const prefix = `${scene.key}-${pic.toLowerCase()}-`;
@@ -171,8 +171,7 @@ export type Publish = (blob: Blob, name: string) => Promise<string | null>;
 
 /** The person's own `<user>/exports/` folder in the public pictures bucket, as a download link. */
 export const publishZip: Publish = async (blob, name) => {
-  const { data: u } = await supabase.auth.getUser();
-  const uid = u.user?.id;
+  const uid = await currentSessionUserId();
   if (!uid) throw new Error("not signed in");
   const bucket = supabase.storage.from("design-images");
   const path = `${uid}/exports/${name}`;

@@ -37,8 +37,9 @@ function table() {
 }
 
 vi.mock("@/lib/looseDb", () => ({
-  supabase: { auth: { getUser: async () => ({ data: { user: { id: "u1" } } }) }, from: () => table() },
+  supabase: { from: () => table() },
 }));
+vi.mock("@/lib/currentSession", () => ({ currentSessionUser: async () => ({ data: { user: { id: "u1" } }, error: null }) }));
 vi.mock("@/lib/projectStore", () => ({ projectsReady: async () => true }));
 vi.mock("@/lib/journeyPersistence", () => ({ mirrorToStorage: async () => ({ url: "https://stored/img.png", path: "u1/journey/img.png" }) }));
 

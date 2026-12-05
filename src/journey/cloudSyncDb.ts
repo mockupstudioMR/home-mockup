@@ -4,6 +4,7 @@
  * network is down, nothing is written, the journey keeps working from this browser, and the
  * next change tries again.
  */
+import { currentSessionUser } from "@/lib/currentSession";
 import { supabase } from "@/lib/looseDb";
 import { projectsReady } from "@/lib/projectStore";
 import { mirrorToStorage } from "@/lib/journeyPersistence";
@@ -66,7 +67,7 @@ function payloadColumnsReady(): Promise<boolean> {
 
 async function signedInUser(): Promise<string | null> {
   try {
-    const { data } = await supabase.auth.getUser();
+    const { data } = await currentSessionUser();
     return data?.user?.id ?? null;
   } catch {
     return null;

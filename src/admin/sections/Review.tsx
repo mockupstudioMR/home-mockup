@@ -1,5 +1,6 @@
 // @ts-nocheck -- tables/columns come from migrations not yet applied to this backend; re-enable once applied.
 /** B1–B3 · Review queue, review one piece, spot-check. */
+import { currentSessionUser } from "@/lib/currentSession";
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -384,7 +385,7 @@ export function ReviewPiece({ id }: { id: string }) {
           v = { ...v, [nwFacet]: null };
         }
       }
-      const { data: auth } = await supabase.auth.getUser();
+      const { data: auth } = await currentSessionUser();
       const corrections = FACETS.filter((f) => (pc[`${f}_id` as const] ?? null) !== (v[f] ?? null)).map((f) => ({
         piece_id: pc.id,
         facet: f,
@@ -408,7 +409,7 @@ export function ReviewPiece({ id }: { id: string }) {
   const drop = useMutation({
     mutationFn: async () => {
       const pc = data!.piece;
-      const { data: auth } = await supabase.auth.getUser();
+      const { data: auth } = await currentSessionUser();
       await supabase.from("detected_pieces").update({ status: "dropped", reviewed_by: auth.user?.id ?? null, reviewed_at: new Date().toISOString() }).eq("id", pc.id);
       await supabase.rpc("save_ingest_combination", { _item: pc.item_id });
       if (data?.batch) await supabase.rpc("refresh_ingest_batch", { _batch: data.batch.id });

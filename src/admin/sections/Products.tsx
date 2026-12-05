@@ -1,5 +1,6 @@
 // @ts-nocheck -- tables/columns come from migrations not yet applied to this backend; re-enable once applied.
 /** X2 · Products & shops */
+import { currentSessionUser } from "@/lib/currentSession";
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/lib/looseDb";
@@ -68,7 +69,7 @@ export function Products() {
 
   const scrape = useMutation({
     mutationFn: async (shop: Shop) => {
-      const { data: auth } = await supabase.auth.getUser();
+      const { data: auth } = await currentSessionUser();
       const { data: res, error } = await supabase.functions.invoke("scrape-shop", { body: { shopUrl: shop.url ?? `https://${shop.domain}`, userId: shop.owner_user_id ?? auth.user?.id, shopRef: shop.id } });
       if (error) throw error;
       if (res?.success === false) throw new Error(res.error);
@@ -83,7 +84,7 @@ export function Products() {
   });
   const review = useMutation({
     mutationFn: async ({ shop, status }: { shop: Shop; status: "approved" | "rejected" }) => {
-      const { data: auth } = await supabase.auth.getUser();
+      const { data: auth } = await currentSessionUser();
       const { error } = await supabase.from("shops").update({ status, terms_checked: status === "approved", reviewed_by: auth.user?.id ?? null, reviewed_at: new Date().toISOString() }).eq("id", shop.id);
       if (error) throw error;
       if (status === "approved") scrape.mutate(shop);
@@ -99,7 +100,7 @@ export function Products() {
     mutationFn: async () => {
       const domain = domainOf(url);
       if (!name.trim() || !domain) throw new Error("Give the shop a name and a valid link.");
-      const { data: auth } = await supabase.auth.getUser();
+      const { data: auth } = await currentSessionUser();
       const { data: row, error } = await supabase
         .from("shops")
         .insert({ name: name.trim(), url: url.startsWith("http") ? url : `https://${url}`, domain, kind: "partner", status: "approved", terms_checked: true, added_by: auth.user?.id ?? null })

@@ -67,7 +67,7 @@ const STATUS_TEXT: Record<WallStatus, string> = {
 
 /** The room's hyper-realistic pictures: one per wall, every piece swappable. Made for all walls up front. */
 function RoomPictures() {
-  const { status, progress, running, start, stop, ready, scenes } = useRoomPictures(true);
+  const { status, error, progress, running, start, stop, ready, scenes } = useRoomPictures(true);
   const all = [...WALLS, "room"] as const;
   const again = all.filter((w) => status(w) !== "ready" && status(w) !== "making" && status(w) !== "waiting");
   // anyone can download one picture's layers as a ZIP (see downloadLayers.ts)
@@ -110,7 +110,7 @@ function RoomPictures() {
                 <span>
                   <b>{w === "room" ? "Whole room" : `Wall ${w}`} · {STATUS_TEXT[st]}</b>
                   <small>
-                    {p ? `${p.step} · ${p.done} of ${p.total}` : st === "failed" ? scenes[w]?.error : st === "ready" ? `${scenes[w]?.layers?.length ?? 0} swappable pieces` : ""}
+                    {p ? `${p.step} · ${p.done} of ${p.total}` : st === "failed" ? error(w) : st === "ready" ? `${scenes[w]?.layers?.length ?? 0} swappable pieces` : ""}
                   </small>
                   {!p && st === "ready" && scenes[w]?.simple && <small className="wo-pics-simple">Simple layers only, not on black: {scenes[w]!.simple}.</small>}
                 {!p && st === "ready" && scenes[w]?.built && <small>Built up piece by piece (new layers).</small>}
@@ -483,7 +483,7 @@ function OneWall({ param }: { param?: string }) {
           ) : (
             <div className="ws-empty">
               <p className="p">{ownStatus === "failed" ? "This wall's picture couldn't be made." : "No picture of this wall yet."}</p>
-              <p className="small">{ownStatus === "failed" && own?.error ? own.error : pics.ready === true ? "Sizes always come from the outline. The picture copies your preview's style." : pics.ready}</p>
+              <p className="small">{ownStatus === "failed" && own?.error ? pics.error(w) : pics.ready === true ? "Sizes always come from the outline. The picture copies your preview's style." : pics.ready}</p>
               {pics.ready === true && !pics.running && <button type="button" className="btn auto" style={{ marginTop: 12 }} onClick={() => pics.start([w])}>Make this wall's picture</button>}
             </div>
           )}

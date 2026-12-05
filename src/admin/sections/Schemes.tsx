@@ -1,5 +1,6 @@
 // @ts-nocheck -- tables/columns come from migrations not yet applied to this backend; re-enable once applied.
 /** D1 · Schemes library  ·  D2 · Combinations & signal weights */
+import { currentSessionUser } from "@/lib/currentSession";
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/lib/looseDb";
@@ -167,7 +168,7 @@ export function Schemes() {
   const create = useMutation({
     mutationFn: async (d: Record<string, string>) => {
       if (!d.category) throw new Error("A scheme needs a category.");
-      const { data: auth } = await supabase.auth.getUser();
+      const { data: auth } = await currentSessionUser();
       const { data: row, error } = await supabase
         .from("furniture_schemes")
         .insert({ category_id: d.category, color_id: d.color || null, style_id: d.style || null, material_id: d.material || null, label: d.label || null, source: "curated", created_by: auth.user?.id ?? null })
@@ -798,7 +799,7 @@ function BuildCombo({ terms, roomId, onDone }: { terms: Term[]; roomId: string; 
   const save = useMutation({
     mutationFn: async () => {
       if (pick.length < 2) throw new Error("Pick at least two schemes.");
-      const { data: auth } = await supabase.auth.getUser();
+      const { data: auth } = await currentSessionUser();
       const { data: comb, error } = await supabase
         .from("scheme_combinations")
         .insert({ name: name.trim() || null, source: "curated", room_type_id: roomId || null, created_by: auth.user?.id ?? null, member_signature: [...pick].sort().join(","), member_count: pick.length })

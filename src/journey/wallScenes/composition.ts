@@ -5,6 +5,7 @@
  * Every wall's composition is stored in wall_compositions and wall_composition_items.
  */
 import { supabase } from "@/lib/looseDb";
+import { currentSessionUserId } from "@/lib/currentSession";
 import type { Category } from "../showroom3d/library";
 import type { ShowroomModel } from "../showroom3d/model";
 import type { JourneyState, Wall } from "../state";
@@ -180,8 +181,7 @@ export type ItemAssets = { variations: string[]; thumbnails: string[]; names: st
 /** Keep the wall's composition with its layer files (best effort: the picture works without it). */
 export async function saveComposition(s: JourneyState, comp: WallComposition, made: { sceneKey: string; guideUrl?: string; background?: string; manifestUrl?: string; assets: Record<string, ItemAssets> }) {
   try {
-    const { data: u } = await supabase.auth.getUser();
-    const uid = u.user?.id;
+    const uid = await currentSessionUserId();
     const layoutId = s.layouts[s.chosenLayout ?? 0]?.id;
     if (!uid || !layoutId) return;
     const c = comp.canvas;
@@ -213,8 +213,7 @@ export async function saveComposition(s: JourneyState, comp: WallComposition, ma
 /** Keep the confirmed options (and the flattened picture) with the wall's stored composition (best effort). */
 export async function saveConfirmed(s: JourneyState, wall: string, picks: Record<string, number>, finalUrl: string) {
   try {
-    const { data: u } = await supabase.auth.getUser();
-    const uid = u.user?.id, layoutId = s.layouts[s.chosenLayout ?? 0]?.id;
+    const uid = await currentSessionUserId(), layoutId = s.layouts[s.chosenLayout ?? 0]?.id;
     if (!uid || !layoutId) return;
     const { data } = await supabase.from("wall_compositions").update({ final_url: finalUrl, confirmed_at: new Date().toISOString(), updated_at: new Date().toISOString() } as never)
       .eq("user_id", uid).eq("layout_id", layoutId).eq("wall", wall).select("id").maybeSingle();

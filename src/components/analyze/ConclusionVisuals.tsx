@@ -1,3 +1,4 @@
+import { currentSessionUser } from "@/lib/currentSession";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -350,7 +351,7 @@ const ConclusionVisuals = ({
     setAddProductLoading(true);
     setAddProductError(null);
     try {
-      const { data: { user } } = await supabase.auth.getUser();
+      const { data: { user } } = await currentSessionUser();
       if (!user) { setAddProductError("Please sign in first"); return; }
       for (const file of files) {
         if (!file.type.startsWith("image/")) continue;
@@ -384,7 +385,7 @@ const ConclusionVisuals = ({
     if (!files.length) return;
     setUploadingMustInclude(true);
     try {
-      const { data: { user } } = await supabase.auth.getUser();
+      const { data: { user } } = await currentSessionUser();
       if (!user) return;
       await Promise.all(files.map(async (file) => {
         if (!file.type.startsWith("image/")) return;
@@ -854,7 +855,7 @@ const ConclusionVisuals = ({
     bucketFolder: string,
     setter: React.Dispatch<React.SetStateAction<{ label: string; imageUrl?: string }[]>>,
   ) => {
-    const { data: { user } } = await supabase.auth.getUser();
+    const { data: { user } } = await currentSessionUser();
     if (!user) return;
     await Promise.all(files.map(async (file) => {
       if (!file.type.startsWith("image/")) return;

@@ -1,3 +1,4 @@
+import { currentSessionUser } from "@/lib/currentSession";
 import { useState, useEffect } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -451,7 +452,7 @@ const AddProductDialog = ({ item, onProductAdded }: { item: DesignItem; onProduc
 
     setSaving(true);
     try {
-      const { data: { user } } = await supabase.auth.getUser();
+      const { data: { user } } = await currentSessionUser();
       if (!user) {
         toast.error("You must be logged in");
         return;

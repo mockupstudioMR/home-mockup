@@ -1,5 +1,6 @@
 // @ts-nocheck -- tables/columns come from migrations not yet applied to this backend; re-enable once applied.
 /** X3 · CMS & settings */
+import { currentSessionUser } from "@/lib/currentSession";
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/lib/looseDb";
@@ -187,7 +188,7 @@ function History({ cmsKey, prefix }: { cmsKey: string; prefix?: RegExp }) {
       const [{ data: versions }, { data: profiles }, { data: auth }] = await Promise.all([
         supabase.from("settings_versions").select("*").order("saved_at", { ascending: false }).limit(200),
         supabase.from("profiles").select("user_id, display_name, email").limit(2000),
-        supabase.auth.getUser(),
+        currentSessionUser(),
       ]);
       return { versions: versions ?? [], who: new Map((profiles ?? []).map((p) => [p.user_id, p.display_name || p.email || "Admin"])), me: auth.user?.id };
     },

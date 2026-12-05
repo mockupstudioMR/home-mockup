@@ -10,6 +10,7 @@
  *   - toLegacyFloorPlanContext(spec)    write legacy `floor_plan_context` mirror
  */
 
+import { currentSessionUser } from "@/lib/currentSession";
 import { supabase } from "@/integrations/supabase/client";
 import type { Json, TablesInsert } from "@/integrations/supabase/types";
 import {
@@ -180,7 +181,7 @@ export async function loadActiveRoomSpec(): Promise<RoomSpec | null> {
 }
 
 export async function saveRoomSpec(spec: RoomSpec): Promise<RoomSpec | null> {
-  const { data: { user } } = await supabase.auth.getUser();
+  const { data: { user } } = await currentSessionUser();
   if (!user) {
     // not signed in — keep cache only
     writeCache(spec);

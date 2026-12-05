@@ -1,3 +1,4 @@
+import { currentSessionUser } from "@/lib/currentSession";
 import { useState, useCallback } from "react";
 import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent } from "@/components/ui/card";
@@ -122,7 +123,7 @@ const WallExtractionPanel = ({
     console.log("[WallUpload] Starting upload for wall:", wallId, "file:", file.name, file.size);
     setUploadingWallId(wallId);
     try {
-      const { data: { user } } = await supabase.auth.getUser();
+      const { data: { user } } = await currentSessionUser();
       if (!user) throw new Error("Not authenticated");
       const ext = file.name.split(".").pop() || "jpg";
       const fileName = `${user.id}/real-wall-${wallId}-${Date.now()}.${ext}`;

@@ -172,7 +172,8 @@ describe("signed-out people", () => {
   it("nothing is read or written", async () => {
     vi.resetModules();
     const from = vi.fn();
-    vi.doMock("@/lib/looseDb", () => ({ supabase: { auth: { getUser: async () => ({ data: { user: null } }) }, from } }));
+    vi.doMock("@/lib/looseDb", () => ({ supabase: { from } }));
+    vi.doMock("@/lib/currentSession", () => ({ currentSessionUser: async () => ({ data: { user: null }, error: null }) }));
     vi.doMock("@/lib/projectStore", () => ({ projectsReady: async () => true }));
     vi.doMock("@/lib/journeyPersistence", () => ({ mirrorToStorage: vi.fn() }));
     const db = await import("@/journey/cloudSyncDb");
@@ -180,6 +181,7 @@ describe("signed-out people", () => {
     expect(await db.push(filled, {}, 2, "/journey/2/vision")).toEqual({ meta: {} });
     expect(from).not.toHaveBeenCalled();
     vi.doUnmock("@/lib/looseDb");
+    vi.doUnmock("@/lib/currentSession");
     vi.doUnmock("@/lib/projectStore");
     vi.doUnmock("@/lib/journeyPersistence");
   });
