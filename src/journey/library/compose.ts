@@ -17,6 +17,17 @@ export function opaqueBox(img: Rgba): PxBox | null {
 }
 
 /**
+ * A piece's 3D box (% of the picture, as renderGuide gives it) in pixels, exactly: the box a library piece is
+ * stretched to. (`pxBox` always adds at least 6 px round it, for cutting room; a placed piece must not grow.)
+ */
+export function exactBox(b: [number, number, number, number], W: number, H: number): PxBox {
+  return {
+    x0: Math.max(0, Math.round((b[0] / 100) * W)), y0: Math.max(0, Math.round((b[1] / 100) * H)),
+    x1: Math.min(W, Math.round(((b[0] + b[2]) / 100) * W)), y1: Math.min(H, Math.round(((b[1] + b[3]) / 100) * H)),
+  };
+}
+
+/**
  * The piece (a transparent picture) drawn into `target` on a W × H canvas: its opaque box stretched to the target
  * box (the piece's 3D box seen by the same camera: only its size changes). Bilinear, so edges stay smooth; a pixel
  * is the piece from half alpha on. Returns the piece on black and where it is (0–1).
@@ -125,4 +136,30 @@ export function castShadow(alpha: Float32Array, W: number, H: number, kind: "sta
     out.data[i] = out.data[i + 1] = out.data[i + 2] = v;
   }
   return out;
+}
+
+/**
+ * A placed library piece kept off the pieces in front of it. The 3D room's id render (`ids`: which item each pixel
+ * shows, front-most) says where another standing piece hides this one: a desk's top in front of the seat of the chair
+ * tucked under it, a table in front of the dining chairs behind it. One drawing order can't show both ways round
+ * (the chair's back is in front of the desk), so the piece loses those pixels, and its shadow image stays white on
+ * every other piece (a shadow is cast on the floor, never across a piece). Its own outline elsewhere stays whole, so
+ * an alternative of another shape keeps its shape. `standing(id)`: ids that are pieces (not walls, floor or rugs).
+ */
+export function keepOffOthers(
+  piece: { colour: Rgba; alpha: Float32Array; shadow: Rgba },
+  ids: { data: ArrayLike<number>; keys: string[] },
+  self: string,
+  standing: (id: string) => boolean,
+): { colour: Rgba; alpha: Float32Array; shadow: Rgba } {
+  const alpha = new Float32Array(piece.alpha), colour: Rgba = { ...piece.colour, data: new Uint8ClampedArray(piece.colour.data) }, shadow: Rgba = { ...piece.shadow, data: new Uint8ClampedArray(piece.shadow.data) };
+  const other = ids.keys.map((k) => k !== self && standing(k));
+  for (let p = 0; p < alpha.length; p++) {
+    const n = ids.data[p];
+    if (!n || !other[n - 1]) continue;
+    const i = p * 4;
+    if (alpha[p] >= 0.5) { alpha[p] = 0; colour.data[i] = colour.data[i + 1] = colour.data[i + 2] = 0; }
+    shadow.data[i] = shadow.data[i + 1] = shadow.data[i + 2] = 255;
+  }
+  return { colour, alpha, shadow };
 }

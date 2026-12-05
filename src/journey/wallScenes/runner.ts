@@ -17,7 +17,7 @@ import { buildModel, seenOn, type ShowroomModel } from "../showroom3d/model";
 import { addedByEdit, blackOut, drawPro, flatIntrusion, growByColours, layerOnBlack, notPieceMask, onBlack, pasteRegion, proPiece, type ProPiece } from "./proLayers";
 import { LIB_CAMERA, keyFor, keyOf, type LibKey } from "../library/pieceLibrary";
 import { loadLibrary } from "../library/loadLibrary";
-import { castShadow, placePiece, recolour } from "../library/compose";
+import { castShadow, exactBox, keepOffOthers, placePiece, recolour } from "../library/compose";
 import { libraryChoices, type LibOption } from "../library/choose";
 import { pickedProducts, productPiecesFor } from "../library/productPieces";
 import { LIBRARY } from "../showroom3d/library";
@@ -374,18 +374,23 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
     const order = items.filter((it) => choice.has(it.id)).sort((a, b) => (placed.get(a.id)?.zOrder ?? 10) - (placed.get(b.id)?.zOrder ?? 10));
     const { plate, plateUrl } = await emptyRoom();
     const piecePx = new Map<string, Rgba>();
+    const isStanding = (id: string) => pieceModels.get(id)?.category !== undefined && pieceModels.get(id)!.category !== "rug";
     const make = async (it: WallItem, o: LibOption): Promise<ProPiece> => {
       // a shop product's piece is the product itself: placed and shadowed the same way, never recoloured
       const url = o.product ? o.product.pieceUrl : lib.get(keyOf(o.key))!.pieceUrl;
       const src = piecePx.get(url) ?? (await pixels(url));
       piecePx.set(url, src);
-      const target = pxBox(guide.boxes[it.id] as PctBox, W, H, 0);
-      const { colour, alpha } = placePiece(src, target, W, H);
+      // stretched to the piece's own outline box (its 3D box is larger for a rounded piece)
+      const target = exactBox((guide.outlines?.[it.id] ?? guide.boxes[it.id]) as PctBox, W, H);
+      const placed = placePiece(src, target, W, H);
       const p = pieceModels.get(it.id)!;
       const kind = p.category === "rug" ? "flat" : "standing";
+      const whole = { alpha: placed.alpha, colour: o.product ? placed.colour : recolour(placed.colour, placed.alpha, o.colour), shadow: castShadow(placed.alpha, W, H, kind) };
+      // off the pieces in front of it (a desk's top before the chair tucked under it), as the 3D room shows them
+      const { alpha, colour, shadow } = guide.ids && kind === "standing" ? keepOffOthers(whole, guide.ids, it.id, isStanding) : whole;
       let n = 0, x0 = W, y0 = H, x1 = 0, y1 = 0;
       for (let q = 0; q < alpha.length; q++) if (alpha[q]) { n++; const x = q % W, y = (q - x) / W; x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x + 1); y1 = Math.max(y1, y + 1); }
-      return { alpha, colour: o.product ? colour : recolour(colour, alpha, o.colour), shadow: castShadow(alpha, W, H, kind), box: n ? { x0, y0, x1, y1 } : target, cover: n ? 1 : 0, clipped: false };
+      return { alpha, colour, shadow, box: n ? { x0, y0, x1, y1 } : target, cover: n ? 1 : 0, clipped: false };
     };
     const mains = new Map<string, Added>();
     let photo = plate;

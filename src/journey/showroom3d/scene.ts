@@ -858,6 +858,12 @@ export type Guide = {
   boxes: Record<string, [number, number, number, number]>;
   /** Which item each pixel shows (front-most): 0 is nothing, n is keys[n - 1]. Same size as the image. */
   ids?: { data: Uint16Array; keys: string[] };
+  /**
+   * Each piece's own outline box (its vertices seen by the camera, %, [x, y, w, h]), whole even where something stands
+   * in front of it. Tighter than `boxes` (its 3D box's corners) for a rounded piece: what a ready-made piece is
+   * stretched to (the piece library).
+   */
+  outlines?: Record<string, [number, number, number, number]>;
 };
 
 /** A camera looking straight at a wall from inside the room, framing exactly the wall: its length and its height. */
@@ -960,6 +966,29 @@ export function elevationCamera(room: ShowroomModel["room"], wall: Wall, aspect?
 }
 
 /** Where an object lands in a camera's picture, in percent of the frame, or null when it is out of view. */
+/** The box round an object's vertices as the camera sees them (%, [x, y, w, h]): its outline's box, exactly. */
+export function outlineBox(obj: THREE.Object3D, camera: THREE.Camera): [number, number, number, number] | null {
+  obj.updateMatrixWorld(true);
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  const v = new THREE.Vector3();
+  obj.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh || !mesh.visible) return;
+    const pos = (mesh.geometry as THREE.BufferGeometry | undefined)?.getAttribute?.("position");
+    if (!pos) return;
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld).project(camera);
+      if (v.x < x0) x0 = v.x; if (v.x > x1) x1 = v.x; if (v.y < y0) y0 = v.y; if (v.y > y1) y1 = v.y;
+    }
+  });
+  if (x1 < x0) return null;
+  const px = (n: number) => Math.max(0, Math.min(100, ((n + 1) / 2) * 100));
+  const py = (n: number) => Math.max(0, Math.min(100, ((1 - n) / 2) * 100));
+  const L = px(x0), R = px(x1), T = py(y1), B = py(y0);
+  return R - L > 0.5 && B - T > 0.5 ? [L, T, R - L, B - T] : null;
+}
+const SHELL_IDS = new Set(["walls", "floor", "doors"]);
+
 export function screenBox(obj: THREE.Object3D, camera: THREE.Camera): [number, number, number, number] | null {
   const bb = new THREE.Box3().setFromObject(obj);
   if (bb.isEmpty()) return null;
@@ -1098,12 +1127,13 @@ export function renderGuide(m: ShowroomModel, wall: Wall, width = 1536, canvasHe
     renderer.render(built.scene, camera);
     const image = canvas.toDataURL("image/jpeg", 0.92);
     hidden.forEach((o) => { o.visible = true; });
-    const boxes: Guide["boxes"] = {};
+    const boxes: Guide["boxes"] = {}, outlines: NonNullable<Guide["outlines"]> = {};
     for (const o of built.scene.children) {
       const id = o.userData.id as string | undefined;
       if (!id) continue;
       const b = screenBox(o, camera);
       if (b) boxes[id] = b;
+      if (b && !SHELL_IDS.has(id) && !id.startsWith("window-")) { const ob = outlineBox(o, camera); if (ob) outlines[id] = ob; }
     }
     // walls, floor and doors are parts of the shell: find them inside it
     built.scene.traverse((o) => {
@@ -1153,7 +1183,7 @@ export function renderGuide(m: ShowroomModel, wall: Wall, width = 1536, canvasHe
       const mt = [mesh.material, mesh.userData.orig] as (Mat | Mat[] | undefined)[];
       mt.flatMap((x) => (Array.isArray(x) ? x : x ? [x] : [])).forEach((x) => x.dispose());
     });
-    return { image, width, height, boxes, ids };
+    return { image, width, height, boxes, ids, outlines };
   } finally {
     renderer.dispose();
     renderer.forceContextLoss?.();
@@ -1186,12 +1216,13 @@ export function renderRoomGuide(m: ShowroomModel, width = 1792, height = 1008): 
     camera.updateMatrixWorld();
     renderer.render(built.scene, camera);
     const image = canvas.toDataURL("image/jpeg", 0.92);
-    const boxes: Guide["boxes"] = {};
+    const boxes: Guide["boxes"] = {}, outlines: NonNullable<Guide["outlines"]> = {};
     for (const o of built.scene.children) {
       const id = o.userData.id as string | undefined;
       if (!id) continue;
       const b = screenBox(o, camera);
       if (b) boxes[id] = b;
+      if (b && !SHELL_IDS.has(id) && !id.startsWith("window-")) { const ob = outlineBox(o, camera); if (ob) outlines[id] = ob; }
     }
     // the shell: walls (all of them, as one), floor, doors and windows
     const union = (a: [number, number, number, number] | undefined, b: [number, number, number, number]) => {
@@ -1213,7 +1244,7 @@ export function renderRoomGuide(m: ShowroomModel, width = 1792, height = 1008): 
       const mt = [mesh.material, mesh.userData.orig] as (Mat | Mat[] | undefined)[];
       mt.flatMap((x) => (Array.isArray(x) ? x : x ? [x] : [])).forEach((x) => x.dispose());
     });
-    return { image, width, height, boxes, ids };
+    return { image, width, height, boxes, ids, outlines };
   } finally {
     renderer.dispose();
     renderer.forceContextLoss?.();
