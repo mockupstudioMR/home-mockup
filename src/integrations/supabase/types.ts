@@ -1084,8 +1084,22 @@ export type Database = {
           updated_at: string
           variant: string
           width_cm: number
+          showroom_item_spec_defaults: {
+            bottom_cm: number
+            cut_padding: number
+            depth_band: number
+            hotspot_x: number
+            hotspot_y: number
+            in_wall_pictures: boolean
+            layer_group: string
+            min_px: number
+            mount: string
+            shadow_margin_cm: number
+            spec_id: string
+            updated_at: string
+          } | null
         }
-        ComputedFields: never
+        ComputedFields: "showroom_item_spec_defaults"
         Insert: {
           back_clearance_cm?: number
           back_label?: string | null
@@ -1480,6 +1494,25 @@ export type Database = {
           payload?: NonNullable<Json>
           stage?: string
           sub_step?: string | null
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      journey_states: {
+        Row: {
+          state: NonNullable<Json>
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          state: NonNullable<Json>
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          state?: NonNullable<Json>
           updated_at?: string
           user_id?: string
         }
@@ -3085,6 +3118,13 @@ export type Database = {
             referencedColumns: ["id"]
           },
           {
+            foreignKeyName: "room_items_furniture_spec_id_fkey"
+            columns: ["furniture_spec_id"]
+            isOneToOne: false
+            referencedRelation: "showroom_item_specs_full"
+            referencedColumns: ["spec_id"]
+          },
+          {
             foreignKeyName: "room_items_product_id_fkey"
             columns: ["product_id"]
             isOneToOne: false
@@ -3996,6 +4036,98 @@ export type Database = {
           },
         ]
       }
+      showroom_canvas_presets: {
+        Row: {
+          active: boolean
+          height_px: number
+          key: string
+          label: string
+          note: string | null
+          ratio: number | null
+          width_px: number
+        }
+        ComputedFields: never
+        Insert: {
+          active?: boolean
+          height_px: number
+          key: string
+          label: string
+          note?: string | null
+          ratio?: never
+          width_px: number
+        }
+        Update: {
+          active?: boolean
+          height_px?: number
+          key?: string
+          label?: string
+          note?: string | null
+          ratio?: never
+          width_px?: number
+        }
+        Relationships: []
+      }
+      showroom_item_specs: {
+        Row: {
+          bottom_cm: number
+          cut_padding: number
+          depth_band: number
+          hotspot_x: number
+          hotspot_y: number
+          in_wall_pictures: boolean
+          layer_group: string
+          min_px: number
+          mount: string
+          shadow_margin_cm: number
+          spec_id: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          bottom_cm?: number
+          cut_padding?: number
+          depth_band?: number
+          hotspot_x?: number
+          hotspot_y?: number
+          in_wall_pictures?: boolean
+          layer_group?: string
+          min_px?: number
+          mount?: string
+          shadow_margin_cm?: number
+          spec_id: string
+          updated_at?: string
+        }
+        Update: {
+          bottom_cm?: number
+          cut_padding?: number
+          depth_band?: number
+          hotspot_x?: number
+          hotspot_y?: number
+          in_wall_pictures?: boolean
+          layer_group?: string
+          min_px?: number
+          mount?: string
+          shadow_margin_cm?: number
+          spec_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "showroom_item_specs_spec_id_fkey"
+            columns: ["spec_id"]
+            isOneToOne: true
+            referencedRelation: "furniture_specs"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "showroom_item_specs_spec_id_fkey"
+            columns: ["spec_id"]
+            isOneToOne: true
+            referencedRelation: "showroom_item_specs_full"
+            referencedColumns: ["spec_id"]
+          },
+        ]
+      }
       signal_weights: {
         Row: {
           signal: Database["public"]["Enums"]["combination_signal"]
@@ -4021,9 +4153,11 @@ export type Database = {
           started_at: string | null
           status: Database["public"]["Enums"]["step_status"]
           step_no: number
+          step_payload: NonNullable<Json>
           sub_step: string | null
           summary: NonNullable<Json>
           updated_at: string
+          version: number
         }
         ComputedFields: never
         Insert: {
@@ -4034,9 +4168,11 @@ export type Database = {
           started_at?: string | null
           status?: Database["public"]["Enums"]["step_status"]
           step_no: number
+          step_payload?: NonNullable<Json>
           sub_step?: string | null
           summary?: NonNullable<Json>
           updated_at?: string
+          version?: number
         }
         Update: {
           completed_at?: string | null
@@ -4046,9 +4182,11 @@ export type Database = {
           started_at?: string | null
           status?: Database["public"]["Enums"]["step_status"]
           step_no?: number
+          step_payload?: NonNullable<Json>
           sub_step?: string | null
           summary?: NonNullable<Json>
           updated_at?: string
+          version?: number
         }
         Relationships: [
           {
@@ -4293,6 +4431,205 @@ export type Database = {
         }
         Relationships: []
       }
+      wall_composition_items: {
+        Row: {
+          bottom_cm: number
+          composition_id: string
+          depth_band: number
+          from_cm: number
+          h_px: number
+          height_cm: number
+          hotspot_x_px: number
+          hotspot_y_px: number
+          item_key: string
+          label: string
+          layer_group: string
+          low_res: boolean
+          picked: number
+          spec_id: string | null
+          thumbnails: string[]
+          variation_names: string[]
+          variations: string[]
+          w_px: number
+          width_cm: number
+          x_px: number
+          y_px: number
+          z_order: number
+        }
+        ComputedFields: never
+        Insert: {
+          bottom_cm: number
+          composition_id: string
+          depth_band?: number
+          from_cm: number
+          h_px: number
+          height_cm: number
+          hotspot_x_px: number
+          hotspot_y_px: number
+          item_key: string
+          label: string
+          layer_group: string
+          low_res?: boolean
+          picked?: number
+          spec_id?: string | null
+          thumbnails?: string[]
+          variation_names?: string[]
+          variations?: string[]
+          w_px: number
+          width_cm: number
+          x_px: number
+          y_px: number
+          z_order: number
+        }
+        Update: {
+          bottom_cm?: number
+          composition_id?: string
+          depth_band?: number
+          from_cm?: number
+          h_px?: number
+          height_cm?: number
+          hotspot_x_px?: number
+          hotspot_y_px?: number
+          item_key?: string
+          label?: string
+          layer_group?: string
+          low_res?: boolean
+          picked?: number
+          spec_id?: string | null
+          thumbnails?: string[]
+          variation_names?: string[]
+          variations?: string[]
+          w_px?: number
+          width_cm?: number
+          x_px?: number
+          y_px?: number
+          z_order?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "wall_composition_items_composition_id_fkey"
+            columns: ["composition_id"]
+            isOneToOne: false
+            referencedRelation: "wall_compositions"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "wall_composition_items_spec_id_fkey"
+            columns: ["spec_id"]
+            isOneToOne: false
+            referencedRelation: "furniture_specs"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "wall_composition_items_spec_id_fkey"
+            columns: ["spec_id"]
+            isOneToOne: false
+            referencedRelation: "showroom_item_specs_full"
+            referencedColumns: ["spec_id"]
+          },
+        ]
+      }
+      wall_compositions: {
+        Row: {
+          background_url: string | null
+          canvas_height_px: number
+          canvas_width_px: number
+          confirmed_at: string | null
+          final_url: string | null
+          guide_url: string | null
+          id: string
+          layout_id: string
+          made_at: string
+          manifest_url: string | null
+          preset_key: string
+          project_id: string | null
+          px_per_cm: number
+          room_id: string | null
+          scene_key: string
+          status: string
+          updated_at: string
+          user_id: string
+          wall: string
+          wall_height_cm: number
+          wall_length_cm: number
+          wall_x_px: number
+          wall_y_px: number
+        }
+        ComputedFields: never
+        Insert: {
+          background_url?: string | null
+          canvas_height_px: number
+          canvas_width_px: number
+          confirmed_at?: string | null
+          final_url?: string | null
+          guide_url?: string | null
+          id?: string
+          layout_id: string
+          made_at?: string
+          manifest_url?: string | null
+          preset_key: string
+          project_id?: string | null
+          px_per_cm: number
+          room_id?: string | null
+          scene_key: string
+          status?: string
+          updated_at?: string
+          user_id: string
+          wall: string
+          wall_height_cm: number
+          wall_length_cm: number
+          wall_x_px?: number
+          wall_y_px?: number
+        }
+        Update: {
+          background_url?: string | null
+          canvas_height_px?: number
+          canvas_width_px?: number
+          confirmed_at?: string | null
+          final_url?: string | null
+          guide_url?: string | null
+          id?: string
+          layout_id?: string
+          made_at?: string
+          manifest_url?: string | null
+          preset_key?: string
+          project_id?: string | null
+          px_per_cm?: number
+          room_id?: string | null
+          scene_key?: string
+          status?: string
+          updated_at?: string
+          user_id?: string
+          wall?: string
+          wall_height_cm?: number
+          wall_length_cm?: number
+          wall_x_px?: number
+          wall_y_px?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "wall_compositions_preset_key_fkey"
+            columns: ["preset_key"]
+            isOneToOne: false
+            referencedRelation: "showroom_canvas_presets"
+            referencedColumns: ["key"]
+          },
+          {
+            foreignKeyName: "wall_compositions_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "projects"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "wall_compositions_room_id_fkey"
+            columns: ["room_id"]
+            isOneToOne: false
+            referencedRelation: "rooms"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       wall_gap_rules: {
         Row: {
           behind: string
@@ -4420,6 +4757,31 @@ export type Database = {
           score: number | null
           term_a: string | null
           term_b: string | null
+        }
+        ComputedFields: never
+        Relationships: []
+      }
+      showroom_item_specs_full: {
+        Row: {
+          bottom_cm: number | null
+          category: string | null
+          cut_padding: number | null
+          depth_band: number | null
+          depth_cm: number | null
+          height_cm: number | null
+          hotspot_x: number | null
+          hotspot_y: number | null
+          in_wall_pictures: boolean | null
+          is_default: boolean | null
+          kind: string | null
+          layer_group: string | null
+          min_px: number | null
+          mount: string | null
+          name: string | null
+          shadow_margin_cm: number | null
+          spec_id: string | null
+          variant: string | null
+          width_cm: number | null
         }
         ComputedFields: never
         Relationships: []
@@ -4561,6 +4923,34 @@ export type Database = {
         Returns: string
       }
       save_ingest_combination: { Args: { _item: string }; Returns: string }
+      showroom_item_spec_defaults: {
+        Args: {
+          p: Omit<
+            Database["public"]["Tables"]["furniture_specs"]["Row"],
+            Database["public"]["Tables"]["furniture_specs"]["ComputedFields"]
+          >
+        }
+        Returns: {
+          bottom_cm: number
+          cut_padding: number
+          depth_band: number
+          hotspot_x: number
+          hotspot_y: number
+          in_wall_pictures: boolean
+          layer_group: string
+          min_px: number
+          mount: string
+          shadow_margin_cm: number
+          spec_id: string
+          updated_at: string
+        }
+        SetofOptions: {
+          from: "furniture_specs"
+          to: "showroom_item_specs"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
       term: {
         Args: {
           _facet: Database["public"]["Enums"]["term_facet"]
