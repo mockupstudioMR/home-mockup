@@ -49,7 +49,14 @@ const sideName = (v: View) => SIDES.find(([x]) => x === v)?.[1].toLowerCase() ??
 const pieceName = (k: LibKey) => { const sh = LIBRARY[k.category].find((x) => x.id === k.shape); return sh ? `${sh.name} (${sh.note})` : k.shape; };
 
 /** One AI picture: the real piece made from its 3D sketch. Returns both (data URLs). */
+/** Checks the pieces' storage folder exists before a billed picture is made (else every picture is lost on save). */
+async function storageReady() {
+  const { error } = await supabase.storage.from(LIB_BUCKET).list("", { limit: 1 });
+  if (error) throw new Error(`Storage blocked: the piece library's file folder is not available (${error.message}). No picture was made.`);
+}
+
 async function makePiece(k: LibKey, frame: string, note?: string, reference?: string) {
+  await storageReady();
   const ref = reference ?? (await renderReference(k)).image;
   const { data, error } = await invokeAi<{ imageUrl?: string; error?: string }>("make-library-piece", { body: { reference: ref, piece: pieceName(k), side: sideName(k.view), frame, note } });
   if (error || !data?.imageUrl) throw error ?? new Error(data?.error ?? "No picture came back.");
