@@ -15,6 +15,7 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
   status, headers: { ...headers, "Content-Type": "application/json" },
 });
 const BUCKET = "showroom-scene-assets";
+const SIGN_SECONDS = 365 * 24 * 3600;
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SAFE = /^[a-zA-Z0-9/_-]+\.(?:png|webp|jpg|jpeg)$/;
 const VIEWS = ["room", "wall_a", "wall_b", "wall_c", "wall_d"];
@@ -107,7 +108,13 @@ Deno.serve(async (req) => {
         return json({ error: `Missing prepared asset: ${path}` }, 422);
       }
     }
-    const publicUrl = (path: string) => db.storage.from(BUCKET).getPublicUrl(path).data.publicUrl;
+    // The bucket is private: the showroom viewer loads the manifest and its pictures by link, so hand it
+    // long-lived signed links (a year) instead of public ones.
+    const allPaths = [...new Set([body.backgroundPath, ...body.layers.flatMap((l) => [...l.variations, ...(l.thumbnails ?? []), ...(l.shadow ? [l.shadow] : [])])])];
+    const { data: signedList, error: signError } = await db.storage.from(BUCKET).createSignedUrls(allPaths, SIGN_SECONDS);
+    if (signError) throw signError;
+    const signed = new Map((signedList ?? []).map((d) => [d.path, d.signedUrl]));
+    const publicUrl = (path: string) => signed.get(path) ?? db.storage.from(BUCKET).getPublicUrl(path).data.publicUrl;
     for (const layer of body.layers) {
       // Generator PRO supports direct URL variations in array mode.
       // The shadow is optional; all assets share the scene's pixel dimensions.
@@ -145,7 +152,7 @@ Deno.serve(async (req) => {
     if (uploadError) throw uploadError;
     const { data: saved, error: saveError } = await db.from("showroom_scenes").insert({
       project_id: body.projectId, room_id: body.roomId, layout_id: body.layoutId,
-      view: body.view, manifest_url: publicUrl(manifestPath),
+      view: body.view, manifest_url: (await db.storage.from(BUCKET).createSignedUrl(manifestPath, SIGN_SECONDS)).data?.signedUrl ?? publicUrl(manifestPath),
       assets_url: publicUrl(""), status: "ready", version,
     }).select("id,version,manifest_url").single();
     if (saveError) throw saveError;

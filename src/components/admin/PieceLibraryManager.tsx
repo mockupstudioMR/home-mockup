@@ -10,7 +10,7 @@ import { supabase } from "@/lib/looseDb";
 import { invokeAi } from "@/lib/invokeAi";
 import { useToast } from "@/hooks/use-toast";
 import { LIBRARY, type Category } from "@/journey/showroom3d/library";
-import { LIB_BUCKET, LIB_CAMERA, LIB_CATEGORIES, fromRow, keyOf, toRow, type LibAsset, type LibKey, type View } from "@/journey/library/pieceLibrary";
+import { LIB_BUCKET, LIB_CAMERA, LIB_CATEGORIES, fromRow, keyOf, signAssets, storedUrl, toRow, type LibAsset, type LibKey, type View } from "@/journey/library/pieceLibrary";
 import { renderReference } from "@/journey/library/reference";
 import { opaqueBox, placePiece, recolour } from "@/journey/library/compose";
 import type { Rgba } from "@/journey/wallScenes/layers";
@@ -65,7 +65,7 @@ async function makePiece(k: LibKey, frame: string, note?: string, reference?: st
 
 /** Stores a piece (its picture and its sketch) and its library row. */
 async function savePiece(k: LibKey, asset: LibAsset | undefined, made: string | null, ref: string | null, approved: boolean) {
-  let pieceUrl = asset?.pieceUrl ?? "", referenceUrl = asset?.referenceUrl ?? "";
+  let pieceUrl = storedUrl(asset?.pieceUrl ?? ""), referenceUrl = storedUrl(asset?.referenceUrl ?? "");
   const bucket = supabase.storage.from(LIB_BUCKET);
   const dir = `library/${LIB_CAMERA.key}/${keyOf(k).replace(/:/g, "-")}`, stamp = Date.now().toString(36);
   const put = async (name: string, dataUrl: string) => {
@@ -74,6 +74,7 @@ async function savePiece(k: LibKey, asset: LibAsset | undefined, made: string | 
     if (error) throw new Error(error.message);
     return bucket.getPublicUrl(path).data.publicUrl as string;
   };
+  // A freshly made piece is a data URL; a kept one may be a signed URL, stored back in its plain form above.
   if (made) pieceUrl = await put("piece", made);
   if (ref && (made || !referenceUrl)) referenceUrl = await put("sketch", ref);
   if (!pieceUrl || !referenceUrl) throw new Error("Make the piece first.");
@@ -146,7 +147,7 @@ export default function PieceLibraryManager() {
     queryFn: async () => {
       const { data, error } = await supabase.from("showroom_asset_library").select("*").eq("camera_key", LIB_CAMERA.key);
       if (error) throw error;
-      return ((data ?? []) as never[]).map(fromRow).filter((a): a is LibAsset => !!a);
+      return signAssets(supabase as never, ((data ?? []) as never[]).map(fromRow).filter((a): a is LibAsset => !!a));
     },
   });
   const refresh = () => qc.invalidateQueries({ queryKey: ["piece-library"] });

@@ -53,7 +53,9 @@ Deno.serve(async req => {
     if (!claimed) return json({ status: "already_processing" }, 409);
     const apiKey = Deno.env.get("LOVABLE_API_KEY");
     if (!apiKey) throw new Error("LOVABLE_API_KEY missing");
-    const reference = client.storage.from(BUCKET).getPublicUrl(job.reference_path).data.publicUrl;
+    const { data: refSigned, error: refError } = await client.storage.from(BUCKET).createSignedUrl(job.reference_path, 3600);
+    if (refError || !refSigned) throw refError ?? new Error("Reference picture missing");
+    const reference = refSigned.signedUrl;
     const candidates: string[] = [];
     for (let i = 0; i < 2; i++) {
       const prompt = `Create candidate variation ${i + 1} for a ${job.category} layer in a fixed-camera interior showroom. ${job.prompt}.

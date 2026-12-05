@@ -83,3 +83,20 @@ export function keysForWall(m: ShowroomModel, wall: Wall, seen: (p: PieceModel) 
   for (const p of m.pieces) if (seen(p) && LIB_CATEGORIES.includes(p.category)) out.set(p.id, keyFor(p, wall));
   return out;
 }
+
+/**
+ * The bucket is private (signed-in people only), so stored public-style URLs are swapped for short-lived signed
+ * ones before pictures are shown or read; `storedUrl` turns a signed one back into the stored form before saving.
+ */
+const PUBLIC_MARK = `/object/public/${LIB_BUCKET}/`, SIGN_MARK = `/object/sign/${LIB_BUCKET}/`;
+export const pathOf = (url: string) => (url.includes(PUBLIC_MARK) ? decodeURIComponent(url.split(PUBLIC_MARK)[1].split("?")[0]) : null);
+export const storedUrl = (url: string) => (url.includes(SIGN_MARK) ? url.split("?")[0].replace(SIGN_MARK, PUBLIC_MARK) : url);
+type Signer = { storage: { from(b: string): { createSignedUrls(p: string[], s: number): Promise<{ data: { path: string | null; signedUrl: string }[] | null }> } } };
+export async function signAssets(db: Signer, assets: LibAsset[]): Promise<LibAsset[]> {
+  const paths = [...new Set(assets.flatMap((a) => [pathOf(a.pieceUrl), pathOf(a.referenceUrl)]).filter((p): p is string => !!p))];
+  if (!paths.length) return assets;
+  const { data } = await db.storage.from(LIB_BUCKET).createSignedUrls(paths, 6 * 3600);
+  const signed = new Map((data ?? []).filter((d) => d.path && d.signedUrl).map((d) => [d.path as string, d.signedUrl]));
+  const sign = (u: string) => { const p = pathOf(u); return (p && signed.get(p)) || u; };
+  return assets.map((a) => ({ ...a, pieceUrl: sign(a.pieceUrl), referenceUrl: sign(a.referenceUrl) }));
+}
