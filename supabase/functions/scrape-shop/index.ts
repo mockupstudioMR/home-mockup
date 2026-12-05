@@ -3,6 +3,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { isAdmin, requireUser } from "../_shared/auth.ts";
 import { fetchWithTimeout } from "../_shared/http.ts";
 import { MODELS, useModels } from "../_shared/aiModels.ts";
+import { PRODUCT_FIELDS, firstJson, metadataOf, pageImages, productFacts } from "../_shared/productFields.ts";
 
 // which model does this function's work (see _shared/aiModels.ts)
 useModels({ "google/gemini-2.5-flash": MODELS.text });
@@ -191,10 +192,9 @@ Deno.serve(async (req) => {
     const urlsToScrape = sortedUrls.slice(0, 40);
     const scrapedProducts: any[] = [];
 
-    for (const url of urlsToScrape) {
+    // 8 pages at a time: one after another, 40 pages could run past the function's time limit
+    const scrapeOne = async (url: string) => {
       try {
-        console.log("Scraping:", url);
-        
         const scrapeResponse = await fetchWithTimeout("https://api.firecrawl.dev/v1/scrape", {
           method: "POST",
           headers: {
@@ -207,20 +207,16 @@ Deno.serve(async (req) => {
             onlyMainContent: true,
           }),
         });
-
         const scrapeData = await scrapeResponse.json();
-        
         if (scrapeResponse.ok && scrapeData.data?.markdown) {
-          scrapedProducts.push({
-            url,
-            content: scrapeData.data.markdown,
-            metadata: scrapeData.data.metadata || {},
-          });
+          const metadata = scrapeData.data.metadata || {};
+          scrapedProducts.push({ url, content: scrapeData.data.markdown, metadata, images: pageImages(scrapeData.data.markdown, metadata) });
         }
       } catch (err) {
         console.error("Failed to scrape:", url, err);
       }
-    }
+    };
+    for (let i = 0; i < urlsToScrape.length; i += 8) await Promise.all(urlsToScrape.slice(i, i + 8).map(scrapeOne));
 
     console.log(`Successfully scraped ${scrapedProducts.length} pages`);
 
@@ -237,7 +233,7 @@ Deno.serve(async (req) => {
 
     // Step 3: Use AI to extract structured product data
     const productsToExtract = scrapedProducts.map(p => 
-      `URL: ${p.url}\nTitle: ${p.metadata.title || 'Unknown'}\nContent:\n${p.content.substring(0, 6000)}`
+      `URL: ${p.url}\nTitle: ${p.metadata.title || 'Unknown'}\nImages on the page: ${p.images.join(" ") || "none"}\nContent:\n${p.content.substring(0, 6000)}`
     ).join("\n\n---\n\n");
 
     // Fetch scrape prompt template from DB
@@ -249,7 +245,8 @@ Deno.serve(async (req) => {
         .eq("template_key", "scrape_shop_extract")
         .maybeSingle();
       if (tpl?.template) {
-        scrapePromptTemplate = tpl.template.replace(/\{\{scraped_content\}\}/g, productsToExtract);
+        // the walls need the new fields whatever the template says: asked for after it
+        scrapePromptTemplate = `${tpl.template.replace(/\{\{scraped_content\}\}/g, productsToExtract)}\n\n${PRODUCT_FIELDS}\nPut them on each product object under exactly these names.`;
         console.log("Using DB template for scrape_shop_extract");
       }
     }
@@ -277,10 +274,18 @@ Return as JSON array:
       "source_url": "https://...",
       "image_url": "https://... or null",
       "ai_style_tags": ["tag1", "tag2", "tag3"],
-      "ai_image_description": "Visual description of the product"
+      "ai_image_description": "Visual description of the product",
+      "kind": "3-seat sofa",
+      "size_cm": { "w": 220, "d": 95, "h": 82 },
+      "materials": ["linen", "oak"],
+      "colour": { "name": "Sage", "hex": "#9BAA8F" },
+      "image_urls": ["https://...", "https://..."],
+      "currency": "EUR"
     }
   ]
 }
+
+${PRODUCT_FIELDS}
 
 Scraped pages:
 ${productsToExtract}`;
@@ -313,90 +318,72 @@ ${productsToExtract}`;
     console.log("AI extraction complete");
 
     // Parse the AI response
-    const jsonMatch = aiContent.match(/\{[\s\S]*\}/);
-    if (!jsonMatch) {
+    const extracted = firstJson(aiContent);
+    if (!extracted) {
       throw new Error("Failed to parse AI response");
     }
-
-    const extracted = JSON.parse(jsonMatch[0]);
-    const extractedProducts = extracted.products || [];
+    type Extracted = { [k: string]: unknown; name?: string; category?: string; description?: string; style?: string; price?: number; source_url?: string; ai_style_tags?: string[]; ai_image_description?: string };
+    const extractedProducts: Extracted[] = Array.isArray(extracted.products) ? extracted.products : [];
 
     console.log(`Extracted ${extractedProducts.length} products`);
 
     // Step 4: Save products to database, re-hosting images to storage
     const savedProducts: any[] = [];
     
-    for (const product of extractedProducts) {
-      if (!product.name || !product.category) continue;
+    const saveOne = async (product: Extracted) => {
+      if (!product.name || !product.category) return;
 
-      // Re-host image to our storage bucket
-      let imageUrls: string[] = [];
-      if (product.image_url) {
+      const facts = productFacts(product);
+      // every product photo (up to 4), re-hosted to our storage bucket; a photo that can't be copied keeps its link
+      const imageUrls = await Promise.all(facts.image_urls.map(async (url): Promise<string> => {
         try {
-          console.log("Downloading image:", product.image_url);
-          const imgResponse = await fetchWithTimeout(product.image_url, {
-            headers: { "User-Agent": "Mozilla/5.0" },
-          });
-          
-          if (imgResponse.ok) {
-            const contentType = imgResponse.headers.get("content-type") || "image/jpeg";
-            const ext = contentType.includes("png") ? "png" : contentType.includes("webp") ? "webp" : "jpg";
-            const imgBuffer = await imgResponse.arrayBuffer();
-            const storagePath = `${userId}/${crypto.randomUUID()}.${ext}`;
-            
-            const { error: uploadError } = await supabase.storage
-              .from("product-images")
-              .upload(storagePath, imgBuffer, {
-                contentType,
-                upsert: false,
-              });
-            
-            if (!uploadError) {
-              const { data: publicUrlData } = supabase.storage
-                .from("product-images")
-                .getPublicUrl(storagePath);
-              imageUrls = [publicUrlData.publicUrl];
-              console.log("Image re-hosted:", publicUrlData.publicUrl);
-            } else {
-              console.error("Image upload failed:", uploadError.message);
-              // Fallback to original URL
-              imageUrls = [product.image_url];
-            }
-          } else {
-            console.log("Image download failed, using original URL");
-            imageUrls = [product.image_url];
-          }
+          const imgResponse = await fetchWithTimeout(url, { headers: { "User-Agent": "Mozilla/5.0" } });
+          const contentType = imgResponse.headers.get("content-type") || "image/jpeg";
+          if (!imgResponse.ok || !contentType.startsWith("image/")) return url;
+          const ext = contentType.includes("png") ? "png" : contentType.includes("webp") ? "webp" : "jpg";
+          const storagePath = `${userId}/${crypto.randomUUID()}.${ext}`;
+          const { error: uploadError } = await supabase.storage
+            .from("product-images")
+            .upload(storagePath, await imgResponse.arrayBuffer(), { contentType, upsert: false });
+          return uploadError ? url : supabase.storage.from("product-images").getPublicUrl(storagePath).data.publicUrl;
         } catch (imgErr) {
           console.error("Image re-host error:", imgErr);
-          imageUrls = product.image_url ? [product.image_url] : [];
+          return url;
         }
-      }
+      }));
 
-      const { data, error } = await supabase
-        .from("shop_products")
-        .insert({
-          shop_id: userId,
-          shop_ref: shopRef ?? null,
-          name: product.name,
-          description: product.description || null,
-          type: product.category,
-          style: product.style || null,
-          price: product.price || null,
-          source_url: product.source_url || null,
-          image_urls: imageUrls,
-          is_active: true,
-          ai_style_tags: product.ai_style_tags || [],
-          ai_image_description: product.ai_image_description || null,
-        })
-        .select()
-        .single();
+      const fields = {
+        shop_id: userId,
+        shop_ref: shopRef ?? null,
+        name: product.name,
+        description: product.description || null,
+        type: product.category,
+        style: product.style || null,
+        price: product.price || null,
+        currency: facts.currency,
+        source_url: product.source_url || null,
+        image_urls: imageUrls,
+        is_active: true,
+        ai_style_tags: product.ai_style_tags || [],
+        ai_image_description: product.ai_image_description || null,
+      };
+      // read again: the same product page updates its row instead of adding a copy
+      const { data: existing } = product.source_url
+        ? await supabase.from("shop_products").select("id, metadata, image_urls").eq("shop_id", userId).eq("source_url", product.source_url).limit(1).maybeSingle()
+        : { data: null };
+      const row = { ...fields, image_urls: imageUrls.length ? imageUrls : existing?.image_urls ?? [], metadata: metadataOf(facts, existing?.metadata) };
+      const { data, error } = existing
+        ? await supabase.from("shop_products").update(row).eq("id", existing.id).select().single()
+        : await supabase.from("shop_products").insert(row).select().single();
 
       if (!error && data) {
         savedProducts.push(data);
       } else {
         console.error("Failed to save product:", error);
       }
-    }
+    };
+    // 6 products at a time (each re-hosts up to 4 photos)
+    for (let i = 0; i < extractedProducts.length; i += 6) await Promise.all(extractedProducts.slice(i, i + 6).map(saveOne));
 
     console.log(`Saved ${savedProducts.length} products to database`);
     if (shopRef) {

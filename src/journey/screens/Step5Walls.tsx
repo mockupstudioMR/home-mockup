@@ -8,6 +8,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useToast } from "@/hooks/use-toast";
 import { supabase } from "@/lib/looseDb";
+import { invokeAi } from "@/lib/invokeAi";
 import { GeneratorProShowroom } from "@/components/showroom/GeneratorProShowroom";
 import { Back, Go, Screen, useGo } from "../Shell";
 import { I } from "../icons";
@@ -15,6 +16,9 @@ import { roomName } from "../data";
 import { curRoom, useJourney, type JourneyState, type Wall, type WallItem, type WallPlan } from "../state";
 import { KEEP_FLOOR, surfacesFor } from "../finishes";
 import { findShopPieces, type ShopPiece } from "../shopPieces";
+
+/** What import-product-link answers for a pasted shop link. */
+type ImportedProduct = { id: string; name: string; image: string | null; url: string; price: number | null; currency: string | null; kind: string | null; sizeCm: { w: number; d: number; h: number | null } | null };
 import { generatePreview } from "../services";
 import { saveStepDone } from "../sync";
 import { outlineFor, wallLength, type Outline } from "../wallOutline";
@@ -345,6 +349,25 @@ function OneWall({ param }: { param?: string }) {
   const [busy, setBusy] = useState(false);
   const [made, setMade] = useState(false);
   const [link, setLink] = useState("");
+  const [reading, setReading] = useState(false);
+  /** A pasted shop link: read the product on it (photos, real size, kind) so the walls can show it as a layer. */
+  async function readLink(n: number, fallbackName: string) {
+    const url = link.trim();
+    if (!/^https?:\/\/\S+\.\S+/.test(url)) return toast({ title: "Paste a full shop link, starting with https://" });
+    setReading(true);
+    const { data, error } = await invokeAi<{ product?: ImportedProduct; error?: string }>("import-product-link", { body: { url }, timeoutMs: 120_000 });
+    setReading(false);
+    const p = data?.product;
+    if (error || !p) {
+      // the link is still kept, so it shows on the buying list; the picture can't show it without its photo
+      update(n, { choice: { name: `${fallbackName} from your link`, url }, action: "Buy" });
+      toast({ title: "Link kept, but the product couldn't be read", description: `${error?.message ?? data?.error ?? "No product found."} Your walls will show a similar piece instead.` });
+    } else {
+      update(n, { choice: { name: p.name, image: p.image ?? undefined, url: p.url, productId: p.id, price: p.price ?? undefined, currency: p.currency ?? undefined, ...(p.sizeCm ? { sizeCm: p.sizeCm } : {}), ...(p.kind ? { kind: p.kind } : {}) }, action: "Buy" });
+      toast({ title: `Added: ${p.name}`, description: p.sizeCm ? `${p.sizeCm.w} × ${p.sizeCm.d}${p.sizeCm.h ? ` × ${p.sizeCm.h}` : ""} cm, as your walls will show it.` : "No size on its page: your walls use the planned size." });
+    }
+    setLink("");
+  }
   useEffect(() => {
     if (!s.wallFlow) set({ wallFlow: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -534,7 +557,7 @@ function OneWall({ param }: { param?: string }) {
                           ))}
                         </div>
                       ) : canChoose(it) ? (
-                        <Choices item={it} onPick={(p) => update(it.n, { choice: { name: p.name, image: p.image, url: p.url, productId: p.id, price: p.price, currency: p.currency }, action: "Buy" })} />
+                        <Choices item={it} onPick={(p) => update(it.n, { choice: { name: p.name, image: p.image, url: p.url, productId: p.id, price: p.price, currency: p.currency, ...(p.sizeCm ? { sizeCm: p.sizeCm } : {}), ...(p.kind ? { kind: p.kind } : {}) }, action: "Buy" })} />
                       ) : it.choice ? (
                         <p className="small">
                           {it.choice.url ? <a href={it.choice.url} target="_blank" rel="noreferrer">See it in the shop</a> : "Chosen"} ·{" "}
@@ -546,11 +569,7 @@ function OneWall({ param }: { param?: string }) {
                           <label htmlFor={`lk${it.n}`} className="small">Seen one you like? Paste its link</label>
                           <div className="row" style={{ gap: 8, flexWrap: "nowrap" }}>
                             <input id={`lk${it.n}`} className="input" placeholder="https://" value={link} onChange={(e) => setLink(e.target.value)} />
-                            <button type="button" className="btn soft auto" onClick={() => {
-                              if (!/^https?:\/\/\S+\.\S+/.test(link.trim())) return toast({ title: "Paste a full shop link, starting with https://" });
-                              update(it.n, { choice: { name: `${it.name} from your link`, url: link.trim() }, action: "Buy" });
-                              setLink("");
-                            }}>Use it</button>
+                            <button type="button" className="btn soft auto" disabled={reading} onClick={() => void readLink(it.n, it.name)}>{reading ? "Reading the page…" : "Use it"}</button>
                           </div>
                         </div>
                       )}

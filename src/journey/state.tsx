@@ -76,7 +76,13 @@ export type WallItem = {
   /** The layout piece ("lay-3") or kept piece ("keep-<id>") it stands for, so the wall outline can place it. */
   ref?: string;
   /** The real piece picked for it on the wall screen (step 5). */
-  choice?: { name: string; image?: string; url?: string; productId?: string; price?: number; currency?: string };
+  choice?: {
+    name: string; image?: string; url?: string; productId?: string; price?: number; currency?: string;
+    /** The product's real size, cm, as its shop page gives it: the 3D room (and so its wall layer) takes it. */
+    sizeCm?: { w: number; d: number; h: number | null };
+    /** What piece it is, in the shop's words ("coffee table"). */
+    kind?: string;
+  };
   /** Added on the wall screen by the person (e.g. an extra socket). */
   added?: boolean;
 };

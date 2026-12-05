@@ -147,6 +147,15 @@ export function describedText(s: JourneyState) {
   return [read, anchor, s.moodboard?.description ?? "", s.analysis?.description ?? ""].filter(Boolean).join(". ");
 }
 
+/** The real size (cm) of the product picked in step 5 for a layout piece, if its shop page gave one. */
+export function productSize(s: Pick<JourneyState, "walls">, pieceId: string): { w: number; d: number; h: number | null } | null {
+  for (const w of ["A", "B", "C", "D"] as Wall[]) for (const it of s.walls?.[w]?.items ?? []) {
+    const z = it.ref === pieceId ? it.choice?.sizeCm : undefined;
+    if (z && z.w > 0 && z.d > 0) return z;
+  }
+  return null;
+}
+
 export function buildModel(s: JourneyState, edits: Edits = {}): ShowroomModel {
   const W = s.room.widthM ?? EXAMPLE.width, L = s.room.lengthM ?? EXAMPLE.length, H = s.room.ceilingM ?? EXAMPLE.ceiling;
   const swatches = (s.moodboard?.palette ?? []).filter((x) => validHex(x.hex));
@@ -224,6 +233,21 @@ export function buildModel(s: JourneyState, edits: Edits = {}): ShowroomModel {
     if (kept) keptInLayout.add(it.label.toLowerCase());
     addPiece(`lay-${i}`, it.label || it.kind, it.kind, it, facingOf(it, W, L), kept, undefined, home[i]);
     if (standing.free[i]) pieces[pieces.length - 1].free = true;
+  }
+  // a real product picked for a piece in step 5 brings its real size (its shop page's, cm): the piece takes it, on
+  // the same centre, so its layer is drawn at the product's own proportions (a size far off the planned box is a
+  // misread page, or a different piece: kept as planned)
+  for (const p of pieces) {
+    const z = productSize(s, p.id);
+    if (!z) continue;
+    const w = z.w / 100, d = z.d / 100;
+    if (w / p.w < 0.5 || w / p.w > 2 || d / p.d < 0.5 || d / p.d > 2) continue;
+    // along its wall it spans its width, or its depth when it stands side-on to the wall
+    const span = p.toCm - p.fromCm, sideOn = Math.abs(span - p.d * 100) < Math.abs(span - p.w * 100);
+    const grow = sideOn ? (d - p.d) / 2 : (w - p.w) / 2;
+    p.w = w; p.d = d;
+    if (z.h) p.h = z.h / 100;
+    p.fromCm = Math.round(p.fromCm - grow * 100); p.toCm = Math.round(p.toCm + grow * 100);
   }
   // a rug shows on the wall of the piece it lies under the most (the sofa's, say)
   for (const r of pieces.filter((p) => p.category === "rug")) {

@@ -4,9 +4,22 @@
  */
 import { loadShopPreferences, projectDb, type ShopPreferences } from "@/lib/projectStore";
 
-export type ShopPiece = { id: string; name: string; price?: number; currency?: string; image?: string; url?: string; own: boolean; score: number };
+export type ShopPiece = {
+  id: string; name: string; price?: number; currency?: string; image?: string; url?: string; own: boolean; score: number;
+  /** Its real size and kind, when its shop page gave them (scrape-shop, import-product-link). */
+  sizeCm?: { w: number; d: number; h: number | null }; kind?: string;
+};
 
-type Row = { id: string; name: string; type: string | null; description: string | null; ai_image_description?: string | null; price: number | null; currency: string | null; image_urls: string[] | null; source_url: string | null; shop_ref?: string | null; style?: string | null };
+/** The size (cm) and kind stored in a product's metadata, checked. */
+export function factsOf(metadata: unknown): { sizeCm?: ShopPiece["sizeCm"]; kind?: string } {
+  const m = metadata && typeof metadata === "object" ? (metadata as Record<string, unknown>) : {};
+  const z = m.size_cm as Record<string, unknown> | null | undefined;
+  const ok = (v: unknown, lo: number, hi: number) => typeof v === "number" && v >= lo && v <= hi;
+  const sizeCm = z && ok(z.w, 10, 600) && ok(z.d, 10, 600) ? { w: z.w as number, d: z.d as number, h: ok(z.h, 1, 300) ? (z.h as number) : null } : undefined;
+  return { ...(sizeCm ? { sizeCm } : {}), ...(typeof m.kind === "string" && m.kind ? { kind: m.kind } : {}) };
+}
+
+type Row = { id: string; name: string; type: string | null; description: string | null; ai_image_description?: string | null; price: number | null; currency: string | null; image_urls: string[] | null; source_url: string | null; shop_ref?: string | null; style?: string | null; metadata?: unknown };
 
 /** Words to look for per kind of main piece (the catalogue's `type` varies between shops). */
 const KIND_WORDS: Record<string, string[]> = {
@@ -35,6 +48,7 @@ export function rankPieces(rows: Row[], kind: string, words: string[], prefs: Sh
         currency: r.currency ?? undefined,
         image: r.image_urls?.[0],
         url: r.source_url ?? undefined,
+        ...factsOf(r.metadata),
         own,
         shop: r.shop_ref ?? undefined,
         score: want.filter((w) => text.includes(w)).length,
