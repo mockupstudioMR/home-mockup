@@ -17,6 +17,7 @@ import { addedByEdit, blackOut, drawPro, flatIntrusion, growByColours, layerOnBl
 import { LIB_CAMERA, keyFor, keyOf, type LibKey } from "../library/pieceLibrary";
 import { loadLibrary } from "../library/loadLibrary";
 import { castShadow, placePiece, recolour } from "../library/compose";
+import { libraryChoices } from "../library/choose";
 import { LIBRARY } from "../showroom3d/library";
 import { editMaskFrom, segmentPhoto } from "./segment";
 import { dyeSurface, paintWall, wallMask, wallSeeds } from "./wallPaint";
@@ -41,6 +42,9 @@ export type WallScene = {
   built?: boolean;
   /** Made from the piece library (ready-made pieces, sized and recoloured). */
   library?: boolean;
+  /** Pieces left out of a picture made from the piece library: no approved library piece of their kind yet, or a
+   *  wall item (art, curtains, mirrors) the library doesn't hold. By title. */
+  leftOut?: string[];
   /** The canvas it was drawn on (one of the stored presets) and its scale. */
   canvas?: { preset: string; width: number; height: number; pxPerCm: number };
   at: string;
@@ -221,10 +225,14 @@ async function inBatches<T>(jobs: (() => Promise<T>)[], n: number, onDone: () =>
  * room as in "built", then every piece taken from the piece library (src/journey/library: made once, approved by an
  * admin), sized and placed by its 3D box at the library's fixed camera and recoloured to the person's colours, its
  * shadow drawn from its outline; its alternatives are the library's other styles and the moodboard's other colours.
+ * "library" is the default for walls: the pictures show only the library's pieces (resized and recoloured), and a
+ * piece with no approved library piece of its kind is left out (listed in `leftOut`), never made by the AI.
+ * The whole-room picture has no library camera, so it is still made the "taken-apart" way.
  */
 export type Method = "taken-apart" | "built" | "library";
+export const DEFAULT_METHOD: Method = "library";
 
-async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p: Progress) => void, stopped: () => boolean, method: Method = "taken-apart"): Promise<WallScene> {
+async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p: Progress) => void, stopped: () => boolean, method: Method = DEFAULT_METHOD): Promise<WallScene> {
   const key = wallKey(s, m, wall);
   const { renderGuide, renderRoomGuide, floorDepthFor, pitchFor, wallViewExtent } = await import("../showroom3d/scene");
   report({ wall, step: wall === "room" ? "Drawing your whole room" : "Drawing your wall from its outline", done: 0, total: 1 });
@@ -306,6 +314,7 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
   let baseData = "", background = "";
   let base: Rgba = { data: new Uint8ClampedArray(0), width: 0, height: 0 };
   let built: Built | undefined;
+  const leftOut: string[] = [];
   if (method === "built" && wall !== "room" && guide.ids) {
     built = await buildUp();
   } else if (fromLibrary) {
@@ -339,27 +348,12 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
   async function fromTheLibrary(): Promise<Built> {
     const W = canvas.width, H = canvas.height;
     const lib = await loadLibrary(true);
-    // what hangs on the wall (art, curtains, mirrors) isn't in the library yet: left out of these pictures
+    // only the library's pieces, resized and recoloured: a kind with no approved piece yet, and what hangs on the
+    // wall, is left out (libraryChoices), never made by the AI
     const pieceModels = new Map(m.pieces.map((p) => [p.id, p]));
-    for (let i = items.length - 1; i >= 0; i--) if (m.extras.some((e) => e.id === items[i].id)) items.splice(i, 1);
-    const order = items.filter((it) => pieceModels.has(it.id)).sort((a, b) => (placed.get(a.id)?.zOrder ?? 10) - (placed.get(b.id)?.zOrder ?? 10));
-    // the library pieces each needs, and its alternatives: the library's other styles, then the moodboard's other colours
-    const choice = new Map<string, { key: LibKey; colour: string }[]>();
-    for (const it of order) {
-      const p = pieceModels.get(it.id)!;
-      const want = keyFor(p, wall as Wall);
-      // that side of it, or else its front (a side not made yet)
-      const sideOf = (v: number) => [...lib.values()].filter((a) => a.key.category === want.category && a.key.view === v).map((a) => a.key);
-      const styles = sideOf(want.view).length ? sideOf(want.view) : sideOf(0);
-      const main = styles.find((k) => k.shape === want.shape) ?? styles[0];
-      if (!main) throw new Error(`The piece library has no approved ${p.category} yet (Admin › Sizes › Piece library).`);
-      const colours = m.palette.map((x) => x.hex).filter((h) => h.toLowerCase() !== p.color.toLowerCase()).slice(0, 2);
-      const opts = [{ key: main, colour: p.color }, ...styles.filter((k) => k.shape !== main.shape).slice(0, 2).map((k) => ({ key: k, colour: p.color })), ...colours.map((c) => ({ key: main, colour: c }))];
-      choice.set(it.id, opts);
-      const nameOf = (o: { key: LibKey; colour: string }) => `${LIBRARY[o.key.category]?.find((x) => x.id === o.key.shape)?.name ?? o.key.shape}${o.colour !== p.color ? ` in ${m.palette.find((x) => x.hex === o.colour)?.name ?? o.colour}` : ""}`;
-      it.mainName = nameOf(opts[0]);
-      it.alts = opts.slice(1).map((o) => ({ name: nameOf(o), target: `library ${keyOf(o.key)}` }));
-    }
+    const picked = libraryChoices(items, m, wall as Wall, lib), choice = picked.choice;
+    leftOut.push(...picked.leftOut);
+    const order = items.filter((it) => choice.has(it.id)).sort((a, b) => (placed.get(a.id)?.zOrder ?? 10) - (placed.get(b.id)?.zOrder ?? 10));
     const { plate, plateUrl } = await emptyRoom();
     const piecePx = new Map<string, Rgba>();
     const make = async (it: WallItem, o: { key: LibKey; colour: string }): Promise<ProPiece> => {
@@ -708,7 +702,7 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
     const manifestUrl = await up.put("manifest.json", new Blob([JSON.stringify(manifest)], { type: "application/json" }), "application/json");
     if (wall !== "room") void saveComposition(s, comp, { sceneKey: key, guideUrl, background: plateUrl, manifestUrl, assets });
     tick("Done");
-    return { status: "ready", key, manifestUrl, assetsUrl: up.assetsUrl, background: plateUrl, layers: saved, skipped, ...(fromLibrary ? { library: true } : built ? { built: true } : {}), canvas: { preset: canvas.preset, width: W, height: H, pxPerCm: canvas.pxPerCm }, at: new Date().toISOString() };
+    return { status: "ready", key, manifestUrl, assetsUrl: up.assetsUrl, background: plateUrl, layers: saved, skipped, ...(fromLibrary ? { library: true, ...(leftOut.length ? { leftOut } : {}) } : built ? { built: true } : {}), canvas: { preset: canvas.preset, width: W, height: H, pxPerCm: canvas.pxPerCm }, at: new Date().toISOString() };
   }
 
   // every alternative of every item, a few at a time
@@ -878,7 +872,7 @@ export function wallsToMake(s: JourneyState): Pic[] {
  * Make every wall that needs it. `get` reads the latest journey state and `save` stores one wall's scene,
  * so the result lands even if the person moved on to another screen meanwhile.
  */
-export async function makeRoomPictures(get: () => JourneyState, save: (wall: Pic, scene: WallScene) => void, walls = wallsToMake(get()), method: Method = "taken-apart") {
+export async function makeRoomPictures(get: () => JourneyState, save: (wall: Pic, scene: WallScene) => void, walls = wallsToMake(get()), method: Method = DEFAULT_METHOD) {
   if (running) return;
   const run = { stop: false };
   running = run;

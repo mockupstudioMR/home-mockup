@@ -1,0 +1,41 @@
+/**
+ * Which library piece every piece of a wall gets (the "library" method in wallScenes/runner.ts). The pictures show
+ * only the library's own pieces, resized and recoloured: a piece whose kind has no approved library piece yet, and
+ * anything hung on the wall (art, curtains, mirrors: not in the library), is left out, never made by the AI.
+ *
+ * Each piece's options: the library piece of its own style (that side of it, or else its front), then up to two of
+ * the library's other styles, then up to two of the moodboard's other colours.
+ */
+import type { WallItem } from "../wallScenes/items";
+import type { ShowroomModel } from "../showroom3d/model";
+import { LIBRARY } from "../showroom3d/library";
+import type { Wall } from "../state";
+import { keyFor, keyOf, type LibAsset, type LibKey } from "./pieceLibrary";
+
+export type LibOption = { key: LibKey; colour: string };
+
+/**
+ * Picks the options for every piece in `items` and sets their names (`mainName`, `alts`). `items` is changed in
+ * place: what the library can't show is taken out of it. Returns the options by item id, and the titles left out.
+ */
+export function libraryChoices(items: WallItem[], m: Pick<ShowroomModel, "pieces" | "extras" | "palette">, wall: Wall, lib: Map<string, LibAsset>) {
+  const leftOut: string[] = [], choice = new Map<string, LibOption[]>();
+  const pieceModels = new Map(m.pieces.map((p) => [p.id, p]));
+  const drop = (id: string) => { const i = items.findIndex((x) => x.id === id); if (i >= 0) { leftOut.push(items[i].title); items.splice(i, 1); } };
+  for (const e of m.extras) drop(e.id);
+  for (const it of items.filter((x) => pieceModels.has(x.id))) {
+    const p = pieceModels.get(it.id)!;
+    const want = keyFor(p, wall);
+    const sideOf = (v: number) => [...lib.values()].filter((a) => a.key.category === want.category && a.key.view === v).map((a) => a.key);
+    const styles = sideOf(want.view).length ? sideOf(want.view) : sideOf(0);
+    const main = styles.find((k) => k.shape === want.shape) ?? styles[0];
+    if (!main) { drop(it.id); continue; }
+    const colours = m.palette.map((x) => x.hex).filter((h) => h.toLowerCase() !== p.color.toLowerCase()).slice(0, 2);
+    const opts: LibOption[] = [{ key: main, colour: p.color }, ...styles.filter((k) => k.shape !== main.shape).slice(0, 2).map((k) => ({ key: k, colour: p.color })), ...colours.map((c) => ({ key: main, colour: c }))];
+    choice.set(it.id, opts);
+    const nameOf = (o: LibOption) => `${LIBRARY[o.key.category]?.find((x) => x.id === o.key.shape)?.name ?? o.key.shape}${o.colour !== p.color ? ` in ${m.palette.find((x) => x.hex === o.colour)?.name ?? o.colour}` : ""}`;
+    it.mainName = nameOf(opts[0]);
+    it.alts = opts.slice(1).map((o) => ({ name: nameOf(o), target: `library ${keyOf(o.key)}` }));
+  }
+  return { choice, leftOut };
+}

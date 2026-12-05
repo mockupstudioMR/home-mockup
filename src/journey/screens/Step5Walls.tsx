@@ -115,6 +115,7 @@ function RoomPictures() {
                   {!p && st === "ready" && scenes[w]?.simple && <small className="wo-pics-simple">Simple layers only, not on black: {scenes[w]!.simple}.</small>}
                 {!p && st === "ready" && scenes[w]?.built && <small>Built up piece by piece (new layers).</small>}
                 {!p && st === "ready" && scenes[w]?.library && <small>Made from the piece library.</small>}
+                {!p && st === "ready" && !!scenes[w]?.leftOut?.length && <small>Not in the piece library yet, left out: {scenes[w]!.leftOut!.join(", ")}.</small>}
                 </span>
               </Go>
               {p && <span className="bar" aria-hidden="true"><span style={{ width: `${Math.max(4, (p.done / Math.max(1, p.total)) * 100)}%` }} /></span>}
@@ -133,9 +134,9 @@ function RoomPictures() {
                     {k.note && <small role="status">{k.note}</small>}
                     {k.err && <small role="alert">{k.err}</small>}
                     {w !== "room" && !running && (<>
-                      {/* tests: remake this wall built up piece by piece, or from the piece library */}
+                      {/* walls are made from the piece library by default; the other two ways stay as tests */}
                       <button type="button" className="link-btn" onClick={() => start([w], "built")}>Remake with the new layers (test)</button>
-                      <button type="button" className="link-btn" onClick={() => start([w], "library")}>Make from the piece library (test)</button>
+                      <button type="button" className="link-btn" onClick={() => start([w], "taken-apart")}>Make from one AI photo (old way, test)</button>
                     </>)}
                   </div>
                 );

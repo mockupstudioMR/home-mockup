@@ -4479,5 +4479,7 @@
   "The AI service has run out of credits, so your style can't be read right now. Please top up the AI account and try again.": "خدمة الذكاء الاصطناعي خلص رصيدها، فمش هنقدر نقرا ستايلك دلوقتي. من فضلك اشحن حساب الذكاء الاصطناعي وجرب تاني.",
   "The AI account is out of credit. Top up the AI account, then try again.": "حساب الذكاء الاصطناعي خلص رصيده. اشحن الحساب وجرب تاني.",
   "The AI account is out of credit. Top up the AI account, then press Generate again.": "حساب الذكاء الاصطناعي خلص رصيده. اشحن الحساب ودوس توليد تاني.",
-  "You're signed out. Please sign in again as an admin. No picture was made.": "إنت خرجت من حسابك. سجّل دخول تاني كأدمن. ماتعملتش أي صورة."
+  "You're signed out. Please sign in again as an admin. No picture was made.": "إنت خرجت من حسابك. سجّل دخول تاني كأدمن. ماتعملتش أي صورة.",
+  "Make from one AI photo (old way, test)": "اعمله من صورة واحدة بالذكاء الاصطناعي (الطريقة القديمة، تجربة)",
+  "Not in the piece library yet, left out:": "ليست في مكتبة القطع بعد، تُركت خارج الصورة:"
 }
