@@ -162,6 +162,13 @@
       "when": 1796483801049,
       "tag": "0022_showroom_assets_signed_in_read",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1796483948175,
+      "tag": "0023_showroom_assets_scoped_read",
+      "breakpoints": true
     }
   ]
 }
