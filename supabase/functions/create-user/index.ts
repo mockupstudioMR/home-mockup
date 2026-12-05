@@ -32,7 +32,12 @@ Deno.serve(async (req) => {
     });
 
     // Get user from token
-    const { data: { user: callingUser }, error: userError } = await supabaseAdmin.auth.getUser(token);
+    const anonKey = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
+    const { data: claimData, error: userError } = await createClient(supabaseUrl, anonKey, {
+      auth: { autoRefreshToken: false, persistSession: false },
+    }).auth.getClaims(token);
+    const callingUser = claimData?.claims?.sub && claimData.claims.role === "authenticated"
+      ? { id: claimData.claims.sub as string } : null;
     if (userError || !callingUser) {
       return new Response(
         JSON.stringify({ error: "Unauthorized" }),
