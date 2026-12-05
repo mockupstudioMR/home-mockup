@@ -12,6 +12,7 @@ import { useToast } from "@/hooks/use-toast";
 import { LIBRARY, type Category } from "@/journey/showroom3d/library";
 import { LIB_BUCKET, LIB_CAMERA, LIB_CATEGORIES, fromRow, keyOf, signAssets, storedUrl, toRow, type LibAsset, type LibKey, type View } from "@/journey/library/pieceLibrary";
 import { renderReference } from "@/journey/library/reference";
+import { parseProductKey } from "@/journey/library/productPieces";
 import { opaqueBox, placePiece, recolour } from "@/journey/library/compose";
 import type { Rgba } from "@/journey/wallScenes/layers";
 
@@ -185,6 +186,71 @@ export default function PieceLibraryManager() {
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(330px,1fr))", gap: 14 }}>
         {LIBRARY[category].map((s) => (
           <PieceCard key={`${category}-${s.id}-${view}`} k={{ category, shape: s.id, view }} name={`${s.name} (${s.note})`} asset={byKey.get(keyOf({ category, shape: s.id, view }))} onSaved={refresh} toast={toast} />
+        ))}
+      </div>
+      <ShopPieces toast={toast} />
+    </div>
+  );
+}
+
+type ShopRow = { id: string; asset_key: string; image_paths: string[]; approved: boolean; created_at: string };
+/**
+ * Shop products made into wall pieces (make-product-piece, src/journey/library/productPieces.ts): made when a person's
+ * wall shows a product they picked, approved at once. Withdraw one that doesn't look like the product (the walls then
+ * show the library's piece and it is never made again); delete one to have it made again the next time it's needed.
+ */
+function ShopPieces({ toast }: { toast: ReturnType<typeof useToast>["toast"] }) {
+  const qc = useQueryClient();
+  const { data = [] } = useQuery({
+    queryKey: ["piece-library-products"],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("showroom_asset_library").select("id, asset_key, image_paths, approved, created_at").eq("camera_key", LIB_CAMERA.key).like("asset_key", "product:%").order("created_at", { ascending: false }).limit(200);
+      if (error) throw error;
+      const rows = ((data ?? []) as ShopRow[]).filter((r) => parseProductKey(r.asset_key) && (r.image_paths ?? []).length >= 2);
+      const ids = [...new Set(rows.map((r) => parseProductKey(r.asset_key)!.productId))];
+      const { data: products } = ids.length ? await supabase.from("shop_products").select("id, name, image_urls, source_url").in("id", ids) : { data: [] };
+      const byId = new Map(((products ?? []) as { id: string; name: string; image_urls: string[] | null; source_url: string | null }[]).map((p) => [p.id, p]));
+      const signed = await signAssets(supabase as never, rows.map((r) => ({ key: { category: "sofa", shape: r.id, view: 0 }, pieceUrl: r.image_paths[0], referenceUrl: r.image_paths[1], width: 1024, height: 1024, approved: r.approved }) as LibAsset));
+      return rows.map((r, i) => ({ ...r, key: parseProductKey(r.asset_key)!, product: byId.get(parseProductKey(r.asset_key)!.productId), pieceUrl: signed[i].pieceUrl, referenceUrl: signed[i].referenceUrl }));
+    },
+  });
+  const refresh = () => qc.invalidateQueries({ queryKey: ["piece-library-products"] });
+  async function setApproved(id: string, approved: boolean) {
+    const { error } = await supabase.from("showroom_asset_library").update({ approved }).eq("id", id);
+    if (error) toast({ title: "Couldn't change it", description: error.message, variant: "destructive" });
+    else { toast({ title: approved ? "Back on the walls" : "Withdrawn: walls show the library's piece instead" }); refresh(); }
+  }
+  async function remove(id: string) {
+    const { error } = await supabase.from("showroom_asset_library").delete().eq("id", id);
+    if (error) toast({ title: "Couldn't delete it", description: error.message, variant: "destructive" });
+    else { toast({ title: "Deleted: it will be made again the next time a wall needs it" }); refresh(); }
+  }
+  const tile = { width: "100%", aspectRatio: "1", objectFit: "contain" as const, borderRadius: 10, border: "1px solid #EEE1D9" };
+  return (
+    <div style={{ marginTop: 22 }}>
+      <h4 style={{ margin: "0 0 4px" }}>Shop pieces · {data.length}</h4>
+      <p className="small" style={{ margin: "0 0 10px", color: "#6E6166" }}>
+        Real products picked by people, made into wall pieces from the product's photos (once per product and side, in its own colours). Check each one looks like its product photo.
+      </p>
+      {!data.length && <p className="small">None yet: they are made when a wall shows a product someone picked.</p>}
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(300px,1fr))", gap: 12 }}>
+        {data.map((r) => (
+          <div key={r.id} style={{ border: "1px solid #EEE1D9", borderRadius: 14, padding: 10, background: "#fff" }}>
+            <b style={{ fontSize: 13 }}>{r.product?.name ?? "Product removed"}</b>
+            <div className="small" style={{ color: "#6E6166", marginBottom: 6 }}>
+              {NAMES[r.key.category] ?? r.key.category} · {SIDES.find(([v]) => v === r.key.view)?.[1] ?? "Front"} · {r.approved ? "On the walls" : "Withdrawn"}
+              {r.product?.source_url && <> · <a href={r.product.source_url} target="_blank" rel="noreferrer">shop page</a></>}
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 6 }}>
+              {r.product?.image_urls?.[0] ? <img src={r.product.image_urls[0]} alt="Product photo" style={tile} /> : <div style={tile} />}
+              <img src={r.referenceUrl} alt="3D sketch" style={{ ...tile, background: "#EEEAE4" }} />
+              <img src={r.pieceUrl} alt="The wall piece" style={{ ...tile, background: "#000" }} />
+            </div>
+            <div style={{ display: "flex", gap: 6, marginTop: 8 }}>
+              <button type="button" className="btn ghost sm" onClick={() => setApproved(r.id, !r.approved)}>{r.approved ? "Withdraw" : "Put back"}</button>
+              <button type="button" className="btn ghost sm" onClick={() => remove(r.id)}>Delete (make again)</button>
+            </div>
+          </div>
         ))}
       </div>
     </div>

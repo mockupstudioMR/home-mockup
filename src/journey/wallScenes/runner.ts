@@ -18,7 +18,8 @@ import { addedByEdit, blackOut, drawPro, flatIntrusion, growByColours, layerOnBl
 import { LIB_CAMERA, keyFor, keyOf, type LibKey } from "../library/pieceLibrary";
 import { loadLibrary } from "../library/loadLibrary";
 import { castShadow, placePiece, recolour } from "../library/compose";
-import { libraryChoices } from "../library/choose";
+import { libraryChoices, type LibOption } from "../library/choose";
+import { pickedProducts, productPiecesFor } from "../library/productPieces";
 import { LIBRARY } from "../showroom3d/library";
 import { editMaskFrom, segmentPhoto } from "./segment";
 import { dyeSurface, paintWall, wallMask, wallSeeds } from "./wallPaint";
@@ -46,6 +47,8 @@ export type WallScene = {
   /** Pieces left out of a picture made from the piece library: no approved library piece of their kind yet, or a
    *  wall item (art, curtains, mirrors) the library doesn't hold. By title. */
   leftOut?: string[];
+  /** Shop products picked for a piece whose wall piece couldn't be made (the library's piece shows instead), with why. */
+  productsMissing?: { name: string; reason: string }[];
   /** The canvas it was drawn on (one of the stored presets) and its scale. */
   canvas?: { preset: string; width: number; height: number; pxPerCm: number };
   at: string;
@@ -75,7 +78,12 @@ const previewImage = (s: JourneyState) => s.preview?.versions[s.preview.current]
 /** A short fingerprint of everything a wall's picture is made from. */
 export function wallKey(s: JourneyState, m: ShowroomModel, wall: Pic) {
   const pieces = m.pieces.filter((p) => seenOn(p, wall)).map((p) => [p.id, p.shape, p.color, Math.round(p.fromCm), Math.round(p.toCm)]);
-  const raw = JSON.stringify([PICTURE_VERSION, wall, previewImage(s) ?? "", m.palette.map((p) => p.hex), m.room, m.openings.filter((o) => wall === "room" || o.wall === wall), pieces, m.extras.filter((e) => wall === "room" || e.wall === wall).map((e) => [e.id, e.color]), m.surfaces]);
+  const parts: unknown[] = [PICTURE_VERSION, wall, previewImage(s) ?? "", m.palette.map((p) => p.hex), m.room, m.openings.filter((o) => wall === "room" || o.wall === wall), pieces, m.extras.filter((e) => wall === "room" || e.wall === wall).map((e) => [e.id, e.color]), m.surfaces];
+  // the shop products picked for its pieces (only when there are any, so walls without picks keep their key)
+  const seen = new Set(m.pieces.filter((p) => seenOn(p, wall)).map((p) => p.id));
+  const picks = WALLS.flatMap((w) => s.walls?.[w]?.items ?? []).filter((it) => it.ref && seen.has(it.ref) && it.choice?.productId && it.choice.image).map((it) => [it.ref, it.choice!.productId, it.choice!.sizeCm?.h ?? null]);
+  if (picks.length) parts.push(picks);
+  const raw = JSON.stringify(parts);
   let h = 2166136261;
   for (let i = 0; i < raw.length; i++) h = Math.imul(h ^ raw.charCodeAt(i), 16777619);
   return (h >>> 0).toString(36);
@@ -315,6 +323,7 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
   let base: Rgba = { data: new Uint8ClampedArray(0), width: 0, height: 0 };
   let built: Built | undefined;
   const leftOut: string[] = [];
+  let productsMissing: { name: string; reason: string }[] = [];
   if (method === "built" && wall !== "room" && guide.ids) {
     built = await buildUp();
   } else if (fromLibrary) {
@@ -351,22 +360,32 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
     // only the library's pieces, resized and recoloured: a kind with no approved piece yet, and what hangs on the
     // wall, is left out (libraryChoices), never made by the AI
     const pieceModels = new Map(m.pieces.map((p) => [p.id, p]));
-    const picked = libraryChoices(items, m, wall as Wall, lib), choice = picked.choice;
+    // the real products picked in step 5: their pieces, made once from the products' photos where missing
+    const products = await productPiecesFor(
+      pickedProducts(items),
+      (id) => { const p = pieceModels.get(id); return p ? keyFor(p, wall as Wall) : null; },
+      (id) => pieceModels.get(id),
+      (name) => report({ wall, step: `Making ${name} as a wall piece (once)`, done, total }),
+    );
+    productsMissing = products.failed;
+    if (stopped()) throw new Error("Stopped.");
+    const picked = libraryChoices(items, m, wall as Wall, lib, products.pieces), choice = picked.choice;
     leftOut.push(...picked.leftOut);
     const order = items.filter((it) => choice.has(it.id)).sort((a, b) => (placed.get(a.id)?.zOrder ?? 10) - (placed.get(b.id)?.zOrder ?? 10));
     const { plate, plateUrl } = await emptyRoom();
     const piecePx = new Map<string, Rgba>();
-    const make = async (it: WallItem, o: { key: LibKey; colour: string }): Promise<ProPiece> => {
-      const a = lib.get(keyOf(o.key))!;
-      const src = piecePx.get(a.pieceUrl) ?? (await pixels(a.pieceUrl));
-      piecePx.set(a.pieceUrl, src);
+    const make = async (it: WallItem, o: LibOption): Promise<ProPiece> => {
+      // a shop product's piece is the product itself: placed and shadowed the same way, never recoloured
+      const url = o.product ? o.product.pieceUrl : lib.get(keyOf(o.key))!.pieceUrl;
+      const src = piecePx.get(url) ?? (await pixels(url));
+      piecePx.set(url, src);
       const target = pxBox(guide.boxes[it.id] as PctBox, W, H, 0);
       const { colour, alpha } = placePiece(src, target, W, H);
       const p = pieceModels.get(it.id)!;
       const kind = p.category === "rug" ? "flat" : "standing";
       let n = 0, x0 = W, y0 = H, x1 = 0, y1 = 0;
       for (let q = 0; q < alpha.length; q++) if (alpha[q]) { n++; const x = q % W, y = (q - x) / W; x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x + 1); y1 = Math.max(y1, y + 1); }
-      return { alpha, colour: recolour(colour, alpha, o.colour), shadow: castShadow(alpha, W, H, kind), box: n ? { x0, y0, x1, y1 } : target, cover: n ? 1 : 0, clipped: false };
+      return { alpha, colour: o.product ? colour : recolour(colour, alpha, o.colour), shadow: castShadow(alpha, W, H, kind), box: n ? { x0, y0, x1, y1 } : target, cover: n ? 1 : 0, clipped: false };
     };
     const mains = new Map<string, Added>();
     let photo = plate;
@@ -702,7 +721,7 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
     const manifestUrl = await up.put("manifest.json", new Blob([JSON.stringify(manifest)], { type: "application/json" }), "application/json");
     if (wall !== "room") void saveComposition(s, comp, { sceneKey: key, guideUrl, background: plateUrl, manifestUrl, assets });
     tick("Done");
-    return { status: "ready", key, manifestUrl, assetsUrl: up.assetsUrl, background: plateUrl, layers: saved, skipped, ...(fromLibrary ? { library: true, ...(leftOut.length ? { leftOut } : {}) } : built ? { built: true } : {}), canvas: { preset: canvas.preset, width: W, height: H, pxPerCm: canvas.pxPerCm }, at: new Date().toISOString() };
+    return { status: "ready", key, manifestUrl, assetsUrl: up.assetsUrl, background: plateUrl, layers: saved, skipped, ...(fromLibrary ? { library: true, ...(leftOut.length ? { leftOut } : {}), ...(productsMissing.length ? { productsMissing } : {}) } : built ? { built: true } : {}), canvas: { preset: canvas.preset, width: W, height: H, pxPerCm: canvas.pxPerCm }, at: new Date().toISOString() };
   }
 
   // every alternative of every item, a few at a time

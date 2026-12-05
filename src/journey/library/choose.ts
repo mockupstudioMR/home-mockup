@@ -4,21 +4,26 @@
  * anything hung on the wall (art, curtains, mirrors: not in the library), is left out, never made by the AI.
  *
  * Each piece's options: the library piece of its own style (that side of it, or else its front), then up to two of
- * the library's other styles, then up to two of the moodboard's other colours.
+ * the library's other styles, then up to two of the moodboard's other colours. A real product picked for the piece
+ * in step 5 (`products`: its piece made from the product's photos, see productPieces.ts) comes first, in its own
+ * colours, followed by the library's own style and one other style and colour; it shows even where the library has
+ * no piece of its kind yet.
  */
 import type { WallItem } from "../wallScenes/items";
 import type { ShowroomModel } from "../showroom3d/model";
 import { LIBRARY } from "../showroom3d/library";
 import type { Wall } from "../state";
 import { keyFor, keyOf, type LibAsset, type LibKey } from "./pieceLibrary";
+import type { ProductPiece } from "./productPieces";
 
-export type LibOption = { key: LibKey; colour: string };
+/** One option for a piece: a library piece in a colour, or a shop product's own piece (never recoloured). */
+export type LibOption = { key: LibKey; colour: string; product?: ProductPiece };
 
 /**
  * Picks the options for every piece in `items` and sets their names (`mainName`, `alts`). `items` is changed in
  * place: what the library can't show is taken out of it. Returns the options by item id, and the titles left out.
  */
-export function libraryChoices(items: WallItem[], m: Pick<ShowroomModel, "pieces" | "extras" | "palette">, wall: Wall, lib: Map<string, LibAsset>) {
+export function libraryChoices(items: WallItem[], m: Pick<ShowroomModel, "pieces" | "extras" | "palette">, wall: Wall, lib: Map<string, LibAsset>, products: Map<string, ProductPiece> = new Map()) {
   const leftOut: string[] = [], choice = new Map<string, LibOption[]>();
   const pieceModels = new Map(m.pieces.map((p) => [p.id, p]));
   const drop = (id: string) => { const i = items.findIndex((x) => x.id === id); if (i >= 0) { leftOut.push(items[i].title); items.splice(i, 1); } };
@@ -29,13 +34,18 @@ export function libraryChoices(items: WallItem[], m: Pick<ShowroomModel, "pieces
     const sideOf = (v: number) => [...lib.values()].filter((a) => a.key.category === want.category && a.key.view === v).map((a) => a.key);
     const styles = sideOf(want.view).length ? sideOf(want.view) : sideOf(0);
     const main = styles.find((k) => k.shape === want.shape) ?? styles[0];
-    if (!main) { drop(it.id); continue; }
+    const product = products.get(it.id);
+    if (!main && !product) { drop(it.id); continue; }
     const colours = m.palette.map((x) => x.hex).filter((h) => h.toLowerCase() !== p.color.toLowerCase()).slice(0, 2);
-    const opts: LibOption[] = [{ key: main, colour: p.color }, ...styles.filter((k) => k.shape !== main.shape).slice(0, 2).map((k) => ({ key: k, colour: p.color })), ...colours.map((c) => ({ key: main, colour: c }))];
+    const others: LibOption[] = main ? styles.filter((k) => k.shape !== main.shape).slice(0, 2).map((k) => ({ key: k, colour: p.color })) : [];
+    const recoloured: LibOption[] = main ? colours.map((c) => ({ key: main, colour: c })) : [];
+    const own: LibOption[] = main ? [{ key: main, colour: p.color }] : [];
+    // a picked product first, then the library's own style, one other style and one other colour
+    const opts: LibOption[] = product ? [{ key: product.key, colour: p.color, product }, ...own, ...others.slice(0, 1), ...recoloured.slice(0, 1)] : [...own, ...others, ...recoloured];
     choice.set(it.id, opts);
-    const nameOf = (o: LibOption) => `${LIBRARY[o.key.category]?.find((x) => x.id === o.key.shape)?.name ?? o.key.shape}${o.colour !== p.color ? ` in ${m.palette.find((x) => x.hex === o.colour)?.name ?? o.colour}` : ""}`;
+    const nameOf = (o: LibOption) => o.product ? o.product.name : `${LIBRARY[o.key.category]?.find((x) => x.id === o.key.shape)?.name ?? o.key.shape}${o.colour !== p.color ? ` in ${m.palette.find((x) => x.hex === o.colour)?.name ?? o.colour}` : ""}`;
     it.mainName = nameOf(opts[0]);
-    it.alts = opts.slice(1).map((o) => ({ name: nameOf(o), target: `library ${keyOf(o.key)}` }));
+    it.alts = opts.slice(1).map((o) => ({ name: nameOf(o), target: o.product ? `product ${o.product.productId}` : `library ${keyOf(o.key)}`, ...(o.product ? { productId: o.product.productId } : {}) }));
   }
   return { choice, leftOut };
 }

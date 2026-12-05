@@ -179,4 +179,12 @@ describe("what can be swapped on each wall", () => {
     expect(wallKey(moved, buildModel(moved), "A")).not.toBe(k);
     expect(wallKey(anna, m, "C")).not.toBe(k);
   });
+  it("a shop product picked for a piece makes its wall out of date; walls without picks keep their key", () => {
+    const k = wallKey(anna, buildModel(anna), "A"), kc = wallKey(anna, buildModel(anna), "C");
+    const pick = (productId: string) => ({ ...anna, walls: { A: { ...anna.walls.A!, items: anna.walls.A!.items.map((it) => ({ ...it, choice: { ...it.choice!, productId } })) } } }) as JourneyState;
+    const a = pick("11111111-1111-1111-1111-111111111111"), b = pick("22222222-2222-2222-2222-222222222222");
+    expect(wallKey(a, buildModel(a), "A")).not.toBe(k);
+    expect(wallKey(a, buildModel(a), "A")).not.toBe(wallKey(b, buildModel(b), "A"));
+    expect(wallKey(a, buildModel(a), "C")).toBe(kc);
+  });
 });

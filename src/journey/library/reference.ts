@@ -8,8 +8,14 @@ import { buildModel, type ShowroomModel } from "../showroom3d/model";
 import { LIBRARY } from "../showroom3d/library";
 import { LIB_CAMERA, SAMPLE, type LibKey } from "./pieceLibrary";
 
-/** A room with only that piece in it, against wall A (or free-standing in front of it), facing the camera. */
-export function sampleRoom(k: LibKey): { m: ShowroomModel; id: string } {
+/** A piece's real size, metres (h: none to keep its type's height). */
+export type PieceSize = { w: number; d: number; h?: number | null };
+
+/**
+ * A room with only that piece in it, against wall A (or free-standing in front of it), facing the camera. `size`
+ * (metres: width, depth, height) draws it at a real product's size instead of the type's typical one.
+ */
+export function sampleRoom(k: LibKey, size?: PieceSize): { m: ShowroomModel; id: string } {
   const sm = SAMPLE[k.category];
   const free = ["table", "dining", "dchair", "chair", "rug", "bench"].includes(k.category);
   const state = {
@@ -34,14 +40,20 @@ export function sampleRoom(k: LibKey): { m: ShowroomModel; id: string } {
     // turned in place: 0 its front to the camera, 90 / 270 a side, 180 its back
     p.rot = (k.view * Math.PI) / 180;
     p.color = "#D9D7D2";
+    if (size) {
+      // against the wall it keeps its back to it: a deeper piece grows into the room (turned, its width is its depth)
+      const across = (k.view === 90 || k.view === 270 ? size.w - p.w : size.d - p.d) / 2;
+      if (!free) p.cz += across;
+      p.w = size.w; p.d = size.d; if (size.h) p.h = size.h;
+    }
   }
   return { m, id: p?.id ?? "" };
 }
 
 /** The render, cropped square round the piece (with a margin), as a PNG data URL of `size` px. */
-export async function renderReference(k: LibKey, size = 1024): Promise<{ image: string; box: { x0: number; y0: number; x1: number; y1: number } }> {
+export async function renderReference(k: LibKey, size = 1024, piece?: PieceSize): Promise<{ image: string; box: { x0: number; y0: number; x1: number; y1: number } }> {
   const { renderGuide } = await import("../showroom3d/scene");
-  const { m, id } = sampleRoom(k);
+  const { m, id } = sampleRoom(k, piece);
   const W = 1536, H = 1024;
   const g = renderGuide(m, "A", W, H, LIB_CAMERA.floorM, (LIB_CAMERA.pitchDeg * Math.PI) / 180);
   const b = g.boxes[id];

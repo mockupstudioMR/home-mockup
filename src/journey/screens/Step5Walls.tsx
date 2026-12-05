@@ -120,6 +120,7 @@ function RoomPictures() {
                 {!p && st === "ready" && scenes[w]?.built && <small>Built up piece by piece (new layers).</small>}
                 {!p && st === "ready" && scenes[w]?.library && <small>Made from the piece library.</small>}
                 {!p && st === "ready" && !!scenes[w]?.leftOut?.length && <small>Not in the piece library yet, left out: {scenes[w]!.leftOut!.join(", ")}.</small>}
+                {!p && st === "ready" && !!scenes[w]?.productsMissing?.length && <small>Shown as a similar piece, your pick couldn't be drawn yet: {scenes[w]!.productsMissing!.map((x) => `${x.name} (${x.reason})`).join(", ")}.</small>}
                 </span>
               </Go>
               {p && <span className="bar" aria-hidden="true"><span style={{ width: `${Math.max(4, (p.done / Math.max(1, p.total)) * 100)}%` }} /></span>}
