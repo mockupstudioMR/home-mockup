@@ -8,6 +8,7 @@ import { requireUser } from "../_shared/auth.ts";
 import { fetchWithTimeout, UpstreamTimeoutError } from "../_shared/http.ts";
 import { MODELS, useModels } from "../_shared/aiModels.ts";
 import { PRODUCT_FIELDS, firstJson, metadataOf, pageImages, productFacts } from "../_shared/productFields.ts";
+import { rehostImage } from "../_shared/safeImage.ts";
 
 // which model does this function's work (see _shared/aiModels.ts)
 // eslint-disable-next-line react-hooks/rules-of-hooks -- not a React hook: it maps model ids (see aiModels.ts)
@@ -21,6 +22,7 @@ const corsHeaders = {
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
 
+const DAILY_LIMIT = 30;
 const CATEGORIES = ["sofa", "chair", "table", "bed", "storage", "lighting", "decor", "rug", "outdoor", "other"];
 
 const prompt = (url: string, title: string, images: string[], page: string) => `This is one product page of a furniture or home decor shop. Read the product it sells and answer with JSON only:
@@ -57,6 +59,14 @@ Deno.serve(async (req) => {
     if (url && !/^https?:\/\//i.test(url)) url = `https://${url}`;
     try { if (!/^https?:$/.test(new URL(url).protocol)) throw 0; } catch { return json({ error: "Paste a full shop link, starting with https://" }, 400); }
 
+    // at most DAILY_LIMIT links read a day per person (each is a scraped page and an AI call); fails closed
+    const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
+    const uid = caller.userId;
+    const since = new Date(Date.now() - 24 * 3600_000).toISOString();
+    const { count, error: countError } = await db.from("shop_products").select("id", { count: "exact", head: true }).eq("shop_id", uid).is("shop_ref", null).eq("metadata->>source", "link").gte("updated_at", since);
+    if (countError) return json({ error: "Links can't be read just now. Please try again later." }, 503);
+    if ((count ?? 0) >= DAILY_LIMIT) return json({ error: `You've added ${DAILY_LIMIT} products from links today. More can be added tomorrow.`, limit: true }, 429);
+
     // 1. the page
     const page = await fetchWithTimeout("https://api.firecrawl.dev/v1/scrape", {
       method: "POST",
@@ -86,25 +96,14 @@ Deno.serve(async (req) => {
     const facts = productFacts({ ...product, image_urls: [...(Array.isArray(product.image_urls) ? product.image_urls : []), ...images] });
 
     // 3. its photos, re-hosted (a photo that can't be copied keeps its link)
-    const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
-    const uid = caller.userId;
-    const photos = await Promise.all(facts.image_urls.map(async (src): Promise<string> => {
-      try {
-        const r = await fetchWithTimeout(src, { headers: { "User-Agent": "Mozilla/5.0" } });
-        const type = r.headers.get("content-type") || "image/jpeg";
-        if (!r.ok || !type.startsWith("image/")) return src;
-        const path = `${uid}/links/${crypto.randomUUID()}.${type.includes("png") ? "png" : type.includes("webp") ? "webp" : "jpg"}`;
-        const { error } = await db.storage.from("product-images").upload(path, await r.arrayBuffer(), { contentType: type, upsert: false });
-        return error ? src : db.storage.from("product-images").getPublicUrl(path).data.publicUrl;
-      } catch {
-        return src;
-      }
-    }));
+    const photos = (await Promise.all(facts.image_urls.map((src) => rehostImage(db.storage.from("product-images"), `${uid}/links`, src)))).filter((u): u is string => !!u);
 
     // 4. kept as the person's own product (the same link again updates it)
     const price = typeof product.price === "number" ? product.price : Number(product.price) || null;
     const category = CATEGORIES.includes(String(product.category)) ? String(product.category) : "other";
-    const { data: existing } = await db.from("shop_products").select("id, metadata, image_urls").eq("shop_id", uid).eq("source_url", url).limit(1).maybeSingle();
+    // only the person's own private link products: a catalogue product read under their id (a shop they added) is
+    // never touched
+    const { data: existing } = await db.from("shop_products").select("id, metadata, image_urls").eq("shop_id", uid).eq("source_url", url).is("shop_ref", null).eq("is_active", false).limit(1).maybeSingle();
     const row = {
       shop_id: uid, shop_ref: null, name: product.name.trim().slice(0, 160),
       description: typeof product.description === "string" ? product.description.slice(0, 400) : null,

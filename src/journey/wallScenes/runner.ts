@@ -387,7 +387,7 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
       const kind = p.category === "rug" ? "flat" : "standing";
       const whole = { alpha: placed.alpha, colour: o.product ? placed.colour : recolour(placed.colour, placed.alpha, o.colour), shadow: castShadow(placed.alpha, W, H, kind) };
       // off the pieces in front of it (a desk's top before the chair tucked under it), as the 3D room shows them
-      const { alpha, colour, shadow } = guide.ids && kind === "standing" ? keepOffOthers(whole, guide.ids, it.id, isStanding) : whole;
+      const { alpha, colour, shadow } = guide.ids && kind === "standing" ? keepOffOthers(whole, guide.ids, it.id, isStanding, guide.alone?.[it.id]) : whole;
       let n = 0, x0 = W, y0 = H, x1 = 0, y1 = 0;
       for (let q = 0; q < alpha.length; q++) if (alpha[q]) { n++; const x = q % W, y = (q - x) / W; x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x + 1); y1 = Math.max(y1, y + 1); }
       return { alpha, colour, shadow, box: n ? { x0, y0, x1, y1 } : target, cover: n ? 1 : 0, clipped: false };
@@ -888,7 +888,8 @@ export function wallsToMake(s: JourneyState): Pic[] {
   const m = buildModel(s);
   return PICTURES.filter((w) => {
     const sc = s.showroom?.scenes?.[w];
-    return !sc || sc.status !== "ready" || sc.key !== wallKey(s, m, w);
+    // a wall where a picked shop product couldn't be drawn yet is made again too (when the person asks)
+    return !sc || sc.status !== "ready" || sc.key !== wallKey(s, m, w) || !!sc.productsMissing?.length;
   });
 }
 

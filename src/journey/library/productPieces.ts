@@ -1,13 +1,14 @@
 /**
  * Shop products as piece-library pieces: a product picked in step 5 shows on the walls as a layer made exactly like
- * the library's own pieces (sized by its 3D box, its shadow drawn from its outline, Generator PRO's format), only it
- * is the real product in its own colours (never recoloured). Made once per product, library category and side by
- * `make-product-piece` (one billed picture, from the 3D sketch at the product's real size and the product's photos),
- * stored in `showroom_asset_library` as "product:<id>:<category>:<view>" and shared by everyone who picks it.
+ * the library's own pieces (stretched to its outline box, its shadow drawn from its outline, Generator PRO's format),
+ * only it is the real product in its own colours (never recoloured). Made once per product, library category and
+ * side by `make-product-piece` (one billed picture, from the 3D sketch at the room piece's size and the product's
+ * photos). A new piece is the person's own ("product:<id>:<category>:<view>:<their id>", unapproved, only they get it,
+ * through the function); once an admin approves it, it is the shared piece ("product:<id>:<category>:<view>",
+ * approved) everyone who picks the product gets at no cost.
  */
 import { supabase } from "@/lib/looseDb";
 import { invokeAi } from "@/lib/invokeAi";
-import { LIBRARY } from "../showroom3d/library";
 import type { PieceModel } from "../showroom3d/model";
 import { LIB_CAMERA, signAssets, storedUrl, type LibAsset, type LibKey } from "./pieceLibrary";
 
@@ -15,9 +16,10 @@ import { LIB_CAMERA, signAssets, storedUrl, type LibAsset, type LibKey } from ".
 export type ProductPiece = { productId: string; key: LibKey; pieceUrl: string; referenceUrl: string; name: string };
 
 export const productKeyOf = (productId: string, k: Pick<LibKey, "category" | "view">) => `product:${productId}:${k.category}:${k.view}`;
-export function parseProductKey(s: string): { productId: string; category: string; view: number } | null {
-  const m = /^product:([0-9a-f-]{36}):([a-z]+):(0|90|180|270)$/i.exec(s);
-  return m ? { productId: m[1], category: m[2], view: Number(m[3]) } : null;
+/** A product piece's key: shared (approved by an admin), or one person's own (`by`: their id). */
+export function parseProductKey(s: string): { productId: string; category: string; view: number; by?: string } | null {
+  const m = /^product:([0-9a-f-]{36}):([a-z]+):(0|90|180|270)(?::([0-9a-f-]{36}))?$/i.exec(s);
+  return m ? { productId: m[1], category: m[2], view: Number(m[3]), ...(m[4] ? { by: m[4] } : {}) } : null;
 }
 
 /** The product picked for each piece of a wall (layout piece id → product), from the wall items' alternatives. */
@@ -49,13 +51,15 @@ export async function loadProductPieces(keys: string[]): Promise<Map<string, { p
  * product's real size when its page gave one: the 3D room took it). Throws with the function's own reason.
  */
 export async function makeProductPiece(productId: string, k: LibKey, p: Pick<PieceModel, "w" | "d" | "h">): Promise<{ pieceUrl: string; referenceUrl: string }> {
-  const { renderReference } = await import("./reference");
-  const shape = LIBRARY[k.category]?.find((x) => x.id === k.shape);
-  const { image } = await renderReference(k, 1024, { w: p.w, d: p.d, h: p.h });
-  const { data, error } = await invokeAi<{ asset?: { pieceUrl: string; referenceUrl: string }; error?: string }>("make-product-piece", {
-    body: { productId, category: k.category, view: k.view, reference: image, piece: shape ? `${shape.name} (${shape.note})` : k.category },
-    timeoutMs: 170_000,
-  });
+  type Answer = { asset?: { pieceUrl: string; referenceUrl: string }; needsSketch?: boolean; error?: string };
+  const call = (reference?: string) => invokeAi<Answer>("make-product-piece", { body: { productId, category: k.category, view: k.view, ...(reference ? { reference } : {}) }, timeoutMs: 150_000 });
+  // first without the sketch: a piece made already (shared, or this person's own) comes back at no cost
+  let { data, error } = await call();
+  if (!error && data?.needsSketch) {
+    const { renderReference } = await import("./reference");
+    const { image } = await renderReference(k, 1024, { w: p.w, d: p.d, h: p.h });
+    ({ data, error } = await call(image));
+  }
   if (error || !data?.asset) throw error ?? new Error(data?.error ?? "The shop piece couldn't be made.");
   const [signed] = await signAssets(supabase as never, [{ key: k, pieceUrl: storedUrl(data.asset.pieceUrl), referenceUrl: storedUrl(data.asset.referenceUrl), width: 1024, height: 1024, approved: true }]);
   return { pieceUrl: signed.pieceUrl, referenceUrl: signed.referenceUrl };

@@ -244,10 +244,18 @@ export function buildModel(s: JourneyState, edits: Edits = {}): ShowroomModel {
     if (w / p.w < 0.5 || w / p.w > 2 || d / p.d < 0.5 || d / p.d > 2) continue;
     // along its wall it spans its width, or its depth when it stands side-on to the wall
     const span = p.toCm - p.fromCm, sideOn = Math.abs(span - p.d * 100) < Math.abs(span - p.w * 100);
-    const grow = sideOn ? (d - p.d) / 2 : (w - p.w) / 2;
+    const grow = sideOn ? (d - p.d) / 2 : (w - p.w) / 2, out = sideOn ? (w - p.w) / 2 : (d - p.d) / 2;
     p.w = w; p.d = d;
     if (z.h) p.h = z.h / 100;
     p.fromCm = Math.round(p.fromCm - grow * 100); p.toCm = Math.round(p.toCm + grow * 100);
+    // against its wall it keeps its back to the wall: deeper, it reaches further into the room
+    if (p.onWall) { if (p.wall === "A") p.cz += out; else if (p.wall === "C") p.cz -= out; else if (p.wall === "D") p.cx += out; else p.cx -= out; }
+    // and it stays on its wall: wider than the space to the corner, it slides back (a piece wider than the wall stays centred)
+    const len = lenOf(p.wall) * 100, slide = p.toCm - p.fromCm > len ? 0 : p.fromCm < 0 ? -p.fromCm : p.toCm > len ? len - p.toCm : 0;
+    if (slide) {
+      p.fromCm += slide; p.toCm += slide;
+      if (p.wall === "A") p.cx += slide / 100; else if (p.wall === "C") p.cx -= slide / 100; else if (p.wall === "B") p.cz += slide / 100; else p.cz -= slide / 100;
+    }
   }
   // a rug shows on the wall of the piece it lies under the most (the sofa's, say)
   for (const r of pieces.filter((p) => p.category === "rug")) {

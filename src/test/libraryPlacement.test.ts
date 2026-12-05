@@ -45,6 +45,15 @@ describe("a placed library piece kept off the pieces in front of it", () => {
   it("keeps its shadow on the floor", () => {
     expect(kept.shadow.data[(36 * W + 30) * 4]).toBe(120);
   });
+  it("loses pixels only inside its own whole outline: outside it, the piece shown is behind it", () => {
+    // its own 3D outline is x 20–40 but only y 10–20 (say the main style is short): a taller alternative placed by
+    // the same box overlaps the desk at y 20–22, which there stands behind it, so it keeps those pixels
+    const within = new Uint8Array(W * H).map((_, p) => { const x = p % W, y = Math.floor(p / W); return x >= 20 && x < 40 && y >= 10 && y < 20 ? 1 : 0; });
+    const inside = keepOffOthers({ ...placed, shadow }, { data: Uint16Array.from(ids.data, (v, p) => (Math.floor(p / W) === 19 && v === 2 ? 1 : v)), keys: ids.keys }, "chair", (id) => id === "desk" || id === "chair", within);
+    expect(inside.alpha[19 * W + 30]).toBe(0); // inside its outline, the desk in front: kept off it
+    expect(inside.alpha[21 * W + 30]).toBe(1); // outside its outline: the desk is behind, the order decides
+    expect(inside.shadow.data[(21 * W + 30) * 4]).toBe(255); // its shadow still never darkens the desk
+  });
   it("changes nothing where no other piece stands", () => {
     const none = keepOffOthers({ ...placed, shadow }, { data: new Uint16Array(W * H), keys: [] }, "chair", () => true);
     expect(Array.from(none.alpha)).toEqual(Array.from(placed.alpha));

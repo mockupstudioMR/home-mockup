@@ -22,6 +22,9 @@ describe("scraped product facts (what the walls need to show a product)", () => 
   it("merges the facts over the row's metadata", () => {
     const m = metadataOf(productFacts({ kind: "desk" }), { note: "kept" }, "link");
     expect(m).toMatchObject({ note: "kept", kind: "desk", source: "link", size_cm: null });
+    // a reading that missed a fact keeps the one found before
+    const again = metadataOf(productFacts({ kind: "desk" }), { size_cm: { w: 120, d: 60, h: 75 }, materials: ["oak"] });
+    expect(again).toMatchObject({ size_cm: { w: 120, d: 60, h: 75 }, materials: ["oak"] });
   });
   it("reads the JSON out of a model's answer, braces inside strings included", () => {
     expect(firstJson('Here: ```json\n{"name":"A {curly} sofa","n":{"a":1}}\n``` done')).toEqual({ name: "A {curly} sofa", n: { a: 1 } });

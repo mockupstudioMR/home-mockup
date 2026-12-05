@@ -3,7 +3,7 @@ import { EMPTY, type JourneyState } from "@/journey/state";
 import { buildModel } from "@/journey/showroom3d/model";
 import { altMask, centreOf, composite, cutAlt, cutLayer, keepOff, limitAlpha, driftOutside, itemMask, matchTone, pxBox, type Rgba } from "@/journey/wallScenes/layers";
 import { wallItems } from "@/journey/wallScenes/items";
-import { wallKey } from "@/journey/wallScenes/runner";
+import { wallKey, wallsToMake } from "@/journey/wallScenes/runner";
 
 const W = 120, H = 80;
 function picture(fill: (x: number, y: number) => [number, number, number]): Rgba {
@@ -178,6 +178,12 @@ describe("what can be swapped on each wall", () => {
     const moved = { ...anna, moodboard: { ...anna.moodboard!, palette: anna.moodboard!.palette.map((p, i) => (i === 1 ? { ...p, hex: "#7A2E4A" } : p)) } };
     expect(wallKey(moved, buildModel(moved), "A")).not.toBe(k);
     expect(wallKey(anna, m, "C")).not.toBe(k);
+  });
+  it("a wall where a picked product couldn't be drawn yet is offered to make again", () => {
+    const m = buildModel(anna);
+    const done = (missing: boolean) => ({ ...anna, showroom: { edits: {}, scenes: Object.fromEntries((["A", "B", "C", "D", "room"] as const).map((w) => [w, { status: "ready", key: wallKey(anna, m, w), at: "", ...(missing && w === "A" ? { productsMissing: [{ name: "Velluto", reason: "out of credits" }] } : {}) }])) } }) as JourneyState;
+    expect(wallsToMake(done(false))).toEqual([]);
+    expect(wallsToMake(done(true))).toEqual(["A"]);
   });
   it("a shop product picked for a piece makes its wall out of date; walls without picks keep their key", () => {
     const k = wallKey(anna, buildModel(anna), "A"), kc = wallKey(anna, buildModel(anna), "C");

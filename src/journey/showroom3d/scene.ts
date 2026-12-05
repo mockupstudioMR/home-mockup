@@ -864,6 +864,8 @@ export type Guide = {
    * stretched to (the piece library).
    */
   outlines?: Record<string, [number, number, number, number]>;
+  /** Each standing piece's whole outline (1/0 per pixel, same size as the image), even where another stands in front. */
+  alone?: Record<string, Uint8Array>;
 };
 
 /** A camera looking straight at a wall from inside the room, framing exactly the wall: its length and its height. */
@@ -965,7 +967,6 @@ export function elevationCamera(room: ShowroomModel["room"], wall: Wall, aspect?
   return cam;
 }
 
-/** Where an object lands in a camera's picture, in percent of the frame, or null when it is out of view. */
 /** The box round an object's vertices as the camera sees them (%, [x, y, w, h]): its outline's box, exactly. */
 export function outlineBox(obj: THREE.Object3D, camera: THREE.Camera): [number, number, number, number] | null {
   obj.updateMatrixWorld(true);
@@ -989,6 +990,7 @@ export function outlineBox(obj: THREE.Object3D, camera: THREE.Camera): [number, 
 }
 const SHELL_IDS = new Set(["walls", "floor", "doors"]);
 
+/** Where an object lands in a camera's picture, in percent of the frame, or null when it is out of view. */
 export function screenBox(obj: THREE.Object3D, camera: THREE.Camera): [number, number, number, number] | null {
   const bb = new THREE.Box3().setFromObject(obj);
   if (bb.isEmpty()) return null;
@@ -1057,6 +1059,34 @@ function idPass(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE
   } catch {
     return undefined;
   }
+}
+
+/**
+ * Each piece's whole outline, every other item hidden (1 where it is, 0 elsewhere): what the id render can't say
+ * where something stands in front of it. Run after idPass (the meshes carry its flat id materials then).
+ */
+function alonePass(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, width: number, height: number, pieceIds: string[]) {
+  const out: Record<string, Uint8Array> = {};
+  try {
+    const top = scene.children.filter((o) => o.visible);
+    const rt = new THREE.WebGLRenderTarget(width, height), buf = new Uint8Array(width * height * 4);
+    renderer.setClearColor(0x000000, 1);
+    for (const id of pieceIds) {
+      const self = top.find((o) => o.userData.id === id);
+      if (!self) continue;
+      top.forEach((o) => { o.visible = o === self; });
+      renderer.setRenderTarget(rt);
+      renderer.render(scene, camera);
+      renderer.readRenderTargetPixels(rt, 0, 0, width, height, buf);
+      const m = new Uint8Array(width * height);
+      for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) { const i = ((height - 1 - y) * width + x) * 4; if (buf[i] || buf[i + 1]) m[y * width + x] = 1; }
+      out[id] = m;
+    }
+    top.forEach((o) => { o.visible = true; });
+    renderer.setRenderTarget(null);
+    rt.dispose();
+  } catch { /* no outlines: pieces are then kept off others everywhere the id render shows them */ }
+  return out;
 }
 
 /**
@@ -1177,13 +1207,14 @@ export function renderGuide(m: ShowroomModel, wall: Wall, width = 1536, canvasHe
     }
     pm.dispose();
     const ids = idPass(renderer, built.scene, camera, width, height);
+    const alone = alonePass(renderer, built.scene, camera, width, height, onWall.pieces.filter((p) => p.category !== "rug").map((p) => p.id));
     built.scene.traverse((o) => {
       const mesh = o as THREE.Mesh;
       mesh.geometry?.dispose?.();
       const mt = [mesh.material, mesh.userData.orig] as (Mat | Mat[] | undefined)[];
       mt.flatMap((x) => (Array.isArray(x) ? x : x ? [x] : [])).forEach((x) => x.dispose());
     });
-    return { image, width, height, boxes, ids, outlines };
+    return { image, width, height, boxes, ids, outlines, alone };
   } finally {
     renderer.dispose();
     renderer.forceContextLoss?.();

@@ -217,7 +217,13 @@ export function benchWall(s: JourneyState, roomName: string, wall: Wall, keepIma
       for (let p = 0; p < AW * AH; p++) if (k >= 0 && t.id[p] === k) asset.data.set([look.data[p * 4], look.data[p * 4 + 1], look.data[p * 4 + 2], 255], p * 4);
       const obj = full.scene.children.find((c) => c.userData.id === q.id);
       const placed = placePiece(asset, exactBox((obj && outlineBox(obj, camera)) || q.box, W, H), W, H);
-      const kept = keepOffOthers({ ...placed, shadow: castShadow(placed.alpha, W, H, "standing") }, idsOf, q.id, (id) => standing.some((p) => p.id === id));
+      // its whole outline at this camera, every other item hidden (renderGuide's alone): q.vis is only what shows
+      const aloneScene = buildScene({ ...onWall, pieces: onWall.pieces.filter((p) => p.id === q.id) }, false).scene;
+      if (floorM > 0) aloneScene.traverse((o) => { if (o.userData.id === "walls" && o.userData.wall && o.userData.wall !== wall) o.visible = false; });
+      keepInFrame(aloneScene, camera, wallLength(m, wall) / 2);
+      const ta = trace(aloneScene, camera, W, H), ka = ta.ids.indexOf(q.id), within = new Uint8Array(W * H);
+      for (let p = 0; p < W * H; p++) if (ka >= 0 && ta.id[p] === ka) within[p] = 1;
+      const kept = keepOffOthers({ ...placed, shadow: castShadow(placed.alpha, W, H, "standing") }, idsOf, q.id, (id) => standing.some((p) => p.id === id), within);
       layers.push(asLayer(q, kept));
     }
   } else if (method === "built") {

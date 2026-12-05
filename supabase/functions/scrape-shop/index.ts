@@ -4,6 +4,7 @@ import { isAdmin, requireUser } from "../_shared/auth.ts";
 import { fetchWithTimeout } from "../_shared/http.ts";
 import { MODELS, useModels } from "../_shared/aiModels.ts";
 import { PRODUCT_FIELDS, firstJson, metadataOf, pageImages, productFacts } from "../_shared/productFields.ts";
+import { rehostImage } from "../_shared/safeImage.ts";
 
 // which model does this function's work (see _shared/aiModels.ts)
 useModels({ "google/gemini-2.5-flash": MODELS.text });
@@ -208,6 +209,7 @@ Deno.serve(async (req) => {
           }),
         });
         const scrapeData = await scrapeResponse.json();
+        if (!scrapeResponse.ok) console.error("Firecrawl refused:", url, scrapeResponse.status, scrapeData?.error ?? "");
         if (scrapeResponse.ok && scrapeData.data?.markdown) {
           const metadata = scrapeData.data.metadata || {};
           scrapedProducts.push({ url, content: scrapeData.data.markdown, metadata, images: pageImages(scrapeData.data.markdown, metadata) });
@@ -335,32 +337,17 @@ ${productsToExtract}`;
 
       const facts = productFacts(product);
       // every product photo (up to 4), re-hosted to our storage bucket; a photo that can't be copied keeps its link
-      const imageUrls = await Promise.all(facts.image_urls.map(async (url): Promise<string> => {
-        try {
-          const imgResponse = await fetchWithTimeout(url, { headers: { "User-Agent": "Mozilla/5.0" } });
-          const contentType = imgResponse.headers.get("content-type") || "image/jpeg";
-          if (!imgResponse.ok || !contentType.startsWith("image/")) return url;
-          const ext = contentType.includes("png") ? "png" : contentType.includes("webp") ? "webp" : "jpg";
-          const storagePath = `${userId}/${crypto.randomUUID()}.${ext}`;
-          const { error: uploadError } = await supabase.storage
-            .from("product-images")
-            .upload(storagePath, await imgResponse.arrayBuffer(), { contentType, upsert: false });
-          return uploadError ? url : supabase.storage.from("product-images").getPublicUrl(storagePath).data.publicUrl;
-        } catch (imgErr) {
-          console.error("Image re-host error:", imgErr);
-          return url;
-        }
-      }));
+      const imageUrls = (await Promise.all(facts.image_urls.map((url) => rehostImage(supabase.storage.from("product-images"), userId, url)))).filter((u): u is string => !!u);
 
       const fields = {
         shop_id: userId,
-        shop_ref: shopRef ?? null,
+        ...(shopRef ? { shop_ref: shopRef } : {}),
         name: product.name,
         description: product.description || null,
         type: product.category,
         style: product.style || null,
         price: product.price || null,
-        currency: facts.currency,
+        ...(facts.currency ? { currency: facts.currency } : {}),
         source_url: product.source_url || null,
         image_urls: imageUrls,
         is_active: true,
@@ -368,7 +355,7 @@ ${productsToExtract}`;
         ai_image_description: product.ai_image_description || null,
       };
       // read again: the same product page updates its row instead of adding a copy
-      const { data: existing } = product.source_url
+      const { data: existing } = product.source_url && pageUrls.has(product.source_url)
         ? await supabase.from("shop_products").select("id, metadata, image_urls").eq("shop_id", userId).eq("source_url", product.source_url).limit(1).maybeSingle()
         : { data: null };
       const row = { ...fields, image_urls: imageUrls.length ? imageUrls : existing?.image_urls ?? [], metadata: metadataOf(facts, existing?.metadata) };
@@ -382,8 +369,19 @@ ${productsToExtract}`;
         console.error("Failed to save product:", error);
       }
     };
+    // one product per product page: several products the AI gave the same page (variants, a category page) would
+    // overwrite each other's row; only a page that was read counts as a product's own page
+    const pageUrls = new Set(scrapedProducts.map((p) => p.url as string));
+    const seenPages = new Set<string>();
+    const unique = extractedProducts.filter((p) => {
+      const u = typeof p.source_url === "string" ? p.source_url : "";
+      if (!u || !pageUrls.has(u)) return true;
+      if (seenPages.has(u)) return false;
+      seenPages.add(u);
+      return true;
+    });
     // 6 products at a time (each re-hosts up to 4 photos)
-    for (let i = 0; i < extractedProducts.length; i += 6) await Promise.all(extractedProducts.slice(i, i + 6).map(saveOne));
+    for (let i = 0; i < unique.length; i += 6) await Promise.all(unique.slice(i, i + 6).map(saveOne));
 
     console.log(`Saved ${savedProducts.length} products to database`);
     if (shopRef) {

@@ -75,7 +75,8 @@ export function productFacts(p: Record<string, unknown>): ProductFacts {
 /** The facts as stored in `shop_products.metadata` (merged over what is there already). */
 export function metadataOf(f: ProductFacts, prev: unknown = null, source: "scrape" | "link" = "scrape") {
   const base = prev && typeof prev === "object" && !Array.isArray(prev) ? (prev as Record<string, unknown>) : {};
-  return { ...base, kind: f.kind, size_cm: f.size_cm, materials: f.materials, colour: f.colour, source, read_at: new Date().toISOString() };
+  // a fact this reading missed keeps what an earlier one found
+  return { ...base, kind: f.kind ?? base.kind ?? null, size_cm: f.size_cm ?? base.size_cm ?? null, materials: f.materials.length ? f.materials : base.materials ?? [], colour: f.colour ?? base.colour ?? null, source, read_at: new Date().toISOString() };
 }
 
 /** The first JSON object in a model's answer ("```json …```" or prose round it), or null. */

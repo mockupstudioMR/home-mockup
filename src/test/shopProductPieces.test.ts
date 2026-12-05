@@ -27,6 +27,15 @@ describe("a shop product's real size reaches the 3D room (and so its wall layer)
     expect(real.cx).toBeCloseTo(planned.cx);
     expect(real.toCm - real.fromCm).toBe(Math.round(planned.toCm - planned.fromCm + (240 - planned.w * 100)));
   });
+  it("against its wall it keeps its back to the wall, and stays on the wall", () => {
+    const planned = buildModel(room()).pieces[0], real = buildModel(room({ w: 240, d: 130, h: 80 })).pieces[0];
+    expect(real.cz - real.d / 2).toBeCloseTo(planned.cz - planned.d / 2);
+    const wide = { ...room({ w: 400, d: 98, h: 80 }), layouts: [{ id: "L", name: "L", zones: [], notes: [], items: [{ ...sofa, x: 1 }] }] } as JourneyState;
+    const p = buildModel(wide).pieces[0];
+    expect(p.fromCm).toBeGreaterThanOrEqual(0);
+    expect(p.toCm).toBeLessThanOrEqual(470);
+    expect(p.cx - p.w / 2).toBeGreaterThanOrEqual(-0.01);
+  });
   it("keeps the planned size when the product's is far off it (a misread page or another piece)", () => {
     const planned = buildModel(room()).pieces[0], odd = buildModel(room({ w: 30, d: 30, h: 40 })).pieces[0];
     expect(odd.w).toBeCloseTo(planned.w);

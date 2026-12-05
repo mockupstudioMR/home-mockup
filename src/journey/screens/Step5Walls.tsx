@@ -4,7 +4,7 @@
  * (furniture, decor, walls & floor, light, power, inside the wall) in one list, in order along the wall.
  * Choices are stored on the walls (s.walls) and in the finishes, so the buying list (step 9) picks them up.
  */
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useToast } from "@/hooks/use-toast";
 import { supabase } from "@/lib/looseDb";
@@ -16,9 +16,6 @@ import { roomName } from "../data";
 import { curRoom, useJourney, type JourneyState, type Wall, type WallItem, type WallPlan } from "../state";
 import { KEEP_FLOOR, surfacesFor } from "../finishes";
 import { findShopPieces, type ShopPiece } from "../shopPieces";
-
-/** What import-product-link answers for a pasted shop link. */
-type ImportedProduct = { id: string; name: string; image: string | null; url: string; price: number | null; currency: string | null; kind: string | null; sizeCm: { w: number; d: number; h: number | null } | null };
 import { generatePreview } from "../services";
 import { saveStepDone } from "../sync";
 import { outlineFor, wallLength, type Outline } from "../wallOutline";
@@ -31,6 +28,10 @@ import { downloadWallLayers } from "../wallScenes/downloadLayers";
 import "../walls.css";
 import { asset } from "@/lib/asset";
 import { lazy, Suspense } from "react";
+
+/** What import-product-link answers for a pasted shop link. */
+type ImportedProduct = { id: string; name: string; image: string | null; url: string; price: number | null; currency: string | null; kind: string | null; sizeCm: { w: number; d: number; h: number | null } | null };
+
 const WalkTour = lazy(() => import("../showroom3d/WalkTour"));
 
 const lc = (t: string) => t.charAt(0).toLowerCase() + t.slice(1);
@@ -66,7 +67,7 @@ function wallLine(wp: WallPlan) {
 }
 
 const STATUS_TEXT: Record<WallStatus, string> = {
-  ready: "Ready", making: "Making now", waiting: "Waiting", failed: "Couldn't be made", outdated: "Room changed · make again", stopped: "Stopped", none: "Not made yet",
+  ready: "Ready", making: "Making now", waiting: "Waiting", failed: "Couldn't be made", outdated: "Room changed · make again", incomplete: "Your pick not shown yet · make again", stopped: "Stopped", none: "Not made yet",
 };
 
 /** The room's hyper-realistic pictures: one per wall, every piece swappable. Made for all walls up front. */
@@ -114,13 +115,13 @@ function RoomPictures() {
                 <span>
                   <b>{w === "room" ? "Whole room" : `Wall ${w}`} · {STATUS_TEXT[st]}</b>
                   <small>
-                    {p ? `${p.step} · ${p.done} of ${p.total}` : st === "failed" ? error(w) : st === "ready" ? `${scenes[w]?.layers?.length ?? 0} swappable pieces` : ""}
+                    {p ? `${p.step} · ${p.done} of ${p.total}` : st === "failed" ? error(w) : (st === "ready" || st === "incomplete") ? `${scenes[w]?.layers?.length ?? 0} swappable pieces` : ""}
                   </small>
-                  {!p && st === "ready" && scenes[w]?.simple && <small className="wo-pics-simple">Simple layers only, not on black: {scenes[w]!.simple}.</small>}
-                {!p && st === "ready" && scenes[w]?.built && <small>Built up piece by piece (new layers).</small>}
-                {!p && st === "ready" && scenes[w]?.library && <small>Made from the piece library.</small>}
-                {!p && st === "ready" && !!scenes[w]?.leftOut?.length && <small>Not in the piece library yet, left out: {scenes[w]!.leftOut!.join(", ")}.</small>}
-                {!p && st === "ready" && !!scenes[w]?.productsMissing?.length && <small>Shown as a similar piece, your pick couldn't be drawn yet: {scenes[w]!.productsMissing!.map((x) => `${x.name} (${x.reason})`).join(", ")}.</small>}
+                  {!p && (st === "ready" || st === "incomplete") && scenes[w]?.simple && <small className="wo-pics-simple">Simple layers only, not on black: {scenes[w]!.simple}.</small>}
+                {!p && (st === "ready" || st === "incomplete") && scenes[w]?.built && <small>Built up piece by piece (new layers).</small>}
+                {!p && (st === "ready" || st === "incomplete") && scenes[w]?.library && <small>Made from the piece library.</small>}
+                {!p && (st === "ready" || st === "incomplete") && !!scenes[w]?.leftOut?.length && <small>Not in the piece library yet, left out: {scenes[w]!.leftOut!.join(", ")}.</small>}
+                {!p && (st === "ready" || st === "incomplete") && !!scenes[w]?.productsMissing?.length && <small>Shown as a similar piece, your pick couldn't be drawn yet: {scenes[w]!.productsMissing!.map((x) => `${x.name} (${x.reason})`).join(", ")}.</small>}
                 </span>
               </Go>
               {p && <span className="bar" aria-hidden="true"><span style={{ width: `${Math.max(4, (p.done / Math.max(1, p.total)) * 100)}%` }} /></span>}
@@ -351,23 +352,38 @@ function OneWall({ param }: { param?: string }) {
   const [made, setMade] = useState(false);
   const [link, setLink] = useState("");
   const [reading, setReading] = useState(false);
+  // the walls as they are now (a link takes up to two minutes to read; the person may change things meanwhile)
+  const latestWalls = useRef(walls);
+  latestWalls.current = walls;
   /** A pasted shop link: read the product on it (photos, real size, kind) so the walls can show it as a layer. */
   async function readLink(n: number, fallbackName: string) {
     const url = link.trim();
     if (!/^https?:\/\/\S+\.\S+/.test(url)) return toast({ title: "Paste a full shop link, starting with https://" });
+    // the item it is for, found again after the wait by its layout piece (or its name): numbers can shift meanwhile
+    const target = wp.items.find((i) => i.n === n);
+    if (!target) return;
+    const same = (i: WallItem) => (target.ref ? i.ref === target.ref : i.name === target.name && !i.ref);
+    const apply = (patch: Partial<WallItem>) => {
+      const items = latestWalls.current[w].items;
+      if (items.some(same)) setWall(w, { items: items.map((i) => (same(i) ? { ...i, ...patch } : i)) });
+    };
     setReading(true);
     const { data, error } = await invokeAi<{ product?: ImportedProduct; error?: string }>("import-product-link", { body: { url }, timeoutMs: 120_000 });
     setReading(false);
     const p = data?.product;
     if (error || !p) {
       // the link is still kept, so it shows on the buying list; the picture can't show it without its photo
-      update(n, { choice: { name: `${fallbackName} from your link`, url }, action: "Buy" });
+      apply({ choice: { name: `${fallbackName} from your link`, url }, action: "Buy" });
       toast({ title: "Link kept, but the product couldn't be read", description: `${error?.message ?? data?.error ?? "No product found."} Your walls will show a similar piece instead.` });
     } else {
-      update(n, { choice: { name: p.name, image: p.image ?? undefined, url: p.url, productId: p.id, price: p.price ?? undefined, currency: p.currency ?? undefined, ...(p.sizeCm ? { sizeCm: p.sizeCm } : {}), ...(p.kind ? { kind: p.kind } : {}) }, action: "Buy" });
-      toast({ title: `Added: ${p.name}`, description: p.sizeCm ? `${p.sizeCm.w} × ${p.sizeCm.d}${p.sizeCm.h ? ` × ${p.sizeCm.h}` : ""} cm, as your walls will show it.` : "No size on its page: your walls use the planned size." });
+      apply({ choice: { name: p.name, image: p.image ?? undefined, url: p.url, productId: p.id, price: p.price ?? undefined, currency: p.currency ?? undefined, ...(p.sizeCm ? { sizeCm: p.sizeCm } : {}), ...(p.kind ? { kind: p.kind } : {}) }, action: "Buy" });
+      const size = p.sizeCm ? `${p.sizeCm.w} × ${p.sizeCm.d}${p.sizeCm.h ? ` × ${p.sizeCm.h}` : ""} cm` : "";
+      toast({
+        title: `Added: ${p.name}`,
+        description: !/^https:\/\//.test(p.image ?? "") ? `No photo could be read from that page, so your walls show a similar piece.${size ? ` Size: ${size}.` : ""}` : size ? `${size}, as your walls will show it.` : "No size on its page: your walls use the planned size.",
+      });
     }
-    setLink("");
+    setLink((cur) => (cur.trim() === url ? "" : cur));
   }
   useEffect(() => {
     if (!s.wallFlow) set({ wallFlow: true });
@@ -491,6 +507,7 @@ function OneWall({ param }: { param?: string }) {
             // The person's own wall: a photograph in their preview's style, every piece swappable.
             <div className="ws-scene">
               {ownStatus === "outdated" && <p className="ws-sample" role="note">Your room changed since this picture was made. Make it again from "All walls".</p>}
+              {ownStatus === "incomplete" && <p className="ws-sample" role="note">A product you picked couldn't be drawn yet, so a similar piece shows. Make it again from "All walls" to try once more.</p>}
               <LayeredWall wall={w} scene={own} />
             </div>
           ) : scene?.manifest_url && scene.assets_url ? (

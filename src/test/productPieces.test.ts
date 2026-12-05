@@ -26,7 +26,9 @@ describe("product piece keys", () => {
   it("one per product, library category and side", () => {
     expect(productKeyOf(P1, sofaKey)).toBe(`product:${P1}:sofa:0`);
     expect(parseProductKey(`product:${P1}:dchair:270`)).toEqual({ productId: P1, category: "dchair", view: 270 });
+    expect(parseProductKey(`product:${P1}:sofa:90:${P2}`)).toEqual({ productId: P1, category: "sofa", view: 90, by: P2 });
     expect(parseProductKey("sofa:curved:0")).toBeNull();
+    expect(parseProductKey(`failed:${P1}`)).toBeNull();
   });
   it("finds the product picked for each piece among its options", () => {
     const m = pickedProducts([
@@ -50,15 +52,24 @@ describe("making the pieces of a wall's picked products", () => {
     expect(r.pieces.get("lay-0")).toMatchObject({ productId: P1, key: sofaKey, name: "Velluto", pieceUrl: "signed:a/piece.png" });
     expect(r.failed).toEqual([]);
   });
-  it("makes a missing one from the 3D sketch at the product's size, and stops after an answer that would repeat", async () => {
+  it("asks first without a sketch (a piece made already costs nothing), draws the sketch only when asked to", async () => {
+    invokeAi.mockResolvedValueOnce({ data: { asset: { pieceUrl: pub("own/piece.png"), referenceUrl: pub("own/sketch.png") } }, error: null });
+    const r = await productPiecesFor(new Map([["lay-0", { productId: P1, name: "Velluto" }]]), keyFor, size);
+    expect(invokeAi).toHaveBeenCalledTimes(1);
+    expect(invokeAi.mock.calls[0][1].body).toEqual({ productId: P1, category: "sofa", view: 0 });
+    expect(r.pieces.get("lay-0")?.pieceUrl).toBe("signed:own/piece.png");
+  });
+  it("makes a missing one from the 3D sketch at the piece's size, and stops after an answer that would repeat", async () => {
+    invokeAi.mockResolvedValueOnce({ data: { needsSketch: true }, error: null });
     invokeAi.mockResolvedValueOnce({ data: { asset: { pieceUrl: pub("b/piece.png"), referenceUrl: pub("b/sketch.png") } }, error: null });
+    invokeAi.mockResolvedValueOnce({ data: { needsSketch: true }, error: null });
     invokeAi.mockResolvedValueOnce({ data: null, error: new Error("The AI account is out of credits.") });
     const picked = new Map([["lay-0", { productId: P1, name: "Velluto" }], ["lay-1", { productId: P2, name: "Arco lamp" }], ["lay-2", { productId: P2, name: "Not on this wall" }]]);
     const made: string[] = [];
     const r = await productPiecesFor(picked, keyFor, size, (n) => made.push(n));
-    expect(invokeAi).toHaveBeenCalledTimes(2);
-    expect(invokeAi.mock.calls[0][0]).toBe("make-product-piece");
-    expect(invokeAi.mock.calls[0][1].body).toMatchObject({ productId: P1, category: "sofa", view: 0, reference: "data:image/png;base64,AAAA" });
+    expect(invokeAi).toHaveBeenCalledTimes(4);
+    expect(invokeAi.mock.calls.map((c) => c[0])).toEqual(["make-product-piece", "make-product-piece", "make-product-piece", "make-product-piece"]);
+    expect(invokeAi.mock.calls[1][1].body).toMatchObject({ productId: P1, category: "sofa", view: 0, reference: "data:image/png;base64,AAAA" });
     expect(made).toEqual(["Velluto", "Arco lamp"]);
     expect(r.pieces.get("lay-0")?.pieceUrl).toBe("signed:b/piece.png");
     expect(r.failed).toEqual([{ name: "Arco lamp", reason: "The AI account is out of credits." }]);

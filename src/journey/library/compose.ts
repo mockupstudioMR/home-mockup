@@ -143,14 +143,17 @@ export function castShadow(alpha: Float32Array, W: number, H: number, kind: "sta
  * shows, front-most) says where another standing piece hides this one: a desk's top in front of the seat of the chair
  * tucked under it, a table in front of the dining chairs behind it. One drawing order can't show both ways round
  * (the chair's back is in front of the desk), so the piece loses those pixels, and its shadow image stays white on
- * every other piece (a shadow is cast on the floor, never across a piece). Its own outline elsewhere stays whole, so
- * an alternative of another shape keeps its shape. `standing(id)`: ids that are pieces (not walls, floor or rugs).
+ * every other piece (a shadow is cast on the floor, never across a piece). Only inside `within` (the piece's own
+ * whole 3D outline, Guide.alone): there another piece showing must stand in front of it. Outside it (an alternative
+ * of another shape, a real product wider than its sketch) the piece shown is behind, and the drawing order decides.
+ * `standing(id)`: ids that are pieces (not walls, floor or rugs).
  */
 export function keepOffOthers(
   piece: { colour: Rgba; alpha: Float32Array; shadow: Rgba },
   ids: { data: ArrayLike<number>; keys: string[] },
   self: string,
   standing: (id: string) => boolean,
+  within?: ArrayLike<number>,
 ): { colour: Rgba; alpha: Float32Array; shadow: Rgba } {
   const alpha = new Float32Array(piece.alpha), colour: Rgba = { ...piece.colour, data: new Uint8ClampedArray(piece.colour.data) }, shadow: Rgba = { ...piece.shadow, data: new Uint8ClampedArray(piece.shadow.data) };
   const other = ids.keys.map((k) => k !== self && standing(k));
@@ -158,7 +161,7 @@ export function keepOffOthers(
     const n = ids.data[p];
     if (!n || !other[n - 1]) continue;
     const i = p * 4;
-    if (alpha[p] >= 0.5) { alpha[p] = 0; colour.data[i] = colour.data[i + 1] = colour.data[i + 2] = 0; }
+    if (alpha[p] >= 0.5 && (!within || within[p])) { alpha[p] = 0; colour.data[i] = colour.data[i + 1] = colour.data[i + 2] = 0; }
     shadow.data[i] = shadow.data[i + 1] = shadow.data[i + 2] = 255;
   }
   return { colour, alpha, shadow };
