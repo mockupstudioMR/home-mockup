@@ -55,7 +55,16 @@ async function storageReady() {
   if (error) throw new Error(`Storage blocked: the piece library's file folder is not available (${error.message}). No picture was made.`);
 }
 
+/** The function needs a live sign-in; without one the app sends only its public key and is refused. */
+async function signedIn() {
+  const { data } = await supabase.auth.getSession();
+  if (data.session && (data.session.expires_at ?? 0) * 1000 > Date.now() + 60_000) return;
+  const { data: fresh } = await supabase.auth.refreshSession();
+  if (!fresh.session) throw new Error("You're signed out. Please sign in again as an admin. No picture was made.");
+}
+
 async function makePiece(k: LibKey, frame: string, note?: string, reference?: string) {
+  await signedIn();
   await storageReady();
   const ref = reference ?? (await renderReference(k)).image;
   const { data, error } = await invokeAi<{ imageUrl?: string; error?: string }>("make-library-piece", { body: { reference: ref, piece: pieceName(k), side: sideName(k.view), frame, note } });
