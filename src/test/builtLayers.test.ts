@@ -74,3 +74,20 @@ describe("what an edit added: the threshold follows the edit's own noise", () =>
     expect(extra).toBe(0);
   });
 });
+
+describe("what an edit added: a piece a shade darker than the floor isn't its shadow", () => {
+  // a walnut cabinet on the oak floor: about 0.8× as bright, but bluer than the oak darkened (a different wood)
+  const inCab = (x: number, y: number) => x >= 30 && x < 50 && y >= 34 && y < 50;
+  const withCab = fill((x, y) => {
+    const r = room(x, y);
+    if (inCab(x, y)) return [r[0] * 0.75, r[1] * 0.82, r[2] * 0.93];
+    return y >= 50 && y < 53 && x >= 28 && x < 52 ? r.map((v) => v * 0.6) : r; // its real shadow, the oak's own hue
+  });
+  it("keeps the cabinet whole and still leaves its shadow out", () => {
+    const m = addedByEdit(empty, withCab, region, box(0, 0, W, H));
+    let lost = 0, shadow = 0;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const p = y * W + x; if (inCab(x, y) && !m[p]) lost++; if (y >= 51 && y < 53 && m[p]) shadow++; }
+    expect(lost).toBeLessThan(20); // of 320 (a few at its corners)
+    expect(shadow).toBe(0);
+  });
+});

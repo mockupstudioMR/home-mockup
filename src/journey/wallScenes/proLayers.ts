@@ -503,14 +503,39 @@ export function addedByEdit(before: Rgba, after: Rgba, region: Float32Array, are
   }
   rim.sort((u, v) => u - v);
   const limit = rim.length >= 20 ? Math.max(16, Math.min(threshold, 2 * rim[Math.floor(rim.length * 0.9)])) : threshold;
+  // the room in the new piece's shadow: `before` evenly darkened. A piece a shade darker than the floor in a
+  // similar colour (a walnut bookcase on oak) passes that test pixel by pixel, but a shadow keeps the floor's hue:
+  // where such pixels together lean one way off the darkened floor (their mean leftover beyond the edit's noise
+  // can explain), they are the piece
+  const shade = new Uint8Array(w * h), lean = new Float32Array(w * h * 3);
   for (let y = area.y0; y < area.y1; y++) for (let x = area.x0; x < area.x1; x++) {
     const p = y * w + x;
     if (near[p] < 0 || near[p] <= limit) continue;
-    if (shaded(after, before, p) <= 2 * SHADED_ROOM) continue; // the room in the new piece's shadow
+    if (shaded(after, before, p) <= 2 * SHADED_ROOM) {
+      shade[p] = 1;
+      const i = p * 4, k = (a[i] * b[i] + a[i + 1] * b[i + 1] + a[i + 2] * b[i + 2]) / (b[i] * b[i] + b[i + 1] * b[i + 1] + b[i + 2] * b[i + 2]);
+      for (let c = 0; c < 3; c++) lean[p * 3 + c] = a[i + c] - k * b[i + c];
+      continue;
+    }
     out[p] = 1;
+  }
+  const R = 3;
+  for (let y = area.y0; y < area.y1; y++) for (let x = area.x0; x < area.x1; x++) {
+    const p = y * w + x;
+    if (!shade[p]) continue;
+    const sum = [0, 0, 0];
+    let n = 0;
+    for (let yy = Math.max(area.y0, y - R); yy < Math.min(area.y1, y + R + 1); yy++) for (let xx = Math.max(area.x0, x - R); xx < Math.min(area.x1, x + R + 1); xx++) {
+      const q = yy * w + xx;
+      if (!shade[q]) continue;
+      n++;
+      for (let c = 0; c < 3; c++) sum[c] += lean[q * 3 + c];
+    }
+    if (n >= 12 && Math.max(...sum.map((v) => Math.abs(v / n))) > HUE_LEAN) out[p] = 1;
   }
   return out;
 }
+const HUE_LEAN = 6;
 
 /** `before` with `after` copied in where `region` (0–1) is set: one more piece in the picture, the rest untouched. */
 export function pasteRegion(before: Rgba, after: Rgba, region: Float32Array): Rgba {
