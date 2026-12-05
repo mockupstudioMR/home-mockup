@@ -135,6 +135,7 @@ function RoomPictures() {
                     {k.err && <small role="alert">{k.err}</small>}
                     {w !== "room" && !running && (<>
                       {/* walls are made from the piece library by default; the other two ways stay as tests */}
+                      <button type="button" className="link-btn" onClick={() => start([w], "library")}>Remake from the piece library</button>
                       <button type="button" className="link-btn" onClick={() => start([w], "built")}>Remake with the new layers (test)</button>
                       <button type="button" className="link-btn" onClick={() => start([w], "taken-apart")}>Make from one AI photo (old way, test)</button>
                     </>)}
