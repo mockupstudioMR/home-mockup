@@ -380,9 +380,10 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
       const url = o.product ? o.product.pieceUrl : lib.get(keyOf(o.key))!.pieceUrl;
       const src = piecePx.get(url) ?? (await pixels(url));
       piecePx.set(url, src);
-      // stretched to the piece's own outline box (its 3D box is larger for a rounded piece)
+      // stretched to the piece's own outline box (its 3D box is larger for a rounded piece), its rows and columns
+      // lined up with the piece's whole outline in the 3D room (a table's top and legs where the room has them)
       const target = exactBox((guide.outlines?.[it.id] ?? guide.boxes[it.id]) as PctBox, W, H);
-      const placed = placePiece(src, target, W, H);
+      const placed = placePiece(src, target, W, H, false, guide.alone?.[it.id]);
       const p = pieceModels.get(it.id)!;
       const kind = p.category === "rug" ? "flat" : "standing";
       const whole = { alpha: placed.alpha, colour: o.product ? placed.colour : recolour(placed.colour, placed.alpha, o.colour), shadow: castShadow(placed.alpha, W, H, kind) };

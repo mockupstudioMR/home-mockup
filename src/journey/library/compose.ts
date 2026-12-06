@@ -27,22 +27,102 @@ export function exactBox(b: [number, number, number, number], W: number, H: numb
   };
 }
 
+/** A 0–1 profile resampled to n bins (each bin the mean of what it covers). */
+function resample(p: ArrayLike<number>, n: number): Float32Array {
+  const out = new Float32Array(n), m = p.length;
+  for (let k = 0; k < n; k++) {
+    const a = (k * m) / n, b = ((k + 1) * m) / n;
+    let s = 0, w = 0;
+    for (let j = Math.floor(a); j < Math.ceil(b) && j < m; j++) { const c = Math.min(b, j + 1) - Math.max(a, j); s += p[j] * c; w += c; }
+    out[k] = w ? s / w : 0;
+  }
+  return out;
+}
+
+/**
+ * A monotone map from the target's axis to the source's (both 0–1) that lines up their fill profiles (how much of
+ * each row or column the piece covers): a dynamic time warp kept close to the straight stretch, so a table's top
+ * lands on the 3D room's top and its legs on its legs, while a profile with no clear match stays stretched evenly.
+ */
+export function alignProfiles(target: ArrayLike<number>, source: ArrayLike<number>, n = 160): (t: number) => number {
+  const T = resample(target, n), S = resample(source, n);
+  const LEAN = 0.6, STEP = 0.01; // cost per bin off the diagonal (as a share of the axis) and per non-diagonal step
+  const D = new Float32Array(n * n), from = new Uint8Array(n * n);
+  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+    const c = Math.abs(T[i] - S[j]) + (LEAN * Math.abs(i - j)) / n;
+    if (!i && !j) { D[0] = c; continue; }
+    let best = Infinity, f = 0;
+    if (i && j && D[(i - 1) * n + j - 1] < best) { best = D[(i - 1) * n + j - 1]; f = 0; }
+    if (i && D[(i - 1) * n + j] + STEP < best) { best = D[(i - 1) * n + j] + STEP; f = 1; }
+    if (j && D[i * n + j - 1] + STEP < best) { best = D[i * n + j - 1] + STEP; f = 2; }
+    D[i * n + j] = c + best; from[i * n + j] = f;
+  }
+  // back along the path: each target bin reads the mean of the source bins matched to it
+  const sum = new Float32Array(n), cnt = new Float32Array(n);
+  for (let i = n - 1, j = n - 1; ; ) {
+    sum[i] += j; cnt[i]++;
+    if (!i && !j) break;
+    const f = from[i * n + j];
+    if (f === 0) { i--; j--; } else if (f === 1) i--; else j--;
+  }
+  const g = Array.from(sum, (s, i) => (s / cnt[i] + 0.5) / n);
+  return (t: number) => {
+    const f = t * n - 0.5;
+    if (f <= 0) return Math.max(0, g[0] + f / n);
+    if (f >= n - 1) return Math.min(1, g[n - 1] + (f - (n - 1)) / n);
+    const k = Math.floor(f), w = f - k;
+    return g[k] * (1 - w) + g[k + 1] * w;
+  };
+}
+
+/**
+ * How a ready-made piece's rows and columns line up with the piece's own shape in the 3D room (`shape`: its whole
+ * outline at this camera, 1 where it is, W × H): the library piece is the type's sample at its typical size and the
+ * library camera's angle, so stretched evenly to another size or angle its top comes out too thick or thin and its
+ * legs off their place. Null when the shape has nothing in the target box.
+ */
+function fitToShape(piece: Rgba, src: PxBox, shape: ArrayLike<number>, target: PxBox, W: number, H: number, flip: boolean): { gx: (t: number) => number; gy: (t: number) => number } | null {
+  const tx0 = Math.max(0, target.x0), ty0 = Math.max(0, target.y0), tx1 = Math.min(W, target.x1), ty1 = Math.min(H, target.y1);
+  const tw = tx1 - tx0, th = ty1 - ty0;
+  if (tw < 4 || th < 4) return null;
+  const rowT = new Float32Array(th), colT = new Float32Array(tw);
+  let on = 0;
+  for (let y = ty0; y < ty1; y++) for (let x = tx0; x < tx1; x++) if (shape[y * W + x]) { rowT[y - ty0]++; colT[flip ? tx1 - 1 - x : x - tx0]++; on++; }
+  if (on < 16) return null;
+  for (let k = 0; k < th; k++) rowT[k] /= tw;
+  for (let k = 0; k < tw; k++) colT[k] /= th;
+  const sw = src.x1 - src.x0, sh = src.y1 - src.y0;
+  const rowS = new Float32Array(sh), colS = new Float32Array(sw);
+  for (let y = src.y0; y < src.y1; y++) for (let x = src.x0; x < src.x1; x++) if (piece.data[(y * piece.width + x) * 4 + 3] >= 128) { rowS[y - src.y0]++; colS[x - src.x0]++; }
+  for (let k = 0; k < sh; k++) rowS[k] /= sw;
+  for (let k = 0; k < sw; k++) colS[k] /= sh;
+  return { gx: alignProfiles(colT, colS), gy: alignProfiles(rowT, rowS) };
+}
+
 /**
  * The piece (a transparent picture) drawn into `target` on a W × H canvas: its opaque box stretched to the target
  * box (the piece's 3D box seen by the same camera: only its size changes). Bilinear, so edges stay smooth; a pixel
  * is the piece from half alpha on. Returns the piece on black and where it is (0–1).
  */
-export function placePiece(piece: Rgba, target: PxBox, W: number, H: number, flip = false): { colour: Rgba; alpha: Float32Array } {
+export function placePiece(piece: Rgba, target: PxBox, W: number, H: number, flip = false, shape?: ArrayLike<number>): { colour: Rgba; alpha: Float32Array } {
   const colour: Rgba = { data: new Uint8ClampedArray(W * H * 4), width: W, height: H };
   const alpha = new Float32Array(W * H);
   for (let i = 3; i < colour.data.length; i += 4) colour.data[i] = 255;
   const src = opaqueBox(piece);
   if (!src) return { colour, alpha };
-  const sx = (src.x1 - src.x0) / Math.max(1, target.x1 - target.x0), sy = (src.y1 - src.y0) / Math.max(1, target.y1 - target.y0);
+  const tw = Math.max(1, target.x1 - target.x0), th = Math.max(1, target.y1 - target.y0);
   const d = piece.data, pw = piece.width;
   const at = (x: number, y: number, c: number) => d[(Math.min(piece.height - 1, Math.max(0, y)) * pw + Math.min(pw - 1, Math.max(0, x))) * 4 + c];
+  // where each target row / column reads the piece from (0–1 of its opaque box): straight across, or matched to the
+  // piece's shape in the 3D room (its top, legs, seat where the 3D room has them)
+  let gx = (t: number) => t, gy = (t: number) => t;
+  if (shape) {
+    const fit = fitToShape(piece, src, shape, target, W, H, flip);
+    if (fit) { gx = fit.gx; gy = fit.gy; }
+  }
   for (let y = Math.max(0, target.y0); y < Math.min(H, target.y1); y++) for (let x = Math.max(0, target.x0); x < Math.min(W, target.x1); x++) {
-    const u = (flip ? target.x1 - 1 - x + 0.5 : x - target.x0 + 0.5) * sx + src.x0 - 0.5, v = (y - target.y0 + 0.5) * sy + src.y0 - 0.5;
+    const tx = (flip ? target.x1 - 1 - x + 0.5 : x - target.x0 + 0.5) / tw, ty = (y - target.y0 + 0.5) / th;
+    const u = gx(tx) * (src.x1 - src.x0) + src.x0 - 0.5, v = gy(ty) * (src.y1 - src.y0) + src.y0 - 0.5;
     const ux = Math.floor(u), vy = Math.floor(v), fx = u - ux, fy = v - vy;
     const px = (c: number) => (at(ux, vy, c) * (1 - fx) + at(ux + 1, vy, c) * fx) * (1 - fy) + (at(ux, vy + 1, c) * (1 - fx) + at(ux + 1, vy + 1, c) * fx) * fy;
     const a = px(3) / 255;
