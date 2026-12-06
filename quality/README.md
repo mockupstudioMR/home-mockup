@@ -32,7 +32,7 @@ holds for the library score.
 
 The **"library" method** (the default for walls, runner.ts `fromTheLibrary`, and how a shop product picked in step 5
 shows) is measured too, as its own score with its own baseline: the empty room, then every piece a ready-made piece
-stretched to its outline box at the library camera (`exactBox` of `Guide.outlines`, `placePiece`), kept off the
+stretched to its outline box at the library camera (`exactBox` of `Guide.outlines`, `placePiece`), its rows and columns lined up with the piece's whole 3D outline (`Guide.alone`), kept off the
 pieces in front of it (`keepOffOthers`, from the 3D room's id render), its shadow drawn from its outline
 (`castShadow`). The ready-made piece is the library's sample piece of its kind and style at its typical size
 (`sampleRoom`, the sketch the AI makes real), or for a picked shop product the sketch at the room piece's own size

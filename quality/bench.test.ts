@@ -65,7 +65,7 @@ it("layer quality does not get worse", () => {
     `| Metric | All walls |`, `|---|---|`, ...keys.map((k) => `| ${k} | ${f1(b.metrics[k])} |`), "", ...table(bWalls),
     "", "Pictures: `quality/results/images/built/<room>-<wall>.png`.", "",
     `## The "library" method (the default for walls, and how picked shop products show): **${f1(l.score)} / 100**`, "",
-    "Every piece a ready-made piece (runner.ts `fromTheLibrary`): the library's sample piece of its kind at its typical size, or for a picked shop product a sketch at its real size, stretched to the piece's outline box at the library camera (`placePiece`), kept off the pieces in front of it (`keepOffOthers`), its shadow drawn from its outline (`castShadow`). Ideal pieces (the AI's own drift isn't measured), never recoloured. Scored on its own, with its own baseline.", "",
+    "Every piece a ready-made piece (runner.ts `fromTheLibrary`): the library's sample piece of its kind at its typical size, or for a picked shop product a sketch at its real size, stretched to the piece's outline box at the library camera and lined up with its whole 3D outline (`placePiece`), kept off the pieces in front of it (`keepOffOthers`), its shadow drawn from its outline (`castShadow`). Ideal pieces (the AI's own drift isn't measured), never recoloured. Scored on its own, with its own baseline.", "",
     `| Metric | All walls |`, `|---|---|`, ...keys.map((k) => `| ${k} | ${f1(l.metrics[k])} |`), "", ...table(lWalls),
     "", "Pictures: `quality/results/images/library/<room>-<wall>.png`.", "",
   ].join("\n");
