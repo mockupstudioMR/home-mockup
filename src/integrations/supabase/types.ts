@@ -4128,6 +4128,61 @@ export type Database = {
           },
         ]
       }
+      showroom_scenes: {
+        Row: {
+          assets_url: string
+          created_at: string
+          id: string
+          layout_id: string
+          manifest_url: string
+          project_id: string
+          room_id: string
+          status: string
+          version: number
+          view: string
+        }
+        ComputedFields: never
+        Insert: {
+          assets_url: string
+          created_at?: string
+          id?: string
+          layout_id: string
+          manifest_url: string
+          project_id: string
+          room_id: string
+          status?: string
+          version?: number
+          view: string
+        }
+        Update: {
+          assets_url?: string
+          created_at?: string
+          id?: string
+          layout_id?: string
+          manifest_url?: string
+          project_id?: string
+          room_id?: string
+          status?: string
+          version?: number
+          view?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "showroom_scenes_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "projects"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "showroom_scenes_room_id_fkey"
+            columns: ["room_id"]
+            isOneToOne: false
+            referencedRelation: "rooms"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       signal_weights: {
         Row: {
           signal: Database["public"]["Enums"]["combination_signal"]

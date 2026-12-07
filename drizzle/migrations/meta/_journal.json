@@ -183,6 +183,13 @@
       "when": 1796662090501,
       "tag": "0025_cms_content_signed_in_reads",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1796666690904,
+      "tag": "0026_showroom_scenes",
+      "breakpoints": true
     }
   ]
 }
