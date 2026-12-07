@@ -8,7 +8,7 @@ const web = (pages: Record<string, () => Response>) => {
   const f = (async (u: string) => { asked.push(u); const p = pages[u]; return p ? p() : new Response("no", { status: 404 }); }) as unknown as typeof fetch;
   return { f, asked };
 };
-const image = (type = "image/png", body: Uint8Array = png, length?: number) => () => new Response(body, { status: 200, headers: { "content-type": type, ...(length ? { "content-length": String(length) } : {}) } });
+const image = (type = "image/png", body: Uint8Array = png, length?: number) => () => new Response(body as BodyInit, { status: 200, headers: { "content-type": type, ...(length ? { "content-length": String(length) } : {}) } });
 const redirect = (to: string) => () => new Response(null, { status: 302, headers: { location: to } });
 
 describe("product photos fetched on the server, safely", () => {
