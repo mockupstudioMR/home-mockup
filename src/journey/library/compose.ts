@@ -331,7 +331,10 @@ export function keepOffOthers(
     if (!n || !other[n - 1]) continue;
     const i = p * 4;
     if (alpha[p] >= 0.5 && (!within || within[p])) { alpha[p] = 0; colour.data[i] = colour.data[i + 1] = colour.data[i + 2] = 0; }
-    shadow.data[i] = shadow.data[i + 1] = shadow.data[i + 2] = 255;
+    // its cast shadow never falls across another piece; but where the piece keeps its own pixels (outside its 3D
+    // outline: a real piece taller or wider than its sketch) its shadow image stays black, or lighten would mix it
+    // with whatever is drawn under it (the piece behind, the wall: a patchy, see-through piece)
+    if (alpha[p] < 0.5) shadow.data[i] = shadow.data[i + 1] = shadow.data[i + 2] = 255;
   }
   return { colour, alpha, shadow };
 }

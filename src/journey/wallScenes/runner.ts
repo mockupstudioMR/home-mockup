@@ -330,6 +330,8 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
   let built: Built | undefined;
   const leftOut: string[] = [];
   let strays = "";
+  /** Where each option of each item comes from (by item id, option by option), for the manifest. */
+  const sources = new Map<string, string[]>();
   let productsMissing: { name: string; reason: string; permanent?: boolean }[] = [];
   if (method === "built" && wall !== "room" && guide.ids) {
     built = await buildUp();
@@ -420,15 +422,33 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
       const whole = { alpha: placed.alpha, colour: o.product ? placed.colour : recolour(placed.colour, placed.alpha, o.colour), shadow: castShadow(placed.alpha, W, H, kind) };
       // off the pieces in front of it (a desk's top before the chair tucked under it), as the 3D room shows them
       const { alpha, colour, shadow } = guide.ids && kind === "standing" ? keepOffOthers(whole, guide.ids, it.id, isStanding, guide.alone?.[it.id]) : whole;
-      let n = 0, x0 = W, y0 = H, x1 = 0, y1 = 0;
-      for (let q = 0; q < alpha.length; q++) if (alpha[q]) { n++; const x = q % W, y = (q - x) / W; x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x + 1); y1 = Math.max(y1, y + 1); }
-      return { alpha, colour, shadow, box: n ? { x0, y0, x1, y1 } : target, cover: n ? 1 : 0, clipped: false };
+      let n = 0, x0 = W, y0 = H, x1 = 0, y1 = 0, black = 0;
+      for (let q = 0; q < alpha.length; q++) if (alpha[q]) {
+        n++; const x = q % W, y = (q - x) / W; x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x + 1); y1 = Math.max(y1, y + 1);
+        if (Math.max(colour.data[q * 4], colour.data[q * 4 + 1], colour.data[q * 4 + 2]) <= 10) black++;
+      }
+      // a piece that would show as nothing, or as a flat black block (its picture is black where it should be the
+      // piece: a backdrop that isn't see-through, a failed picture), is not drawn: it is left out and listed
+      if (!n) throw new Error(`${it.title}: nothing of it is left to draw`);
+      if (black > n * 0.6) throw new Error(`${it.title}: its picture comes out as a black block (remake it in Admin › Piece library)`);
+      return { alpha, colour, shadow, box: { x0, y0, x1, y1 }, cover: 1, clipped: false };
     };
+    // where every option of every piece comes from, kept in the wall's manifest (shown step by step on the walls screen)
+    const sourceOf = (o: LibOption) => (o.product ? `shop product ${o.product.productId}: its own piece, not recoloured` : `piece library ${keyOf(o.key)}, recoloured ${o.colour}`);
+    for (const [id, opts] of choice) sources.set(id, opts.map(sourceOf));
     const mains = new Map<string, Added>();
     let photo = plate;
     for (const [k, it] of order.entries()) {
       report({ wall, step: `Placing ${it.title.toLowerCase()} (${k + 1} of ${order.length})`, done, total });
-      const piece = await make(it, choice.get(it.id)![0]);
+      let piece: ProPiece;
+      try { piece = await make(it, choice.get(it.id)![0]); } catch (e) {
+        if (stopped()) throw e;
+        // left out (listed under the wall) rather than drawn broken or failing the whole wall
+        leftOut.push(`${it.title} (${(e as Error).message.replace(`${it.title}: `, "")})`);
+        const i = items.indexOf(it);
+        if (i >= 0) items.splice(i, 1);
+        continue;
+      }
       photo = drawPro(photo, piece);
       mains.set(it.id, { px: photo, piece });
     }
@@ -691,11 +711,15 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
     const NOTE = "Only the main option for now: its alternatives didn't fit the photo. Make the wall again to try once more.";
     for (const item of items) {
       const kind = kindOf(item), at = placed.get(item.id), name = item.id.replace(/[^a-zA-Z0-9_-]/g, "-");
-      const ok: (Made & { name: string })[] = [];
+      const ok: (Made & { name: string; alt: number })[] = [];
       item.alts.forEach((a, i) => {
         const r = made[proJobs.findIndex((j) => j.item === item && j.alt === i)];
-        if (r?.status === "fulfilled") ok.push({ ...(r.value as Made), name: a.name });
+        if (r?.status === "fulfilled") ok.push({ ...(r.value as Made), name: a.name, alt: i });
       });
+      /** Where option `i` of this item (0 = its main one, else alternative i - 1) comes from, in plain words. */
+      const sourceFor = (i: number) => sources.get(item.id)?.[i] ?? (item.id === "walls" ? (i === 0 ? "the empty room (AI picture), its wall repainted white (no AI)" : "the wall repainted (no AI)")
+        : item.id === "floor" ? (i === 0 ? "the empty room's own floor (AI picture)" : fromLibrary ? "drawn by the 3D room, in the empty room's light (no AI)" : "AI edit of the empty room")
+        : pieceIds.has(item.id) ? (i === 0 ? (built ? "added to the empty room by an AI edit" : "cut out of the AI photo") : "AI edit") : (i === 0 ? "the empty room (AI picture)" : "AI edit"));
       const box = guide.boxes[item.id] as PctBox;
       const order = ORDER[item.id] ?? (item.id.startsWith("window-") ? 4 : at?.zOrder ?? 10);
       const hotspot = { id: name, title: item.title, visible: true, position: at?.hotspot ?? (({ x0, y0, x1, y1 }) => ({ x: Math.round((x0 + x1) / 2), y: Math.round((y0 + y1) / 2) }))(pxBox(box, W, H, 0)) };
@@ -707,7 +731,7 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
         const main = built ? built.mains.get(item.id)?.piece ?? null : bm ? proPiece(base, plate, bm, pxBox(box, W, H, 0.03), mArea, othersOf(item.id), notPiece(base, bm, item.id, mArea, baseWall ??= wallOf(base))) : null;
         // never a gap where a piece stood: if one can't be cut, the whole wall uses the cut-outs over the photo
         if (!main || main.cover < 0.05) return giveUp(`${item.title} couldn't be cut out of the photo`);
-        const variants = [{ px: base, piece: main, name: item.mainName }, ...ok.filter((o) => o.piece).map((o) => ({ px: o.px, piece: o.piece!, name: o.name }))];
+        const variants = [{ px: base, piece: main, name: item.mainName, from: sourceFor(0) }, ...ok.filter((o) => o.piece).map((o) => ({ px: o.px, piece: o.piece!, name: o.name, from: sourceFor(o.alt + 1) }))];
         const colours: string[] = [], shadows: string[] = [], thumbs: string[] = [];
         for (const [i, v] of variants.entries()) {
           shadows.push(await up.put(`${name}-${i + 1}-shadow.webp`, await toBlob(v.piece.shadow, "image/webp"), "image/webp"));
@@ -715,7 +739,7 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
           thumbs.push(await up.put(`${name}-${i + 1}-thumb.jpg`, await toBlob(v.px, "image/jpeg", thumbArea, 260), "image/jpeg"));
         }
         if (variants.length < 2 && !item.note) skipped.push(item.title);
-        layers[name] = { title: item.title, group: item.group, order, visible: true, blend: "pro", variations: colours, shadows, shadow: shadows[0], thumbnails: thumbs, variationNames: variants.map((v) => v.name), ...(variants.length < 2 ? { note: item.note ?? NOTE } : {}), hotspot };
+        layers[name] = { title: item.title, group: item.group, order, visible: true, blend: "pro", variations: colours, shadows, shadow: shadows[0], thumbnails: thumbs, variationNames: variants.map((v) => v.name), sources: variants.map((v) => v.from), ...(variants.length < 2 ? { note: item.note ?? NOTE } : {}), hotspot };
         assets[item.id] = { variations: colours, thumbnails: thumbs, names: variants.map((v) => v.name) };
         saved.push({ id: item.id, title: item.title, names: variants.map((v) => v.name) });
         continue;
@@ -735,7 +759,7 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
           thumbs.push(await up.put(`${name}-${i + 2}-thumb.jpg`, await toBlob(composite(room, p.layer), "image/jpeg", thumbArea, 260), "image/jpeg"));
         }
         const names = [asWhite.mainName, ...painted.map((p) => p.name)];
-        layers[name] = { title: item.title, group: item.group, order, visible: true, blend: "pro", variations: urls, shadows, shadow: shadows[0], thumbnails: thumbs, variationNames: names, hotspot };
+        layers[name] = { title: item.title, group: item.group, order, visible: true, blend: "pro", variations: urls, shadows, shadow: shadows[0], thumbnails: thumbs, variationNames: names, sources: names.map((_, i) => sourceFor(i)), hotspot };
         assets[item.id] = { variations: urls, thumbnails: thumbs, names };
         saved.push({ id: item.id, title: item.title, names });
         continue;
@@ -757,13 +781,13 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
         thumbs.push(await up.put(`${name}-${i + 2}-thumb.jpg`, await toBlob(o.px, "image/jpeg", thumbArea, 260), "image/jpeg"));
       }
       const names = [item.mainName, ...ok.map((o) => o.name)];
-      layers[name] = { title: item.title, group: item.group, order, visible: true, blend: "pro", variations: urls, shadows, shadow: shadows[0], thumbnails: thumbs, variationNames: names, ...(ok.length ? {} : { note: item.note ?? NOTE }), hotspot };
+      layers[name] = { title: item.title, group: item.group, order, visible: true, blend: "pro", variations: urls, shadows, shadow: shadows[0], thumbnails: thumbs, variationNames: names, sources: [sourceFor(0), ...ok.map((o) => sourceFor(o.alt + 1))], ...(ok.length ? {} : { note: item.note ?? NOTE }), hotspot };
       assets[item.id] = { variations: urls, thumbnails: thumbs, names };
       saved.push({ id: item.id, title: item.title, names });
     }
     if (!Object.keys(layers).length) return giveUp("nothing on this wall could be made into a layer");
     const composition = { preset: canvas.preset, pxPerCm: canvas.pxPerCm, wall: { lengthCm: canvas.lengthCm, heightCm: canvas.heightCm, x: canvas.wallX, y: canvas.wallY }, items: comp.items };
-    const manifest = { mode: "pro", background: emptyUrl, photo: background, imageSize: { width: W, height: H }, layers, hotspots: spots, composition, enhancements: { brightness: 100, contrast: 100, saturation: 100 } };
+    const manifest = { mode: "pro", method: fromLibrary ? "library" : built ? "built" : "taken-apart", background: emptyUrl, photo: background, imageSize: { width: W, height: H }, layers, hotspots: spots, composition, enhancements: { brightness: 100, contrast: 100, saturation: 100 } };
     const manifestUrl = await up.put("manifest.json", new Blob([JSON.stringify(manifest)], { type: "application/json" }), "application/json");
     if (wall !== "room") void saveComposition(s, comp, { sceneKey: key, guideUrl, background: plateUrl, manifestUrl, assets });
     tick("Done");

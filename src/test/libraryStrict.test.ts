@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { strayThings } from "@/journey/wallScenes/strays";
 import { floorFromPattern, floorOptionFor } from "@/journey/wallScenes/floorOptions";
 import { libraryChoices } from "@/journey/library/choose";
+import { castShadow, keepOffOthers } from "@/journey/library/compose";
 import type { Rgba } from "@/journey/wallScenes/layers";
 import type { WallItem } from "@/journey/wallScenes/items";
 
@@ -80,5 +81,22 @@ describe("library walls: only library pieces", () => {
     const r = libraryChoices(items, { pieces: [], extras: [], palette: [] } as never, "A", new Map());
     expect(items).toEqual([]);
     expect(r.leftOut).toEqual(["Wall decor"]);
+  });
+});
+
+describe("keepOffOthers: a piece is never see-through", () => {
+  it("keeps its shadow image black wherever it keeps its own pixels, white only where it gave them up", () => {
+    const w = 20, h = 10, alpha = new Float32Array(w * h);
+    for (let y = 2; y < 8; y++) for (let x = 2; x < 18; x++) alpha[y * w + x] = 1;
+    const colour: Rgba = { data: new Uint8ClampedArray(w * h * 4).fill(200), width: w, height: h };
+    // the 3D room: another piece (2) shows over x 10–20; the sofa's own 3D outline only reaches x 14
+    const ids = { data: Uint16Array.from({ length: w * h }, (_, p) => (p % w >= 10 ? 2 : 1)), keys: ["sofa", "table"] };
+    const within = Uint8Array.from({ length: w * h }, (_, p) => (p % w < 14 ? 1 : 0));
+    const out = keepOffOthers({ alpha, colour, shadow: castShadow(alpha, w, h) }, ids, "sofa", () => true, within);
+    const at = (x: number, y: number) => out.shadow.data[(y * w + x) * 4];
+    expect(out.alpha[5 * w + 12]).toBe(0); // inside its outline, behind the table: given up
+    expect(at(12, 5)).toBe(255);
+    expect(out.alpha[5 * w + 16]).toBe(1); // outside its 3D outline: kept (a real piece wider than its sketch)
+    expect(at(16, 5)).toBe(0); // and blacked out under it, so nothing shows through
   });
 });

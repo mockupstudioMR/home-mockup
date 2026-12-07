@@ -52,7 +52,9 @@ describe("a placed library piece kept off the pieces in front of it", () => {
     const inside = keepOffOthers({ ...placed, shadow }, { data: Uint16Array.from(ids.data, (v, p) => (Math.floor(p / W) === 19 && v === 2 ? 1 : v)), keys: ids.keys }, "chair", (id) => id === "desk" || id === "chair", within);
     expect(inside.alpha[19 * W + 30]).toBe(0); // inside its outline, the desk in front: kept off it
     expect(inside.alpha[21 * W + 30]).toBe(1); // outside its outline: the desk is behind, the order decides
-    expect(inside.shadow.data[(21 * W + 30) * 4]).toBe(255); // its shadow still never darkens the desk
+    // and its shadow image black there: the chair covers the desk behind it (a white shadow image left the chair
+    // see-through, lighten mixing in the desk under it)
+    expect(inside.shadow.data[(21 * W + 30) * 4]).toBe(0);
   });
   it("changes nothing where no other piece stands", () => {
     const none = keepOffOthers({ ...placed, shadow }, { data: new Uint16Array(W * H), keys: [] }, "chair", () => true);

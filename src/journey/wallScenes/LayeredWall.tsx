@@ -30,8 +30,10 @@ type Layer = {
   /** One shadow image per variation, multiplied under the piece. "pro": the piece is on black and drawn with
    *  lighten, as Generator PRO does; "shadow" (pictures of version 13–14): the piece is laid on normally. */
   blend?: "pro" | "shadow"; shadows?: string[];
+  /** Where each option comes from, in plain words (piece library, shop product, AI edit…): walls made from 7 Dec 2026. */
+  sources?: string[];
 };
-type Manifest = { mode?: "pro"; background: string; imageSize: { width: number; height: number }; layers: Record<string, Layer>; hotspots?: Record<string, Layer> };
+type Manifest = { mode?: "pro"; method?: string; background: string; imageSize: { width: number; height: number }; layers: Record<string, Layer>; hotspots?: Record<string, Layer> };
 
 const cache = new Map<string, Promise<Manifest>>();
 function loadManifest(url: string) {
@@ -50,6 +52,7 @@ export function LayeredWall({ wall, scene }: { wall: Pic; scene: WallScene }) {
   const [err, setErr] = useState("");
   const [open, setOpen] = useState<string | null>(null);
   const [hide, setHide] = useState(false);
+  const [steps, setSteps] = useState(false);
   useEffect(() => {
     let live = true;
     setM(null); setErr("");
@@ -123,10 +126,12 @@ export function LayeredWall({ wall, scene }: { wall: Pic; scene: WallScene }) {
         </div>
         <div className="lw-tools">
           <button type="button" className="lw-tab" aria-pressed={hide} onClick={() => setHide(!hide)}>{hide ? "Show dots" : "Hide dots"}</button>
+          <button type="button" className="lw-tab" aria-pressed={steps} onClick={() => setSteps(!steps)}>{steps ? "Hide step by step" : "Step by step"}</button>
           <ConfirmButton wall={wall} sceneUrl={scene.manifestUrl ?? ""} m={m} layers={shown} at={at} picks={picks} done={same} />
           {changed > 0 && <button type="button" className="lw-tab" onClick={backToPreview}>Back to my preview</button>}
         </div>
       </div>
+      {steps && <StepByStep m={m} layers={shown} at={at} />}
       {open && cur && !cur.variations.length && (
         <div className="lw-opts" role="note" aria-label={cur.title}>
           <p className="p"><b>{cur.title}</b>{cur.variationNames?.[0] ? ` · ${cur.variationNames[0]}` : ""}. {cur.note}</p>
@@ -268,4 +273,97 @@ async function flatten(m: Manifest, layers: [string, Layer][], at: (n: string, l
   const url = await storeDesignImage(c.toDataURL("image/jpeg", 0.9));
   if (!/^https:/.test(url)) throw new Error("upload");
   return url;
+}
+
+/* ---------- step by step: how the wall is drawn, layer by layer, and what looks wrong ---------- */
+
+type Check = { title: string; order: number; option: string; from: string; shadowUrl?: string; colourUrl: string; loaded: boolean; cover: number; black: number; seeThrough: number; over: string[] };
+
+/** A picture's pixels at a small size (the checks don't need more). */
+function smallPixels(im: HTMLImageElement, w: number, h: number) {
+  const c = document.createElement("canvas"); c.width = w; c.height = h;
+  const g = c.getContext("2d")!;
+  g.drawImage(im, 0, 0, w, h);
+  return g.getImageData(0, 0, w, h).data;
+}
+
+/**
+ * What each layer brings, in drawing order: its shadow image (black = the piece, grey = its cast shadow), its colour
+ * image (the piece on black), the wall after it is drawn, where it comes from, and three checks:
+ * a black block (the piece's area is black in its colour image), see-through parts (piece pixels its shadow image
+ * doesn't black out first: lighten then mixes in whatever is under it), and which earlier layers it covers (the one
+ * drawn later shows: if that piece stands behind, the order is wrong).
+ */
+function StepByStep({ m, layers, at }: { m: Manifest; layers: [string, Layer][]; at: (n: string, l: Layer) => number }) {
+  const [rows, setRows] = useState<Check[] | null>(null);
+  const [pics, setPics] = useState<string[]>([]);
+  const key = JSON.stringify(layers.map(([n, l]) => [n, at(n, l)]));
+  useEffect(() => {
+    let live = true;
+    (async () => {
+      const { width: W, height: H } = m.imageSize, w = 240, h = Math.max(1, Math.round((240 * H) / W));
+      const sorted = [...layers].sort((a, b) => drawOrder(...a) - drawOrder(...b));
+      const checks: Check[] = [], areas: { title: string; area: Uint8Array }[] = [], shots: string[] = [];
+      const c = document.createElement("canvas"); c.width = W; c.height = H;
+      const g = c.getContext("2d")!;
+      const bg = await picture(m.background);
+      if (bg) g.drawImage(bg, 0, 0, W, H);
+      const snap = () => { const t = document.createElement("canvas"); t.width = 360; t.height = Math.round((360 * H) / W); t.getContext("2d")!.drawImage(c, 0, 0, t.width, t.height); return t.toDataURL("image/jpeg", 0.8); };
+      shots.push(snap());
+      for (const [n, l] of sorted) {
+        const i = at(n, l), shadowUrl = l.shadows?.length ? l.shadows[Math.min(i, l.shadows.length - 1)] : undefined;
+        const [shadow, colour] = await Promise.all([shadowUrl ? picture(shadowUrl) : null, picture(l.variations[i])]);
+        const row: Check = { title: l.title, order: drawOrder(n, l), option: l.variationNames?.[i] ?? `Option ${i + 1}`, from: l.sources?.[i] ?? (m.method ? "" : "not recorded (wall made before 7 Dec 2026)"), shadowUrl, colourUrl: l.variations[i], loaded: !!colour, cover: 0, black: 0, seeThrough: 0, over: [] };
+        if (colour) {
+          if (shadow) { g.globalCompositeOperation = "multiply"; g.drawImage(shadow, 0, 0, W, H); }
+          g.globalCompositeOperation = l.blend === "pro" ? "lighten" : "source-over";
+          g.drawImage(colour, 0, 0, W, H);
+          g.globalCompositeOperation = "source-over";
+          const cp = smallPixels(colour, w, h), sp = shadow ? smallPixels(shadow, w, h) : null, area = new Uint8Array(w * h);
+          let piece = 0, black = 0, lit = 0, open = 0;
+          for (let p = 0; p < w * h; p++) {
+            const lightest = Math.max(cp[p * 4], cp[p * 4 + 1], cp[p * 4 + 2]), isPiece = sp ? sp[p * 4] < 40 : cp[p * 4 + 3] > 128 && lightest > 10;
+            if (isPiece) { piece++; area[p] = 1; if (lightest <= 10) black++; }
+            if (sp && lightest > 10) { lit++; if (sp[p * 4] > 200) open++; }
+          }
+          row.cover = piece / (w * h); row.black = piece ? black / piece : 0; row.seeThrough = lit ? open / lit : 0;
+          if (l.group !== "walls" && l.group !== "floor") {
+            for (const a of areas) { let both = 0; for (let p = 0; p < w * h; p++) if (area[p] && a.area[p]) both++; if (both > w * h * 0.002) row.over.push(a.title); }
+            areas.push({ title: l.title, area });
+          }
+        }
+        checks.push(row);
+        shots.push(snap());
+      }
+      if (live) { setRows(checks); setPics(shots); }
+    })().catch(() => live && setRows([]));
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `key` stands for the layers and the picks
+  }, [m, key]);
+  if (!rows) return <p className="small" role="status">Checking every layer…</p>;
+  const pct = (x: number) => `${Math.round(x * 100)}%`;
+  return (
+    <ol className="lw-steps" aria-label="How this wall is drawn, step by step">
+      <li><b>0 · The background</b> <small>(the empty room{m.method ? `; this wall was made the “${m.method}” way` : ""})</small>{pics[0] && <img src={pics[0]} alt="The background alone" />}</li>
+      {rows.map((r, k) => {
+        const warn = [
+          !r.loaded && "its picture didn't load: it is left out",
+          r.black > 0.6 && `draws a black block (${pct(r.black)} of it is black)`,
+          r.seeThrough > 0.03 && `${pct(r.seeThrough)} of it is see-through: what is drawn under it mixes in`,
+          r.over.length > 0 && `drawn over ${r.over.join(", ")}: right only if it stands in front of ${r.over.length > 1 ? "them" : "it"}`,
+        ].filter(Boolean) as string[];
+        return (
+          <li key={k}>
+            <b>{k + 1} · {r.title}</b> <small>· order {r.order} · {r.option}{r.from ? ` · from ${r.from}` : ""} · covers {pct(r.cover)} of the picture</small>
+            {warn.length > 0 && <ul className="lw-warn">{warn.map((x) => <li key={x}>⚠ {x}</li>)}</ul>}
+            <span className="lw-step-pics">
+              {r.shadowUrl && <a href={r.shadowUrl} target="_blank" rel="noreferrer"><img src={r.shadowUrl} alt="Its shadow image" title="Shadow image (multiply): black = the piece" /></a>}
+              <a href={r.colourUrl} target="_blank" rel="noreferrer"><img src={r.colourUrl} alt="Its colour image" title="Colour image (lighten): the piece on black" /></a>
+              {pics[k + 1] && <img src={pics[k + 1]} alt={`The wall after ${r.title}`} title="The wall after this layer" />}
+            </span>
+          </li>
+        );
+      })}
+    </ol>
+  );
 }
