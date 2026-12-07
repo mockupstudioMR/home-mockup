@@ -1,4 +1,4 @@
-# Layer quality — 2026-12-06 (5e1df9a)
+# Layer quality — 2026-12-07 (6f7d72a)
 
 **Score 99.7 / 100** over 11 walls (100 = perfect). Lower is better for every metric (%).
 
