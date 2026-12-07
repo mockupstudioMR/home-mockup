@@ -1,7 +1,8 @@
 /**
  * Which library piece every piece of a wall gets (the "library" method in wallScenes/runner.ts). The pictures show
  * only the library's own pieces, resized and recoloured: a piece whose kind has no approved library piece yet, and
- * anything hung on the wall (art, curtains, mirrors: not in the library), is left out, never made by the AI.
+ * anything hung on the wall (art, curtains, mirrors, and the painting or shelves offered for a bare wall: not in the
+ * library), is left out, never made by the AI.
  *
  * Each piece's options: the library piece of its own style (that side of it, or else its front), then up to two of
  * the library's other styles, then up to two of the moodboard's other colours. A real product picked for the piece
@@ -28,6 +29,8 @@ export function libraryChoices(items: WallItem[], m: Pick<ShowroomModel, "pieces
   const pieceModels = new Map(m.pieces.map((p) => [p.id, p]));
   const drop = (id: string) => { const i = items.findIndex((x) => x.id === id); if (i >= 0) { leftOut.push(items[i].title); items.splice(i, 1); } };
   for (const e of m.extras) drop(e.id);
+  // the empty wall above a low piece offers a painting or shelves made by the image AI: not library pieces either
+  for (const it of items.filter((x) => x.id.startsWith("decor-"))) drop(it.id);
   for (const it of items.filter((x) => pieceModels.has(x.id))) {
     const p = pieceModels.get(it.id)!;
     const want = keyFor(p, wall);

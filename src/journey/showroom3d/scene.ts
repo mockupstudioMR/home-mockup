@@ -103,6 +103,24 @@ const plankTex = () => ctex("planks", 1024, 1024, (g, w, h) => {
   g.fillStyle = "rgba(0,0,0,0.5)";
   for (let j = 0; j <= rows; j++) g.fillRect(0, j * ph - 1, w, 2);
 });
+/** Herringbone parquet, grey (tinted by the material): planks 1 × 5 cells in a staircase, tiling seamlessly. */
+const herringboneTex = () => ctex("herringbone", 1200, 1200, (g, w) => {
+  const k = 5, N = 40, U = w / N; // planks k cells long; the pattern repeats every 2k cells, so N = 40 tiles
+  const shade = (ox: number, oy: number, kind: number) => { const r = rng(((((ox % N) + N) % N) * 97 + ((((oy % N) + N) % N) * 13) + kind * 7) + 1); r(); return Math.round(222 - r() * 64); };
+  for (let a = -N; a < 2 * N; a++) for (let b = -N; b < N; b++) {
+    const ox = a + b * k, oy = a - b * k;
+    for (const kind of [0, 1]) {
+      // 0: lying along x at (ox, oy); 1: along y, one cell below
+      const x = ox * U, y = (kind ? oy + 1 : oy) * U, pw = (kind ? 1 : k) * U, ph = (kind ? k : 1) * U;
+      if (x > w || y > w || x + pw < 0 || y + ph < 0) continue;
+      const v = shade(ox, oy, kind);
+      g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect(x, y, pw, ph);
+      g.strokeStyle = "rgba(0,0,0,0.5)"; g.lineWidth = 2; g.strokeRect(x, y, pw, ph);
+    }
+  }
+  grain(g, w, w, 51, 1400, 0.12);
+});
+
 const weaveTex = () => ctex("weave", 256, 256, (g, w, h) => {
   g.fillStyle = "#808080"; g.fillRect(0, 0, w, h);
   const r = rng(4);
@@ -1283,6 +1301,51 @@ export function renderRoomGuide(m: ShowroomModel, width = 1792, height = 1008): 
       mt.flatMap((x) => (Array.isArray(x) ? x : x ? [x] : [])).forEach((x) => x.dispose());
     });
     return { image, width, height, boxes, ids, outlines };
+  } finally {
+    renderer.dispose();
+    renderer.forceContextLoss?.();
+  }
+}
+
+/** A floor option the 3D room can draw itself (no image AI): its pattern, in a colour. */
+export type FloorPattern = "planks" | "herringbone";
+/**
+ * The wall's floor alone in a pattern and colour, unlit (its light comes from the empty room, floorOptions.ts), seen
+ * exactly as renderGuide sees the wall (same pieces for the framing, same camera). RGBA; alpha 255 where the floor is.
+ */
+export function renderFloorOption(m: ShowroomModel, wall: Wall, width: number, height: number, floorM: number, pitch: number, pattern: FloorPattern, hex: string): { data: Uint8ClampedArray; width: number; height: number } {
+  const len = wall === "A" || wall === "C" ? m.room.w : m.room.l;
+  const onWall: ShowroomModel = { ...m, openings: m.openings.filter((o) => o.wall === wall), pieces: m.pieces.filter((p) => seenOn(p, wall) && (p.category !== "rug" || floorM > 0)), extras: m.extras.filter((e) => e.wall === wall && e.kind !== "pendant") };
+  const canvas = document.createElement("canvas");
+  canvas.width = width; canvas.height = height;
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true, alpha: true });
+  try {
+    renderer.setPixelRatio(1);
+    renderer.setSize(width, height, false);
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.setClearColor(0x000000, 0);
+    const built = buildScene(onWall, false);
+    const camera = elevationCamera(m.room, wall, width / height, floorM, pitch);
+    if (floorM > 0) built.scene.traverse((o) => { if (o.userData.id === "walls" && o.userData.wall && o.userData.wall !== wall) o.visible = false; });
+    keepInFrame(built.scene, camera, len / 2);
+    built.scene.background = null;
+    const L = m.room.l, Wd = m.room.w;
+    built.scene.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      if (o.userData.id !== "floor") { mesh.visible = false; return; }
+      const base = pattern === "herringbone" ? herringboneTex() : plankTex();
+      const tex = base.clone(); tex.needsUpdate = true;
+      tex.repeat.set(pattern === "herringbone" ? L / 3 : L / 2, pattern === "herringbone" ? Wd / 3 : Wd / 2);
+      mesh.material = new THREE.MeshBasicMaterial({ map: tex, color: tint(hex) });
+    });
+    renderer.render(built.scene, camera);
+    const c2 = document.createElement("canvas"); c2.width = width; c2.height = height;
+    const g = c2.getContext("2d")!;
+    g.drawImage(canvas, 0, 0);
+    const d = g.getImageData(0, 0, width, height);
+    for (let i = 3; i < d.data.length; i += 4) d.data[i] = d.data[i] >= 128 ? 255 : 0;
+    return { data: d.data, width, height };
   } finally {
     renderer.dispose();
     renderer.forceContextLoss?.();
