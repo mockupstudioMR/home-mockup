@@ -68,6 +68,7 @@ export function proPiece(photo: Rgba, plate: Rgba, mask: Float32Array, core: PxB
   for (let y = area.y0; y < area.y1; y++) for (let x = area.x0; x < area.x1; x++) { const p = y * w + x; if (mask[p] >= 0.5) m[p] = 1; }
   const r = Math.max(1, Math.round(Math.min(core.x1 - core.x0, core.y1 - core.y0) / 120));
   m = morph(morph(m, w, area, r, true), w, area, r, false); // close hairline gaps
+  const closed = m;
   m = dropSpecks(m, w, area, Math.max(30, Math.round((core.x1 - core.x0) * (core.y1 - core.y0) * 0.002)));
   // only what joins up with the piece's own area
   const keep = new Float32Array(w * h), stack: number[] = [];
@@ -77,6 +78,21 @@ export function proPiece(photo: Rgba, plate: Rgba, mask: Float32Array, core: PxB
     for (const q of [x > area.x0 ? p - 1 : -1, x < area.x1 - 1 ? p + 1 : -1, y > area.y0 ? p - w : -1, y < area.y1 - 1 ? p + w : -1]) if (q >= 0 && !keep[q] && m[q] >= 0.5) { keep[q] = 1; stack.push(q); }
   }
   m = fillHoles(keep, w, area);
+  // closing only bridges hairline gaps: a bridged pixel where the photo still shows the empty room (unchanged, or
+  // only evenly darkened by the piece's shadow) is a real gap (the wall seen between a sideboard and its plinth,
+  // between slats), not the piece. Holes filled whole (a cushion in the wall's colour) stay.
+  for (let y = area.y0; y < area.y1; y++) for (let x = area.x0; x < area.x1; x++) {
+    const p = y * w + x;
+    if (m[p] < 0.5 || mask[p] >= 0.5 || closed[p] < 0.5) continue;
+    if (!sameAsRoom(photo, plate, p)) continue;
+    // and unlike the piece on either side of it (a chair in its desk's colour, bridged over the desk, stays)
+    let like = false;
+    for (let dy = -1; dy <= 1 && !like; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const xx = x + dx, yy = y + dy, q = yy * w + xx;
+      if ((dx || dy) && xx >= area.x0 && xx < area.x1 && yy >= area.y0 && yy < area.y1 && mask[q] >= 0.5 && maxDiff(photo, p, q) <= 2 * ROOM_NOISE) { like = true; break; }
+    }
+    if (!like) m[p] = 0;
+  }
   if (wall) for (let y = area.y0; y < area.y1; y++) for (let x = area.x0; x < area.x1; x++) { const p = y * w + x; if (wall[p] >= 0.5) m[p] = 0; }
   if (others) m = dropOthersColours(photo, m, others, w, area);
   if (others) m = splitOverlap(photo, m, others, w, area, r + 2);
@@ -189,6 +205,14 @@ function shaded(photo: Rgba, plate: Rgba, p: number, min = SHADOW_MIN): number {
   return Math.max(Math.abs(a[i] - k * b[i]), Math.abs(a[i + 1] - k * b[i + 1]), Math.abs(a[i + 2] - k * b[i + 2]));
 }
 const SHADOW_MIN = 0.45, SHADED_ROOM = 8, DEEP_SHADOW = 0.2;
+
+/** The photo shows the empty room here: the same within the noise of a redrawn picture, or only evenly darkened. */
+function sameAsRoom(photo: Rgba, plate: Rgba, p: number): boolean {
+  const a = photo.data, b = plate.data, i = p * 4;
+  return Math.max(Math.abs(a[i] - b[i]), Math.abs(a[i + 1] - b[i + 1]), Math.abs(a[i + 2] - b[i + 2])) <= ROOM_NOISE;
+}
+const ROOM_NOISE = 16;
+const maxDiff = (img: Rgba, p: number, q: number) => { const d = img.data, i = p * 4, j = q * 4; return Math.max(Math.abs(d[i] - d[j]), Math.abs(d[i + 1] - d[j + 1]), Math.abs(d[i + 2] - d[j + 2])); };
 
 /** A few colours that sum up a set of pixels (k-means on up to ~6000 samples). */
 function paletteOf(img: Rgba, pick: (p: number) => boolean, area: PxBox): number[][] {
