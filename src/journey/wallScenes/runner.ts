@@ -349,11 +349,14 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
 
   type Added = { px: Rgba; piece: ProPiece };
   type Built = { plate: Rgba; plateUrl: string; mains: Map<string, Added>; pieceAlt: (item: WallItem, alt: number) => Promise<Added> };
+  /** The empty 3D view the empty room was made from (its surfaces' places, if outlining them on the photo fails). */
+  let emptyGuide: { width: number; height: number; boxes: Record<string, [number, number, number, number]>; ids?: { data: Uint16Array; keys: string[] } } | undefined;
   /** The empty room: the same view of the 3D room with nothing in it, its walls white, made a photograph. */
   async function emptyRoom() {
     const W = canvas.width, H = canvas.height;
     report({ wall, step: "Making your empty room", done, total });
     const eg = renderGuide({ ...m, surfaces: { ...m.surfaces, wall: DEFAULT_WALL } }, wall as Wall, W, H, floorM, pitch, true);
+    emptyGuide = eg;
     const egUrl = await up.put("guide-empty.jpg", await (await fetch(eg.image)).blob(), "image/jpeg");
     // no preview picture: the AI copied its curtains, art and furniture into the empty room, where they can't be
     // swapped. The style comes from its words and the palette only
@@ -629,9 +632,19 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
       plateUrl = await up.put("room.jpg", await toBlob(plate, "image/jpeg"), "image/jpeg");
     }
     const surfaces = items.filter((it) => SURFACE(it.id));
-    const plateMasks = surfaces.length
+    const plateMasks: Record<string, Float32Array> = surfaces.length
       ? await segmentPhoto(plateUrl, surfaces.map((it) => ({ key: it.id, name: it.id === "walls" ? "the painted wall surface, all of it up to the ceiling (not the door, windows, skirting or floor)" : it.id === "floor" ? "the floor" : it.current })), W, H)
+        .catch((e) => {
+          // the empty room is drawn from the empty 3D view: when outlining its surfaces fails (the outlining service
+          // answered something unreadable, or timed out), their places come from that view instead of giving up the
+          // whole wall to the simple cut-outs. Only where it was drawn from one (library and built walls)
+          if (!emptyGuide) throw e;
+          console.warn("[wall pictures] surfaces outlined from the 3D view:", (e as Error).message);
+          return surfacesFromGuide(emptyGuide, surfaces.map((it) => it.id), W, H);
+        })
       : {};
+    // a surface the outlining missed takes its place from the 3D view too
+    if (emptyGuide) { const g = surfacesFromGuide(emptyGuide, surfaces.map((it) => it.id), W, H); for (const it of surfaces) if (!plateMasks[it.id] && g[it.id]) plateMasks[it.id] = g[it.id]; }
     const blank = await up.put("none.webp", await toBlob({ data: new Uint8ClampedArray(4), width: 1, height: 1 }, "image/webp"), "image/webp");
     // Generator PRO's format for every layer: the item carved out on black (lighten) with its shadow image (black on
     // the item, multiply). The background is the empty room with the floor black: the floor is a layer of its own
@@ -985,4 +998,30 @@ export async function makeRoomPictures(get: () => JourneyState, save: (wall: Pic
     running = null;
     emit(null);
   }
+}
+
+/**
+ * Where the wall, floor, door and windows are in a picture made from an empty 3D view (renderGuide, same size): the
+ * floor below the wall's foot (a straight line in these views), doors and windows from the view's id render, the
+ * wall the rest above the floor. 0/1 masks by surface id.
+ */
+export function surfacesFromGuide(g: { width: number; height: number; boxes: Record<string, [number, number, number, number]>; ids?: { data: ArrayLike<number>; keys: string[] } }, keys: string[], W: number, H: number): Record<string, Float32Array> {
+  const out: Record<string, Float32Array> = {};
+  const fb = g.boxes.floor, floorTop = fb ? Math.round((fb[1] / 100) * H) : H;
+  const idAt = (x: number, y: number) => {
+    if (!g.ids) return "";
+    const v = g.ids.data[Math.min(g.height - 1, Math.floor((y * g.height) / H)) * g.width + Math.min(g.width - 1, Math.floor((x * g.width) / W))];
+    return v ? g.ids.keys[v - 1] ?? "" : "";
+  };
+  for (const k of keys) {
+    const m = new Float32Array(W * H);
+    let n = 0;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const id = idAt(x, y), opening = id === "doors" || id.startsWith("window-");
+      const on = k === "floor" ? y >= floorTop : k === "walls" ? y < floorTop && !opening : id === k;
+      if (on) { m[y * W + x] = 1; n++; }
+    }
+    if (n) out[k] = m;
+  }
+  return out;
 }
