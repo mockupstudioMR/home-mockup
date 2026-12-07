@@ -17,6 +17,90 @@ export function opaqueBox(img: Rgba): PxBox | null {
 }
 
 /**
+ * A ready-made piece as the picture AI returned it, made safe to place. The AI is asked for the piece alone on a
+ * transparent background, lined up with its 3D sketch, but it doesn't always comply: it leaves a soft floor shadow
+ * or a patch of floor round the feet, sometimes a rug or a second piece, sometimes no transparency at all (the
+ * piece on a black or white backdrop). Placed as it is, all of that is stretched into the piece's box: the piece
+ * comes out squashed and carries a block of foreign floor, or the whole box is drawn as a black rectangle.
+ *   1. a backdrop (the picture's border mostly opaque) is taken away from the border inwards, by its own colour;
+ *   2. soft see-through pixels (a shadow) stay only right at the piece's edge (anti-aliasing), never as an area;
+ *   3. nothing outside where the sketch has the piece (`expect`, 0–1 of the picture, from referenceBox), with a
+ *      small margin for the AI's drift;
+ *   4. only the piece itself: specks and parts not joined to it are dropped.
+ * Returns a new picture; null when nothing of the piece is left (it can't be used).
+ */
+export function cleanPiece(piece: Rgba, expect?: { x0: number; y0: number; x1: number; y1: number } | null): Rgba | null {
+  const { width: w, height: h } = piece;
+  const d = new Uint8ClampedArray(piece.data);
+  const A = (p: number) => d[p * 4 + 3];
+  // 1. a backdrop: grown from the opaque border through small colour steps, staying near the border's colours
+  let border = 0, opaqueBorder = 0;
+  const edge: number[] = [];
+  for (let x = 0; x < w; x++) edge.push(x, (h - 1) * w + x);
+  for (let y = 1; y < h - 1; y++) edge.push(y * w, y * w + w - 1);
+  for (const p of edge) { border++; if (A(p) >= 128) opaqueBorder++; }
+  if (opaqueBorder > border * 0.5) {
+    const seen = new Uint8Array(w * h), stack: number[] = [];
+    const near = (p: number, q: number, t: number) => Math.max(Math.abs(d[p * 4] - d[q * 4]), Math.abs(d[p * 4 + 1] - d[q * 4 + 1]), Math.abs(d[p * 4 + 2] - d[q * 4 + 2])) <= t;
+    const seedOf = new Int32Array(w * h).fill(-1);
+    for (const p of edge) if (A(p) >= 128 && !seen[p]) { seen[p] = 1; seedOf[p] = p; stack.push(p); }
+    while (stack.length) {
+      const p = stack.pop()!, x = p % w, y = (p - x) / w;
+      for (const q of [x > 0 ? p - 1 : -1, x < w - 1 ? p + 1 : -1, y > 0 ? p - w : -1, y < h - 1 ? p + w : -1]) {
+        if (q < 0 || seen[q] || A(q) < 128 || !near(p, q, 12) || !near(seedOf[p], q, 40)) continue;
+        seen[q] = 1; seedOf[q] = seedOf[p]; stack.push(q);
+      }
+    }
+    for (let p = 0; p < w * h; p++) if (seen[p]) d[p * 4 + 3] = 0;
+  }
+  // 2. soft pixels only within 2 px of the solid piece
+  const solid = new Uint8Array(w * h);
+  for (let p = 0; p < w * h; p++) if (A(p) >= 200) solid[p] = 1;
+  const R = 2;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const p = y * w + x;
+    if (solid[p] || !A(p)) continue;
+    let by = false;
+    for (let dy = -R; dy <= R && !by; dy++) for (let dx = -R; dx <= R; dx++) {
+      const xx = x + dx, yy = y + dy;
+      if (xx >= 0 && yy >= 0 && xx < w && yy < h && solid[yy * w + xx]) { by = true; break; }
+    }
+    if (!by) d[p * 4 + 3] = 0;
+  }
+  // 3. only where the sketch has the piece (a margin of 4% of its size, at least 4 px, half that below it, for the AI's drift)
+  if (expect && expect.x1 > expect.x0 && expect.y1 > expect.y0) {
+    const mx = Math.max(4, 0.04 * (expect.x1 - expect.x0) * w), my = Math.max(4, 0.04 * (expect.y1 - expect.y0) * h);
+    // less below it: the floor round the feet is what the AI most often leaves, and a piece never sinks into it
+    const x0 = expect.x0 * w - mx, x1 = expect.x1 * w + mx, y0 = expect.y0 * h - my, y1 = expect.y1 * h + Math.max(2, my / 2);
+    // only when most of what the AI drew is there: a piece drawn well off its sketch is kept whole, not cut
+    let inside = 0, all = 0;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (d[(y * w + x) * 4 + 3] >= 128) { all++; if (x >= x0 && x < x1 && y >= y0 && y < y1) inside++; }
+    if (all && inside >= all * 0.6) for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (x < x0 || x >= x1 || y < y0 || y >= y1) d[(y * w + x) * 4 + 3] = 0;
+  }
+  // 4. the piece's own parts: the largest one, and any other at least 2% of it (a chair's separate leg tips)
+  const label = new Int32Array(w * h).fill(-1), sizes: number[] = [];
+  for (let p0 = 0; p0 < w * h; p0++) {
+    if (A(p0) < 128 || label[p0] >= 0) continue;
+    const id = sizes.length, stack = [p0];
+    label[p0] = id;
+    let n = 0;
+    while (stack.length) {
+      const p = stack.pop()!, x = p % w, y = (p - x) / w;
+      n++;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const xx = x + dx, yy = y + dy, q = yy * w + xx;
+        if ((dx || dy) && xx >= 0 && yy >= 0 && xx < w && yy < h && label[q] < 0 && A(q) >= 128) { label[q] = id; stack.push(q); }
+      }
+    }
+    sizes.push(n);
+  }
+  if (!sizes.length) return null;
+  const big = Math.max(...sizes);
+  for (let p = 0; p < w * h; p++) if (label[p] >= 0 && sizes[label[p]] < big * 0.02) d[p * 4 + 3] = 0;
+  return { data: d, width: w, height: h };
+}
+
+/**
  * A piece's 3D box (% of the picture, as renderGuide gives it) in pixels, exactly: the box a library piece is
  * stretched to. (`pxBox` always adds at least 6 px round it, for cutting room; a placed piece must not grow.)
  */
@@ -99,6 +183,9 @@ function fitToShape(piece: Rgba, src: PxBox, shape: ArrayLike<number>, target: P
   return { gx: alignProfiles(colT, colS), gy: alignProfiles(rowT, rowS) };
 }
 
+/** How far (share of the box) the shape fit may move a row or column off the even stretch. */
+const MAX_SHIFT = 0.12;
+
 /**
  * The piece (a transparent picture) drawn into `target` on a W × H canvas: its opaque box stretched to the target
  * box (the piece's 3D box seen by the same camera: only its size changes). Bilinear, so edges stay smooth; a pixel
@@ -118,7 +205,9 @@ export function placePiece(piece: Rgba, target: PxBox, W: number, H: number, fli
   let gx = (t: number) => t, gy = (t: number) => t;
   if (shape) {
     const fit = fitToShape(piece, src, shape, target, W, H, flip);
-    if (fit) { gx = fit.gx; gy = fit.gy; }
+    // never far from the even stretch: a real piece differs from its sketch, and a fit that wanders smears rows
+    // and columns (a seat stretched into the legs). Up to 12% of the box is enough to put a top or legs in place
+    if (fit) { gx = (t) => Math.min(t + MAX_SHIFT, Math.max(t - MAX_SHIFT, fit.gx(t))); gy = (t) => Math.min(t + MAX_SHIFT, Math.max(t - MAX_SHIFT, fit.gy(t))); }
   }
   for (let y = Math.max(0, target.y0); y < Math.min(H, target.y1); y++) for (let x = Math.max(0, target.x0); x < Math.min(W, target.x1); x++) {
     const tx = (flip ? target.x1 - 1 - x + 0.5 : x - target.x0 + 0.5) / tw, ty = (y - target.y0 + 0.5) / th;

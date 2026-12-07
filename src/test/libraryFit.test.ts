@@ -9,16 +9,16 @@ import type { Rgba } from "@/journey/wallScenes/layers";
  */
 const W = 80, H = 60;
 
-// the sample: a 40 × 40 table, its top the upper 20 rows, legs 4 px wide, inset 2 px from its sides
+// the sample: a 40 × 40 table, its top the upper 14 rows (35%), legs 4 px wide, inset 2 px from its sides
 const sample: Rgba = { data: new Uint8ClampedArray(40 * 40 * 4), width: 40, height: 40 };
 for (let y = 0; y < 40; y++) for (let x = 0; x < 40; x++) {
-  const top = y < 20, leg = (x >= 2 && x < 6) || (x >= 34 && x < 38);
+  const top = y < 14, leg = (x >= 2 && x < 6) || (x >= 34 && x < 38);
   if (top || leg) sample.data.set(top ? [200, 60, 60, 255] : [60, 60, 200, 255], (y * 40 + x) * 4);
 }
-// the room's table at x 10–70, y 10–50: a thin top (rows 10–18) and legs inset at x 16–20 and 60–64
+// the room's table at x 10–70, y 10–50: a thinner top (rows 10–20, 25%: within the fit's 12% reach) and legs inset at x 16–20 and 60–64
 const target = { x0: 10, y0: 10, x1: 70, y1: 50 };
 const shape = new Uint8Array(W * H);
-for (let y = 10; y < 50; y++) for (let x = 10; x < 70; x++) if (y < 18 || (x >= 16 && x < 20) || (x >= 60 && x < 64)) shape[y * W + x] = 1;
+for (let y = 10; y < 50; y++) for (let x = 10; x < 70; x++) if (y < 20 || (x >= 16 && x < 20) || (x >= 60 && x < 64)) shape[y * W + x] = 1;
 
 const wrongIn = (alpha: Float32Array) => {
   let n = 0;

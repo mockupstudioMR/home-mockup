@@ -17,7 +17,8 @@ import { buildModel, seenOn, type ShowroomModel } from "../showroom3d/model";
 import { addedByEdit, blackOut, drawPro, flatIntrusion, growByColours, layerOnBlack, notPieceMask, onBlack, pasteRegion, proPiece, type ProPiece } from "./proLayers";
 import { LIB_CAMERA, keyFor, keyOf, type LibKey } from "../library/pieceLibrary";
 import { loadLibrary } from "../library/loadLibrary";
-import { castShadow, exactBox, keepOffOthers, placePiece, recolour } from "../library/compose";
+import { castShadow, cleanPiece, exactBox, keepOffOthers, placePiece, recolour } from "../library/compose";
+import { referenceBox } from "../library/reference";
 import { libraryChoices, type LibOption } from "../library/choose";
 import { pickedProducts, productPiecesFor } from "../library/productPieces";
 import { LIBRARY } from "../showroom3d/library";
@@ -378,8 +379,17 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
     const make = async (it: WallItem, o: LibOption): Promise<ProPiece> => {
       // a shop product's piece is the product itself: placed and shadowed the same way, never recoloured
       const url = o.product ? o.product.pieceUrl : lib.get(keyOf(o.key))!.pieceUrl;
-      const src = piecePx.get(url) ?? (await pixels(url));
-      piecePx.set(url, src);
+      // cleaned first (see cleanPiece): only what stands where its sketch has the piece, no backdrop, floor or
+      // shadow pool the AI left round it. A product's sketch was drawn at the room piece's size
+      let src = piecePx.get(url);
+      if (!src) {
+        const pm = pieceModels.get(it.id);
+        const expect = await referenceBox(o.key, o.product && pm ? { w: pm.w, d: pm.d, h: pm.h } : undefined);
+        const clean = cleanPiece(await pixels(url), expect);
+        if (!clean) throw new Error(`${it.title}: its library picture has no piece in it (remake it in Admin › Piece library)`);
+        src = clean;
+        piecePx.set(url, src);
+      }
       // stretched to the piece's own outline box (its 3D box is larger for a rounded piece), its rows and columns
       // lined up with the piece's whole outline in the 3D room (a table's top and legs where the room has them)
       const target = exactBox((guide.outlines?.[it.id] ?? guide.boxes[it.id]) as PctBox, W, H);

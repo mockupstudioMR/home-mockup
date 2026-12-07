@@ -169,7 +169,11 @@ export function composeWall(m: ShowroomModel, wall: Wall, boxes: Record<string, 
   });
   // back to front; within a band lower pieces in front, and chairs in front of the table they stand at
   const seat = (it: CompositionItem) => (/chair|stool/i.test(it.label) ? 1 : 0);
-  items.sort((a, b) => a.depthBand - b.depthBand || (Math.abs((a.y + a.h) - (b.y + b.h)) > 4 ? (a.y + a.h) - (b.y + b.h) : seat(a) - seat(b)));
+  // a rug lies on the floor, under whatever stands on it or next to it: drawn before every standing piece, even
+  // one in the same band (a sideboard's feet, a bed's foot reaching onto it), never over them because its front
+  // edge is lower in the picture
+  const band = (it: CompositionItem) => (it.layerGroup === "floor" && it.key !== "floor" ? Math.min(it.depthBand, 0.5) : it.depthBand);
+  items.sort((a, b) => band(a) - band(b) || (Math.abs((a.y + a.h) - (b.y + b.h)) > 4 ? (a.y + a.h) - (b.y + b.h) : seat(a) - seat(b)));
   items.forEach((it, i) => { it.zOrder = 10 + i; });
   return { wall, canvas, items };
 }

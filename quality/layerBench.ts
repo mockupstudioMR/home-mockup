@@ -32,7 +32,7 @@ import { buildModel, seenOn, type ShowroomModel } from "@/journey/showroom3d/mod
 import { buildScene, elevationCamera, floorDepthFor, keepInFrame, outlineBox, pitchFor, screenBox, wallViewExtent } from "@/journey/showroom3d/scene";
 import { canvasFor, composeWall, wallLength } from "@/journey/wallScenes/composition";
 import { addedByEdit, drawPro, notPieceMask, pasteRegion, proPiece } from "@/journey/wallScenes/proLayers";
-import { castShadow, exactBox, keepOffOthers, placePiece } from "@/journey/library/compose";
+import { castShadow, cleanPiece, exactBox, keepOffOthers, opaqueBox, placePiece } from "@/journey/library/compose";
 import { LIB_CAMERA, keyFor } from "@/journey/library/pieceLibrary";
 import { sampleRoom } from "@/journey/library/reference";
 import { morph, pxBox, type PctBox, type Rgba } from "@/journey/wallScenes/layers";
@@ -215,6 +215,9 @@ export function benchWall(s: JourneyState, roomName: string, wall: Wall, keepIma
       const look = paint(t, AW, AH, ROOM_OLD, null);
       const asset: Rgba = { data: new Uint8ClampedArray(AW * AH * 4), width: AW, height: AH };
       for (let p = 0; p < AW * AH; p++) if (k >= 0 && t.id[p] === k) asset.data.set([look.data[p * 4], look.data[p * 4 + 1], look.data[p * 4 + 2], 255], p * 4);
+      // runner.ts: cleaned before it is placed (cleanPiece), to where its sketch has the piece
+      const ob = opaqueBox(asset), clean = ob ? cleanPiece(asset, { x0: ob.x0 / AW, y0: ob.y0 / AH, x1: ob.x1 / AW, y1: ob.y1 / AH }) : null;
+      if (clean) asset.data.set(clean.data);
       const obj = full.scene.children.find((c) => c.userData.id === q.id);
       // its whole outline at this camera, every other item hidden (renderGuide's alone): q.vis is only what shows
       const aloneScene = buildScene({ ...onWall, pieces: onWall.pieces.filter((p) => p.id === q.id) }, false).scene;

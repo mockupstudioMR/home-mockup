@@ -13,7 +13,7 @@ import { LIBRARY, type Category } from "@/journey/showroom3d/library";
 import { LIB_BUCKET, LIB_CAMERA, LIB_CATEGORIES, fromRow, keyOf, signAssets, storedUrl, toRow, type LibAsset, type LibKey, type View } from "@/journey/library/pieceLibrary";
 import { renderReference } from "@/journey/library/reference";
 import { parseProductKey } from "@/journey/library/productPieces";
-import { opaqueBox, placePiece, recolour } from "@/journey/library/compose";
+import { cleanPiece, opaqueBox, placePiece, recolour } from "@/journey/library/compose";
 import type { Rgba } from "@/journey/wallScenes/layers";
 
 const NAMES: Record<string, string> = {
@@ -39,9 +39,10 @@ function urlOf(img: Rgba) {
 }
 /** The piece as the walls will show it: on black, and in a few moodboard colours. */
 async function previews(pieceUrl: string): Promise<string[]> {
-  const src = await rgbaOf(pieceUrl);
-  const box = opaqueBox(src);
-  if (!box) return [];
+  // cleaned as the walls clean it (cleanPiece), so what is approved here is what the walls show
+  const src = cleanPiece(await rgbaOf(pieceUrl));
+  const box = src && opaqueBox(src);
+  if (!src || !box) return [];
   const { colour, alpha } = placePiece(src, box, src.width, src.height);
   return [urlOf(colour), ...SAMPLES.map((h) => urlOf(recolour(colour, alpha, h)))];
 }

@@ -50,22 +50,54 @@ export function sampleRoom(k: LibKey, size?: PieceSize): { m: ShowroomModel; id:
   return { m, id: p?.id ?? "" };
 }
 
+/** The square crop round a piece's box (% of a W × H render), and the piece's box inside it (0–1 of the crop). */
+function cropOf(b: [number, number, number, number], W: number, H: number) {
+  const bx0 = (b[0] / 100) * W, by0 = (b[1] / 100) * H, bw = (b[2] / 100) * W, bh = (b[3] / 100) * H;
+  const side = Math.min(Math.max(W, H), Math.max(bw, bh) * 1.3);
+  const sx = Math.max(0, Math.min(W - side, bx0 + bw / 2 - side / 2)), sy = Math.max(0, Math.min(H - side, by0 + bh / 2 - side / 2));
+  return { side, sx, sy, box: { x0: (bx0 - sx) / side, y0: (by0 - sy) / side, x1: (bx0 + bw - sx) / side, y1: (by0 + bh - sy) / side } };
+}
+const REF_W = 1536, REF_H = 1024;
+
 /** The render, cropped square round the piece (with a margin), as a PNG data URL of `size` px. */
 export async function renderReference(k: LibKey, size = 1024, piece?: PieceSize): Promise<{ image: string; box: { x0: number; y0: number; x1: number; y1: number } }> {
   const { renderGuide } = await import("../showroom3d/scene");
   const { m, id } = sampleRoom(k, piece);
-  const W = 1536, H = 1024;
+  const W = REF_W, H = REF_H;
   const g = renderGuide(m, "A", W, H, LIB_CAMERA.floorM, (LIB_CAMERA.pitchDeg * Math.PI) / 180);
   const b = g.boxes[id];
   if (!b) throw new Error("This piece could not be drawn.");
-  const bx0 = (b[0] / 100) * W, by0 = (b[1] / 100) * H, bw = (b[2] / 100) * W, bh = (b[3] / 100) * H;
-  const side = Math.min(Math.max(W, H), Math.max(bw, bh) * 1.3);
-  const sx = Math.max(0, Math.min(W - side, bx0 + bw / 2 - side / 2)), sy = Math.max(0, Math.min(H - side, by0 + bh / 2 - side / 2));
+  const { side, sx, sy, box } = cropOf(b, W, H);
   const im = await new Promise<HTMLImageElement>((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error("The render could not be read.")); i.src = g.image; });
   const c = document.createElement("canvas"); c.width = size; c.height = size;
   const ctx = c.getContext("2d")!;
   ctx.fillStyle = "#EEEAE4"; ctx.fillRect(0, 0, size, size);
   ctx.drawImage(im, sx, sy, Math.min(side, W - sx), Math.min(side, H - sy), 0, 0, (Math.min(side, W - sx) / side) * size, (Math.min(side, H - sy) / side) * size);
-  const k2 = size / side;
-  return { image: c.toDataURL("image/png"), box: { x0: Math.round((bx0 - sx) * k2), y0: Math.round((by0 - sy) * k2), x1: Math.round((bx0 + bw - sx) * k2), y1: Math.round((by0 + bh - sy) * k2) } };
+  return { image: c.toDataURL("image/png"), box: { x0: Math.round(box.x0 * size), y0: Math.round(box.y0 * size), x1: Math.round(box.x1 * size), y1: Math.round(box.y1 * size) } };
+}
+
+const boxes = new Map<string, Promise<{ x0: number; y0: number; x1: number; y1: number } | null>>();
+/**
+ * Where the piece stands in its sketch (0–1 of the square picture), so where the AI's piece must be: the picture
+ * is made to line up with the sketch. Anything the AI drew outside it (floor, a shadow pool, a rug, a second piece)
+ * isn't the piece. Null when it can't be drawn (no WebGL). Remembered per piece and size.
+ */
+export function referenceBox(k: LibKey, piece?: PieceSize) {
+  const key = JSON.stringify([k, piece ?? null]);
+  let p = boxes.get(key);
+  if (!p) {
+    p = (async () => {
+      try {
+        const { renderGuide } = await import("../showroom3d/scene");
+        const { m, id } = sampleRoom(k, piece);
+        // the box is in % of the render, so a small render of the same shape gives the same box
+        const g = renderGuide(m, "A", REF_W / 4, REF_H / 4, LIB_CAMERA.floorM, (LIB_CAMERA.pitchDeg * Math.PI) / 180);
+        return g.boxes[id] ? cropOf(g.boxes[id] as [number, number, number, number], REF_W, REF_H).box : null;
+      } catch {
+        return null;
+      }
+    })();
+    boxes.set(key, p);
+  }
+  return p;
 }
