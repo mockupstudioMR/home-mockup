@@ -100,3 +100,17 @@ describe("keepOffOthers: a piece is never see-through", () => {
     expect(at(16, 5)).toBe(0); // and blacked out under it, so nothing shows through
   });
 });
+
+describe("surfacesFromGuide: when outlining the empty room fails, its surfaces come from the 3D view", () => {
+  it("floor below the wall's foot, door from the id render, wall the rest above", async () => {
+    const { surfacesFromGuide } = await import("@/journey/wallScenes/runner");
+    const w = 40, h = 20, ids = new Uint16Array(w * h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) ids[y * w + x] = y >= 14 ? 2 : x >= 30 && x < 36 && y >= 4 ? 3 : 1;
+    const g = { width: w, height: h, boxes: { floor: [0, 70, 100, 30] as [number, number, number, number] }, ids: { data: ids, keys: ["walls", "floor", "doors"] } };
+    const m = surfacesFromGuide(g, ["walls", "floor", "doors", "window-x"], w, h);
+    expect(m.floor[15 * w + 5]).toBe(1); expect(m.floor[13 * w + 5]).toBe(0);
+    expect(m.doors[8 * w + 32]).toBe(1); expect(m.walls[8 * w + 32]).toBe(0);
+    expect(m.walls[8 * w + 5]).toBe(1);
+    expect(m["window-x"]).toBeUndefined();
+  });
+});
