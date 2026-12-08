@@ -440,3 +440,8 @@ body:has(.mu.fit) [data-floating]{bottom:calc(76px + env(safe-area-inset-bottom)
 .mu .sp .sp-allow b{font-size:15px}
 .mu .sp .sp-allow small{font-size:13px;color:#7C7090}
 @media (max-width:640px){.mu .sp .sp-row{flex-direction:column;gap:6px}.mu .sp .sp-l{flex:none;padding:0}}
+/* an activity no complete furniture set serves yet (Step 3): shown, not pickable */
+.mu .opt.off{opacity:.45;cursor:not-allowed;filter:grayscale(.6)}
+.mu .opt.off:hover{transform:none;box-shadow:0 1px 0 rgba(255,255,255,.6) inset}
+.mu .opt.off.sel{opacity:.75;cursor:pointer}
+.mu .opt-off{display:block;margin-top:-30px;font-size:13px;color:var(--ink-2,#6b6478)}
