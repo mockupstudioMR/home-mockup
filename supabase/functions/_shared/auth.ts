@@ -45,6 +45,12 @@ export async function requireUser(
   const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
   if (serviceKey && token === serviceKey) return { kind: "service" };
 
+  // Signed out: the browser sends the publishable key (not a user token).
+  const publishable = [Deno.env.get("SUPABASE_ANON_KEY"), Deno.env.get("SUPABASE_PUBLISHABLE_KEY")];
+  if (publishable.includes(token) || token.split(".").length !== 3) {
+    return json({ error: "Please sign in to continue." }, 401, corsHeaders);
+  }
+
   try {
     // Verify the signed token itself (signing keys); getUser also demands a live
     // server session and rejects valid tokens with "Auth session missing".
