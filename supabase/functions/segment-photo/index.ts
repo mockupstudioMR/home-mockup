@@ -19,6 +19,21 @@ const cors = {
 };
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { ...cors, "Content-Type": "application/json" } });
 
+type Entry = { box_2d?: number[]; mask?: string; label?: string };
+/**
+ * The model's JSON list, read leniently: its base64 masks often come with raw line breaks or other control
+ * characters inside the strings ("Bad control character in string literal"), and a long answer can be cut off
+ * after the last complete entry. Control characters are dropped (base64 and labels never need them) and a cut-off
+ * list is closed after its last complete entry.
+ */
+function parseList(text: string): Entry[] {
+  const clean = text.replace(/[\u0000-\u001F\u007F]+/g, "");
+  try { return JSON.parse(clean) as Entry[]; } catch { /* cut off: try up to the last complete entry */ }
+  const last = clean.lastIndexOf("}");
+  if (last > 0) try { return JSON.parse(`${clean.slice(0, last + 1)}]`) as Entry[]; } catch { /* nothing usable */ }
+  return [];
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: cors });
   const caller = await requireUser(req, cors);
@@ -40,7 +55,7 @@ Deno.serve(async (req) => {
     const text: string = data?.choices?.[0]?.message?.content ?? "";
     const raw = text.replace(/^[\s\S]*?```(?:json)?/, "").replace(/```[\s\S]*$/, "").trim() || text;
     const start = raw.indexOf("["), end = raw.lastIndexOf("]");
-    const parsed = JSON.parse(start >= 0 ? raw.slice(start, end + 1) : "[]") as { box_2d?: number[]; mask?: string; label?: string }[];
+    const parsed = parseList(start >= 0 ? raw.slice(start, end + 1) : "[]");
     const keys = new Set(items.map((i) => i.key));
     const masks = parsed.flatMap((m) => {
       if (!Array.isArray(m.box_2d) || m.box_2d.length !== 4 || typeof m.mask !== "string" || !m.label || !keys.has(m.label)) return [];
