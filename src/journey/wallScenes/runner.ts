@@ -138,11 +138,19 @@ async function uploader(folderKey: string) {
   const uid = await currentSessionUserId();
   if (!uid) throw new Error("Sign in to make your room's pictures.");
   const folder = `${uid}/scenes/${folderKey}`;
-  const put = async (name: string, body: Blob, contentType: string) => {
+  // every file once: a name used again in this folder (the cut-outs after a failed layered try, a retried step)
+  // gets a number, so nothing is ever overwritten (overwriting needs an update right the bucket may not give:
+  // "new row violates row-level security policy")
+  const used = new Map<string, number>();
+  const put = async (wanted: string, body: Blob, contentType: string) => {
+    const n = used.get(wanted) ?? 0;
+    used.set(wanted, n + 1);
+    const name = n ? wanted.replace(/(\.[a-z0-9]+)?$/i, (ext) => `-${n + 1}${ext}`) : wanted;
     let last: unknown = null;
     for (let attempt = 1; attempt <= 3; attempt++) {
-      const { error } = await supabase.storage.from("design-images").upload(`${folder}/${name}`, body, { contentType, upsert: true });
-      if (!error) return supabase.storage.from("design-images").getPublicUrl(`${folder}/${name}`).data.publicUrl as string;
+      const { error } = await supabase.storage.from("design-images").upload(`${folder}/${name}`, body, { contentType, upsert: false });
+      // a retry after an upload that did land (its answer lost): the file is there already
+      if (!error || (attempt > 1 && /exists|duplicate/i.test(error.message))) return supabase.storage.from("design-images").getPublicUrl(`${folder}/${name}`).data.publicUrl as string;
       last = error;
       await new Promise((r) => setTimeout(r, 700 * attempt));
     }
@@ -581,9 +589,13 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
     if (pro) return pro;
   } catch (e) {
     if (stopped() || STOP.test((e as Error).message)) throw e;
+    // a library wall never falls back to the cut-outs: they make every option with the image AI (about 15 billed
+    // pictures a wall) from a picture that isn't a photo. It fails with the real reason instead
+    if (fromLibrary) throw new Error(`The library layers failed: ${(e as Error).message || "unknown error"}`);
     console.warn("[wall pictures] PRO layers failed, using cut-outs", e);
     simple = `the layered way failed: ${(e as Error).message || "unknown error"}`;
   }
+  if (fromLibrary && simple) throw new Error(`The library layers couldn't be made: ${simple}`);
 
   async function makeProLayers(): Promise<WallScene | null> {
     const giveUp = (why: string) => { simple = why; return null; };
