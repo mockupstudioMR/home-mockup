@@ -403,7 +403,11 @@ export function keepOffOthers(
     const n = ids.data[p];
     if (!n || !other[n - 1]) continue;
     const i = p * 4;
-    if (alpha[p] >= 0.5 && (!within || within[p])) { alpha[p] = 0; colour.data[i] = colour.data[i + 1] = colour.data[i + 2] = 0; }
+    const W = piece.colour.width, x = p % W;
+    // just outside its own outline (1 px: where a stretched picture's edge rounds past the 3D outline) it is that
+    // rounding, not more of the piece, so the piece there is dropped too
+    const rim = !!within && !within[p] && ((x > 0 && within[p - 1]) || (x < W - 1 && within[p + 1]) || within[p - W] || within[p + W]);
+    if (alpha[p] >= 0.5 && (!within || within[p] || rim)) { alpha[p] = 0; colour.data[i] = colour.data[i + 1] = colour.data[i + 2] = 0; }
     // its cast shadow never falls across another piece; but where the piece keeps its own pixels (outside its 3D
     // outline: a real piece taller or wider than its sketch) its shadow image stays black, or lighten would mix it
     // with whatever is drawn under it (the piece behind, the wall: a patchy, see-through piece)
