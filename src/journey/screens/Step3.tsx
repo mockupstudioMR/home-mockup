@@ -9,7 +9,7 @@ import { roomName, stateInfo } from "../data";
 import { curRoom, uid, useJourney, type FixedKind, type JourneyState, type KeepItem, type Placement, type Wall } from "../state";
 import { StepSummary } from "../Summary";
 import { loadRules, type Rules } from "../plan/arrangeLayout";
-import { setsForActivity } from "../plan/activitySets";
+import { DEFAULT_ACTS, setsForActivity } from "../plan/activitySets";
 import { loadLibrary } from "../library/loadLibrary";
 import type { Category } from "../showroom3d/library";
 import { uploadPhoto } from "../services";
@@ -54,16 +54,6 @@ const iconFor = (name: string) => {
     : /kid|child|play/.test(n) ? "kids" : /eat|dine|dinner|breakfast/.test(n) ? "eat" : /yoga|stretch|exercise|workout/.test(n) ? "yoga"
     : /sleep|rest|nap/.test(n) ? "sleep" : /cook|bake/.test(n) ? "cook" : /bath|shower|wash/.test(n) ? "bath" : "star";
   return ACT_ICON[k];
-};
-const DEFAULT_ACTS: Record<string, string[]> = {
-  "living-room": ["Relax", "Host friends", "Play piano", "Watch films", "Read", "Work", "Paint & craft", "Kids play", "Eat here", "Yoga & stretch"],
-  bedroom: ["Sleep", "Read", "Get dressed", "Work", "Watch films", "Yoga & stretch", "Relax", "Kids play"],
-  kitchen: ["Cook", "Bake", "Eat here", "Host friends", "Work", "Kids play"],
-  "dining-room": ["Eat here", "Host friends", "Work", "Kids play", "Play board games"],
-  office: ["Work", "Video calls", "Read", "Paint & craft", "Play piano"],
-  bathroom: ["Shower", "Bath", "Get ready", "Laundry"],
-  "kids-room": ["Sleep", "Kids play", "Read", "Study", "Paint & craft"],
-  hallway: ["Arrive & leave", "Store coats & shoes", "Read the post"],
 };
 
 function useActivities(room?: string) {

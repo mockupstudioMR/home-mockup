@@ -32,3 +32,27 @@ export function setsForActivity(groupings: Grouping[], specs: Spec[], roomType: 
 export function missingFromLibrary(g: Grouping, specs: Spec[], library: Set<Category>): string[] {
   return [g.anchor_name, ...g.members.map((m) => m.spec_name)].filter((n, i, all) => all.indexOf(n) === i && !library.has(libraryCategoryOf(specs, n)));
 }
+
+/** Each room's built-in activities (step 3); the room_activities table adds more. */
+export const DEFAULT_ACTS: Record<string, string[]> = {
+  "living-room": ["Relax", "Host friends", "Play piano", "Watch films", "Read", "Work", "Paint & craft", "Kids play", "Eat here", "Yoga & stretch"],
+  bedroom: ["Sleep", "Read", "Get dressed", "Work", "Watch films", "Yoga & stretch", "Relax", "Kids play"],
+  kitchen: ["Cook", "Bake", "Eat here", "Host friends", "Work", "Kids play"],
+  "dining-room": ["Eat here", "Host friends", "Work", "Kids play", "Play board games"],
+  office: ["Work", "Video calls", "Read", "Paint & craft", "Play piano"],
+  bathroom: ["Shower", "Bath", "Get ready", "Laundry"],
+  "kids-room": ["Sleep", "Kids play", "Read", "Study", "Paint & craft"],
+  hallway: ["Arrive & leave", "Store coats & shoes", "Read the post"],
+};
+
+/** A room's activities: its built-in ones, then the table's (`db`: activity names for that room). */
+export function activitiesOf(room: string, db: string[] = []): string[] {
+  const base = DEFAULT_ACTS[room] ?? DEFAULT_ACTS["living-room"];
+  const seen = new Set(base.map((x) => x.toLowerCase()));
+  return [...base, ...db.filter((x) => !seen.has(x.toLowerCase()))];
+}
+
+/** A room can be designed only when at least one of its activities is active (a full set serves it). */
+export function roomIsActive(room: string, db: string[], groupings: Grouping[], specs: Spec[], library?: Set<Category>): boolean {
+  return activitiesOf(room, db).some((a) => setsForActivity(groupings, specs, room, a, library).length > 0);
+}

@@ -33,3 +33,15 @@ describe("full set: every one of its pieces is in the piece library", () => {
     expect(setsForActivity(DEFAULT_GROUPINGS, DEFAULT_SPECS, "living-room", "Play piano", all as never)).toEqual([]);
   });
 });
+
+describe("a room is active only when one of its activities is", () => {
+  it("a room whose every activity lacks a full set is inactive; one served activity is enough", async () => {
+    const { roomIsActive, activitiesOf } = await import("@/journey/plan/activitySets");
+    const lib = new Set(["sofa", "table", "rug", "media", "side", "lamp", "chair", "bench", "shelf", "console", "plant", "dining", "dchair", "desk", "bed", "wardrobe"]) as never;
+    expect(roomIsActive("living-room", [], DEFAULT_GROUPINGS, DEFAULT_SPECS, lib)).toBe(true);
+    expect(roomIsActive("bathroom", [], DEFAULT_GROUPINGS, DEFAULT_SPECS, lib)).toBe(false);
+    expect(roomIsActive("living-room", [], DEFAULT_GROUPINGS, DEFAULT_SPECS, new Set() as never)).toBe(false); // an empty library
+    expect(activitiesOf("living-room", ["Dance", "relax"])).toContain("Dance");
+    expect(activitiesOf("living-room", ["Dance", "relax"]).filter((a) => a.toLowerCase() === "relax")).toHaveLength(1);
+  });
+});
