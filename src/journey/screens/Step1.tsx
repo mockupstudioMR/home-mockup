@@ -9,6 +9,7 @@ import {
 import { orderedRooms, resumePath, useJourney } from "../state";
 import { JourneyStrip } from "../Summary";
 import { saveStep1 } from "../sync";
+import { useActiveRooms } from "../plan/useActiveRooms";
 
 /** 00 · Who are you? */
 export function WhoAreYou() {
@@ -224,6 +225,8 @@ export function Place() {
 /** 1.3 · Which rooms? */
 export function Rooms() {
   const { s, set } = useJourney();
+  // a room none of whose activities a full furniture set serves can't be designed yet: shown, not pickable
+  const active = useActiveRooms();
   const toggle = (id: string) =>
     set((p) => {
       const rooms = p.rooms.includes(id) ? p.rooms.filter((r) => r !== id) : [...p.rooms, id];
@@ -255,11 +258,12 @@ export function Rooms() {
         {ROOMS.map((r) => {
           const Icon = ROOM_ICON[r.id];
           return (
-            <Opt key={r.id} tint={r.tint} className="room" sel={s.rooms.includes(r.id)} onClick={() => toggle(r.id)}>
+            <Opt key={r.id} tint={r.tint} className={`room${active(r.id) ? "" : " off"}`} sel={s.rooms.includes(r.id)} onClick={() => { if (active(r.id) || s.rooms.includes(r.id)) toggle(r.id); }} ariaLabel={active(r.id) ? undefined : `${r.title}: not available yet, its furniture isn't all in the piece library`}>
               <span className="tile sm">
                 <Icon />
               </span>
               <span className="opt-t">{r.title}</span>
+              {!active(r.id) && <small className="opt-off">Not available yet</small>}
             </Opt>
           );
         })}
@@ -271,7 +275,10 @@ export function Rooms() {
 /** 1.4 · Where to start? */
 export function StartRoom() {
   const { s, set } = useJourney();
-  const rooms = s.rooms.length ? s.rooms : ["living-room"];
+  // only a room that can be designed is offered to start with (one picked before it was switched off isn't)
+  const active = useActiveRooms();
+  const picked = s.rooms.filter((r) => active(r));
+  const rooms = picked.length ? picked : s.rooms.length ? s.rooms : ["living-room"];
   const start = s.startRoom && rooms.includes(s.startRoom) ? s.startRoom : rooms[0];
   const others = rooms.filter((r) => r !== start).map(roomName);
   const big = rooms.length <= 4;
