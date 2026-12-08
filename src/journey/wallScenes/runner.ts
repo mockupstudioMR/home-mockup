@@ -29,6 +29,8 @@ import { wallItems, type WallItem } from "./items";
 import { strayThings, type Stray } from "./strays";
 import { floorLineOf, moveFloorLine } from "./align";
 import { openingOption } from "./openingOptions";
+import { floorStyleFor, floorStyleOf, inColour, laid, lightOn, lit, tiled } from "./roomFrom3D";
+import { SURFACES, loadSurfaces, pickSurface } from "../library/surfaceLibrary";
 import { floorFromPattern, floorOptionFor } from "./floorOptions";
 import { canvasFor, composeWall, loadRules, saveComposition, wallLength, type ItemAssets } from "./composition";
 
@@ -404,6 +406,66 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
   type Added = { px: Rgba; piece: ProPiece };
   type Built = { plate: Rgba; plateUrl: string; mains: Map<string, Added>; pieceAlt: (item: WallItem, alt: number) => Promise<Added> };
   /** The empty room: the same view of the 3D room with nothing in it, its walls white, made a photograph. */
+  /** The floor in a library style laid in the 3D room's light (set by roomFrom3D: its options use it too). */
+  let floorIn: ((style: string, hex?: string) => Promise<Rgba | null>) | undefined;
+  /**
+   * The library wall's empty room, without the image AI (roomFrom3D.ts): the empty 3D view, its wall finish, floor,
+   * door and windows from the surface library laid in at the room's scale and in the 3D room's light. Anything the
+   * library has no approved style of yet stays as the 3D room draws it.
+   */
+  async function roomFrom3D() {
+    const W = canvas.width, H = canvas.height;
+    report({ wall, step: "Laying your walls, floor, door and windows", done, total });
+    const { renderLightPass, renderFloorOption } = await import("../showroom3d/scene");
+    const eg = renderGuide({ ...m, surfaces: { ...m.surfaces, wall: DEFAULT_WALL } }, wall as Wall, W, H, floorM, pitch, true);
+    emptyGuide = eg;
+    let room = await pixels(eg.image, W, H);
+    const pass = renderLightPass(m, wall as Wall, W, H, floorM, pitch);
+    const lightRgba: Rgba = pass;
+    const openingIds = Object.keys(eg.boxes).filter((k) => k === "doors" || k.startsWith("window-"));
+    const masks = surfacesFromGuide(eg, ["walls", "floor", ...openingIds], W, H);
+    const lib = await loadSurfaces();
+    const texCache = new Map<string, Rgba>();
+    const tex = async (url: string) => { let t = texCache.get(url); if (!t) { t = await pixels(url); texCache.set(url, t); } return t; };
+    // the wall: its finish tiled at the wall's scale (seen from above, a wall is a little less high on the picture)
+    const wf = pickSurface(lib, "wall", "matt-paint");
+    if (wf && masks.walls) {
+      const tile = (SURFACES.wall.find((x) => x.id === wf.style)?.tileCm ?? 150) * canvas.pxPerCm;
+      const t = tiled(await tex(wf.pieceUrl), masks.walls, W, H, tile, tile * Math.cos(pitch));
+      room = laid(room, lit(inColour(t, masks.walls, DEFAULT_WALL), lightOn(lightRgba, masks.walls), masks.walls), masks.walls);
+    }
+    // the floor: its texture through the wall's 3D camera, in the room's floor colour (its options keep their own)
+    const floorLight = masks.floor ? lightOn(lightRgba, masks.floor) : null;
+    floorIn = async (style: string, hex?: string) => {
+      const f = pickSurface(lib, "floor", style);
+      if (!f || f.style !== style || !masks.floor || !floorLight) return null;
+      const im = await loadImage(f.pieceUrl);
+      const flat = renderFloorOption(m, wall as Wall, W, H, floorM, pitch, { image: im, tileM: (SURFACES.floor.find((x) => x.id === f.style)?.tileCm ?? 150) / 100 }, "#ffffff");
+      // where the AI-free floor meets the wall the render can miss a row: those pixels keep the 3D room's floor
+      const on = masks.floor.map((v, p) => (v >= 0.5 && flat.data[p * 4 + 3] >= 128 ? 1 : 0));
+      const coloured = hex ? inColour(flat as Rgba, on, hex) : (flat as Rgba);
+      return laid(room, lit(coloured, floorLight, on), on);
+    };
+    const mainFloor = await floorIn(floorStyleFor(m.surfaces.floor), m.surfaces.floor).catch(() => null)
+      ?? (pickSurface(lib, "floor") ? await floorIn(pickSurface(lib, "floor")!.style, m.surfaces.floor).catch(() => null) : null);
+    if (mainFloor) room = mainFloor;
+    // doors and windows: library pictures scaled into their boxes, painted parts in the room's door colour
+    for (const id of openingIds) {
+      const kind = id === "doors" ? "door" : "window";
+      const a = pickSurface(lib, kind, kind === "door" ? "panel" : "casement");
+      const box = eg.boxes[id];
+      if (!a || !box) continue;
+      const src = cleanPiece(await tex(a.pieceUrl));
+      if (!src) continue;
+      const placed = placePiece(src, exactBox(box as PctBox, W, H), W, H);
+      const colour = kind === "door" ? recolour(placed.colour, placed.alpha, m.surfaces.door) : placed.colour;
+      const light = lightOn(lightRgba, placed.alpha);
+      for (let p = 0; p < placed.alpha.length; p++) if (placed.alpha[p] >= 0.5) { const i = p * 4; for (let c = 0; c < 3; c++) room.data[i + c] = colour.data[i + c] * light[p]; }
+    }
+    const plate = room;
+    const plateUrl = await up.put("room.jpg", await toBlob(plate, "image/jpeg"), "image/jpeg");
+    return { plate, plateUrl };
+  }
   async function emptyRoom() {
     const W = canvas.width, H = canvas.height;
     report({ wall, step: "Making your empty room", done, total });
@@ -460,7 +522,8 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
     leftOut.push(...picked.leftOut);
     facingWrong.push(...picked.facingWrong);
     const order = items.filter((it) => choice.has(it.id)).sort((a, b) => (placed.get(a.id)?.zOrder ?? 10) - (placed.get(b.id)?.zOrder ?? 10));
-    const { plate, plateUrl } = await emptyRoom();
+    // the empty room drawn by the 3D room with the surface library's layers: no AI picture
+    const { plate, plateUrl } = await roomFrom3D();
     const piecePx = new Map<string, Rgba>();
     const isStanding = (id: string) => pieceModels.get(id)?.category !== undefined && pieceModels.get(id)!.category !== "rug";
     const make = async (it: WallItem, o: LibOption): Promise<ProPiece> => {
@@ -739,6 +802,9 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
       // library walls: a floor option is drawn by the 3D room in its pattern and colour and laid in the empty room's
       // own light (floorOptions.ts), never made by the image AI
       if (fromLibrary && j.item.id === "floor" && plateMasks.floor) {
+        // the surface library's floor of that name, laid like the main one; else the app's own drawn pattern
+        const libStyle = floorStyleOf(a.name), fromLib = libStyle && floorIn ? await floorIn(libStyle) : null;
+        if (fromLib) return { px: fromLib };
         const opt = floorOptionFor(a.name, m.surfaces.floor);
         if (!opt) throw new Error(`${a.name}: no such floor in the 3D room`);
         const { renderFloorOption } = await import("../showroom3d/scene");
@@ -801,9 +867,10 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
         if (r?.status === "fulfilled") ok.push({ ...(r.value as Made), name: a.name, alt: i });
       });
       /** Where option `i` of this item (0 = its main one, else alternative i - 1) comes from, in plain words. */
-      const sourceFor = (i: number) => sources.get(item.id)?.[i] ?? (item.id === "walls" ? (i === 0 ? "the empty room (AI picture), its wall repainted white (no AI)" : "the wall repainted (no AI)")
-        : item.id === "floor" ? (i === 0 ? "the empty room's own floor (AI picture)" : fromLibrary ? "drawn by the 3D room, in the empty room's light (no AI)" : "AI edit of the empty room")
-        : pieceIds.has(item.id) ? (i === 0 ? (built ? "added to the empty room by an AI edit" : "cut out of the AI photo") : "AI edit") : (i === 0 ? "the empty room (AI picture)" : fromLibrary && (item.id === "doors" || item.id.startsWith("window-")) ? "recoloured on the empty room (no AI)" : "AI edit"));
+      const room3d = "the 3D room with the surface library (no AI)";
+      const sourceFor = (i: number) => sources.get(item.id)?.[i] ?? (item.id === "walls" ? (i === 0 ? (fromLibrary ? room3d : "the empty room (AI picture), its wall repainted white (no AI)") : "the wall repainted (no AI)")
+        : item.id === "floor" ? (i === 0 ? (fromLibrary ? room3d : "the empty room's own floor (AI picture)") : fromLibrary ? "the surface library's floor, laid by the 3D room (no AI)" : "AI edit of the empty room")
+        : pieceIds.has(item.id) ? (i === 0 ? (built ? "added to the empty room by an AI edit" : "cut out of the AI photo") : "AI edit") : (i === 0 ? (fromLibrary ? room3d : "the empty room (AI picture)") : fromLibrary && (item.id === "doors" || item.id.startsWith("window-")) ? "recoloured (no AI)" : "AI edit"));
       const box = guide.boxes[item.id] as PctBox;
       const order = ORDER[item.id] ?? (item.id.startsWith("window-") ? 4 : at?.zOrder ?? 10);
       const hotspot = { id: name, title: item.title, visible: true, position: at?.hotspot ?? (({ x0, y0, x1, y1 }) => ({ x: Math.round((x0 + x1) / 2), y: Math.round((y0 + y1) / 2) }))(pxBox(box, W, H, 0)) };

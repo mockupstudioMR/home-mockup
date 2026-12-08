@@ -31,9 +31,21 @@ type Body = {
   frame?: string;
   /** Extra words from the admin. */
   note?: string;
+  /** A surface instead of furniture (src/journey/library/surfaceLibrary.ts): a floor or wall texture, or a door or
+   *  window seen straight on. */
+  kind?: "texture" | "opening";
 };
 
-const prompt = (b: Body) => `This image is a simple grey 3D sketch of one piece of furniture: ${b.piece}, its ${b.side ?? "front"} towards the camera, seen from slightly above by a fixed orthographic camera.
+// a floor or wall finish: the sketch is the app's drawn pattern of it, made a real, seamless photograph
+const texturePrompt = (b: Body) => `This image is a simple grey drawing of a surface pattern: ${b.piece}.
+Make it a real, high-resolution photograph of that material seen exactly straight on (no perspective, no angle), filling the whole square: EXACTLY the same pattern, layout and scale as the drawing (the same number of planks, blocks or tiles, in the same places), only real material, real grain and real texture.
+It must tile seamlessly: its left edge continues into its right edge and its top into its bottom, with no seam, border, vignette or frame. Even, soft, shadowless light across the whole square, no reflections, no objects, no furniture, no people, no text, no watermark.${b.note ? `\n${b.note}` : ""}`;
+// a door or window: the sketch is the 3D room's own, straight on
+const openingPrompt = (b: Body) => `This image is a simple 3D sketch of ${b.piece}, seen exactly straight on.
+Make it the real one, as a professional architectural photograph: EXACTLY the same shape, proportions, size and position in the frame as the sketch (it must line up with the sketch when laid over it), with its frame or casing, real materials and real detail. Painted parts: plain, even, warm white satin paint, so it can be recoloured. Glass: clear, showing soft bright daylight and a gentle green garden view.
+Only the door or window itself, with its frame, on a fully transparent background: no wall, no floor, no curtains, no shadow, no other objects, nothing cut off by the frame. Soft even daylight. No text, no watermark.${b.note ? `\n${b.note}` : ""}`;
+
+const prompt = (b: Body) => b.kind === "texture" ? texturePrompt(b) : b.kind === "opening" ? openingPrompt(b) : `This image is a simple grey 3D sketch of one piece of furniture: ${b.piece}, its ${b.side ?? "front"} towards the camera, seen from slightly above by a fixed orthographic camera.
 Make it the real piece, as a professional studio product photograph: EXACTLY the same pose, angle, proportions, size and position in the frame as the sketch (it must line up with the sketch when laid over it), only real materials, real stitching and real form.
 Upholstery and any fabric: plain, even, light warm grey fabric (about #D9D7D2), no pattern, no colour, so it can be recoloured. Legs, base and frame: ${b.frame ?? "light natural oak"}.
 Only the piece itself on a fully transparent background: no floor, no wall, no rug, no shadow, no reflection, no other objects, nothing cut off by the frame. Soft even daylight from the upper left. No text, no watermark.${b.note ? `\n${b.note}` : ""}`;
@@ -55,7 +67,7 @@ Deno.serve(async (req) => {
         model: "google/gemini-2.5-flash-image",
         messages: [{ role: "user", content: [{ type: "text", text: prompt(b) }, { type: "image_url", image_url: { url: b.reference } }] }],
         modalities: ["image", "text"],
-        hm: { background: "transparent", size: "1024x1024", quality: "high" },
+        hm: { background: b.kind === "texture" ? "opaque" : "transparent", size: "1024x1024", quality: "high" },
       }),
     }, 140_000);
     const detail = res.headers.get("x-hm-ai-detail") ?? undefined;
