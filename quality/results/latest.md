@@ -1,4 +1,4 @@
-# Layer quality — 2026-12-07 (6f7d72a)
+# Layer quality — 2026-12-08 (5bb4a71)
 
 **Score 99.7 / 100** over 11 walls (100 = perfect). Lower is better for every metric (%).
 
@@ -68,25 +68,25 @@ Every piece a ready-made piece (runner.ts `fromTheLibrary`): the library's sampl
 
 | Metric | All walls |
 |---|---|
-| wrongOwner | 0.9 |
+| wrongOwner | 1.0 |
 | orderInversion | 0.0 |
-| overlapPieces | 0.0 |
+| overlapPieces | 0.1 |
 | overlapRoom | 0.5 |
 | missing | 0.0 |
-| doubleCover | 0.0 |
+| doubleCover | 0.1 |
 | shadowOnFront | 0.0 |
 | compositeError | 2.7 |
 
 | Room · wall | Score | Layers | wrongOwner | orderInversion | overlapPieces | overlapRoom | missing | doubleCover | shadowOnFront | compositeError | Most wrong pixels |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| dining · B | 98.7 | 5 | 3.2 | 0.0 | 0.0 | 1.0 | 0.0 | 0.2 | 0.0 | 3.6 | Dining chair (1.0%), Dining chair (1.0%), Dining chair (0.7%) |
-| living-dining · B | 99.2 | 6 | 1.0 | 0.0 | 0.0 | 0.3 | 0.2 | 0.1 | 0.0 | 4.4 | Bookcase (0.4%), Dining chair (0.3%), Dining chair (0.1%) |
+| dining · B | 98.6 | 5 | 3.5 | 0.0 | 0.4 | 1.0 | 0.0 | 0.5 | 0.0 | 3.6 | Dining chair (1.3%), Dining chair (1.0%), Dining chair (0.7%) |
+| living-dining · B | 99.2 | 6 | 1.1 | 0.0 | 0.1 | 0.3 | 0.2 | 0.2 | 0.0 | 4.4 | Bookcase (0.4%), Dining chair (0.3%), Dining chair (0.2%) |
+| bedroom · C | 99.2 | 2 | 1.2 | 0.0 | 0.5 | 0.5 | 0.0 | 0.5 | 0.0 | 3.1 | Desk chair (0.7%), Desk (0.5%) |
 | bedroom · A | 99.3 | 3 | 1.4 | 0.0 | 0.0 | 1.2 | 0.0 | 0.0 | 0.0 | 2.0 | Double bed (1.0%), Nightstand (0.2%), Nightstand (0.2%) |
 | living · A | 99.3 | 5 | 1.5 | 0.0 | 0.0 | 0.7 | 0.0 | 0.0 | 0.0 | 2.1 | Coffee table (0.6%), Floor lamp (0.3%), Armchair (0.3%) |
-| bedroom · C | 99.4 | 2 | 0.7 | 0.0 | 0.0 | 0.5 | 0.0 | 0.0 | 0.0 | 3.1 | Desk (0.5%), Desk chair (0.2%) |
-| dining · A | 99.6 | 2 | 1.1 | 0.0 | 0.0 | 0.5 | 0.0 | 0.0 | 0.0 | 1.1 | Plant (1.1%) |
+| living-dining · A | 99.5 | 2 | 0.7 | 0.0 | 0.1 | 0.2 | 0.0 | 0.1 | 0.0 | 2.4 | Coffee table (0.6%), Corner sofa (0.1%) |
+| dining · A | 99.6 | 2 | 1.1 | 0.0 | 0.0 | 0.6 | 0.0 | 0.0 | 0.0 | 1.1 | Plant (1.1%) |
 | living-dining · C | 99.6 | 1 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 4.2 |  |
-| living-dining · A | 99.6 | 2 | 0.6 | 0.0 | 0.0 | 0.2 | 0.0 | 0.0 | 0.0 | 2.4 | Coffee table (0.5%), Corner sofa (0.1%) |
 | living · C | 99.6 | 1 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 4.0 | Sideboard (0.0%) |
 | bedroom · D | 99.7 | 1 | 0.4 | 0.0 | 0.0 | 0.2 | 0.0 | 0.0 | 0.0 | 1.9 | Wardrobe (0.4%) |
 | shop · A | 99.7 | 4 | 0.5 | 0.0 | 0.0 | 0.2 | 0.0 | 0.0 | 0.0 | 1.5 | Armchair (0.2%), Coffee table (0.2%), 3-seat sofa (0.0%) |
