@@ -120,6 +120,7 @@ function RoomPictures() {
                   {!p && (st === "ready" || st === "incomplete") && scenes[w]?.simple && <small className="wo-pics-simple">Simple layers only, not on black: {scenes[w]!.simple}.</small>}
                 {!p && (st === "ready" || st === "incomplete") && scenes[w]?.built && <small>Built up piece by piece (new layers).</small>}
                 {!p && (st === "ready" || st === "incomplete") && scenes[w]?.library && <small>Made from the piece library.</small>}
+                {!p && (st === "ready" || st === "incomplete") && scenes[w]?.timings && <small>Made in {fmtS(scenes[w]!.timings!.totalS)}: {scenes[w]!.timings!.aiCalls} AI picture{scenes[w]!.timings!.aiCalls === 1 ? "" : "s"} ({fmtS(scenes[w]!.timings!.aiS)}), {scenes[w]!.timings!.files} files saved ({fmtS(scenes[w]!.timings!.uploadS)}).</small>}
                 {!p && (st === "ready" || st === "incomplete") && !!scenes[w]?.leftOut?.length && <small>Not in the piece library yet, left out: {scenes[w]!.leftOut!.join(", ")}.</small>}
                 {!p && (st === "ready" || st === "incomplete") && scenes[w]?.strays && <small>Check this picture: {scenes[w]!.strays}.</small>}
                 {!p && (st === "ready" || st === "incomplete") && !!scenes[w]?.facingWrong?.length && <small>Facing front, its side isn't in the piece library yet: {scenes[w]!.facingWrong!.join(", ")}.</small>}
@@ -640,3 +641,6 @@ function OneWall({ param }: { param?: string }) {
     </Screen>
   );
 }
+
+/** Seconds as "45 s" or "2 min 5 s". */
+function fmtS(n: number) { return n < 60 ? `${n} s` : `${Math.floor(n / 60)} min${n % 60 ? ` ${n % 60} s` : ""}`; }

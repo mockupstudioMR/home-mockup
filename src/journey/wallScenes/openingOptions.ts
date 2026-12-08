@@ -1,0 +1,40 @@
+/**
+ * Door and window options without the image AI (library walls): the door, or the window's frames, recoloured on the
+ * empty room itself (dyeSurface keeps its light and shading). The options are the ones wallScenes/items.ts offers,
+ * by name: a door painted another colour or in natural wood, window frames in black metal or in wood.
+ *
+ * Pure functions on raw RGBA pixels, so they run in the browser and in tests alike.
+ */
+import type { Rgba } from "./layers";
+import { dyeSurface } from "./wallPaint";
+
+const BLACK_METAL = "#232323";
+/** A colour named in an option ("… (#A07850)") or by its words. */
+function colourOf(name: string, target: string, wood: string): string | null {
+  const hex = /#[0-9a-f]{6}/i.exec(target)?.[0];
+  if (hex) return hex;
+  if (/black/i.test(name)) return BLACK_METAL;
+  if (/wood|oak|walnut/i.test(name)) return wood;
+  return null;
+}
+
+/**
+ * The window's frames and sill inside its outline: the light, nearly colourless pixels (white frames), not the glass
+ * or the view through it (sky, trees, a building), which a recolour must never touch.
+ */
+export function frameMask(img: Rgba, window: Float32Array): Float32Array {
+  const out = new Float32Array(window.length), d = img.data;
+  for (let p = 0; p < out.length; p++) {
+    if (window[p] < 0.5) continue;
+    const i = p * 4, mx = Math.max(d[i], d[i + 1], d[i + 2]), mn = Math.min(d[i], d[i + 1], d[i + 2]);
+    if (mx > 150 && mx - mn < 22) out[p] = 1;
+  }
+  return out;
+}
+
+/** The empty room with the door or window recoloured to an option, or null when the option names no colour. */
+export function openingOption(img: Rgba, mask: Float32Array, id: string, option: { name: string; target: string }, wood: string): Rgba | null {
+  const hex = colourOf(option.name, option.target, wood);
+  if (!hex) return null;
+  return dyeSurface(img, id.startsWith("window-") ? frameMask(img, mask) : mask, hex);
+}
