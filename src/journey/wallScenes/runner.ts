@@ -330,6 +330,8 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
   let built: Built | undefined;
   const leftOut: string[] = [];
   let strays = "";
+  /** (declared before the pieces are made: emptyRoom sets it) The empty 3D view the empty room was made from (its surfaces' places, if outlining them on the photo fails). */
+  let emptyGuide: { width: number; height: number; boxes: Record<string, [number, number, number, number]>; ids?: { data: Uint16Array; keys: string[] } } | undefined;
   /** Where each option of each item comes from (by item id, option by option), for the manifest. */
   const sources = new Map<string, string[]>();
   let productsMissing: { name: string; reason: string; permanent?: boolean }[] = [];
@@ -349,8 +351,6 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
 
   type Added = { px: Rgba; piece: ProPiece };
   type Built = { plate: Rgba; plateUrl: string; mains: Map<string, Added>; pieceAlt: (item: WallItem, alt: number) => Promise<Added> };
-  /** The empty 3D view the empty room was made from (its surfaces' places, if outlining them on the photo fails). */
-  let emptyGuide: { width: number; height: number; boxes: Record<string, [number, number, number, number]>; ids?: { data: Uint16Array; keys: string[] } } | undefined;
   /** The empty room: the same view of the 3D room with nothing in it, its walls white, made a photograph. */
   async function emptyRoom() {
     const W = canvas.width, H = canvas.height;
