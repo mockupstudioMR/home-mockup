@@ -11,7 +11,8 @@ import { invokeAi } from "@/lib/invokeAi";
 import { useToast } from "@/hooks/use-toast";
 import { LIBRARY, type Category } from "@/journey/showroom3d/library";
 import { LIB_BUCKET, LIB_CAMERA, LIB_CATEGORIES, fromRow, keyOf, signAssets, storedUrl, toRow, type LibAsset, type LibKey, type View } from "@/journey/library/pieceLibrary";
-import { renderReference } from "@/journey/library/reference";
+import { renderOpeningReference, renderReference } from "@/journey/library/reference";
+import { SURFACES, SURFACE_KINDS, isTexture, loadSurfaces, surfaceKey, type SurfaceAsset, type SurfaceKind, type SurfaceStyle } from "@/journey/library/surfaceLibrary";
 import { parseProductKey } from "@/journey/library/productPieces";
 import { cleanPiece, opaqueBox, placePiece, recolour } from "@/journey/library/compose";
 import type { Rgba } from "@/journey/wallScenes/layers";
@@ -195,9 +196,94 @@ export default function PieceLibraryManager() {
           <PieceCard key={`${category}-${s.id}-${view}`} k={{ category, shape: s.id, view }} name={`${s.name} (${s.note})`} asset={byKey.get(keyOf({ category, shape: s.id, view }))} onSaved={refresh} toast={toast} />
         ))}
       </div>
+      <SurfaceLibrary toast={toast} />
       <ShopPieces toast={toast} />
     </div>
   );
+}
+
+/**
+ * The room itself as ready-made layers (src/journey/library/surfaceLibrary.ts): floor and wall textures, doors and
+ * windows, made once like the pieces (one AI picture each, from the app's own drawing of it), approved, then laid by
+ * the 3D room on every library wall: no AI-made empty room. A kind with nothing approved falls back to the app's
+ * own drawn textures and the 3D room's door and window.
+ */
+function SurfaceLibrary({ toast }: { toast: ReturnType<typeof useToast>["toast"] }) {
+  const qc = useQueryClient();
+  const { data: all = [] } = useQuery({ queryKey: ["surface-library"], queryFn: () => loadSurfaces(false) });
+  const refresh = () => qc.invalidateQueries({ queryKey: ["surface-library"] });
+  const [busy, setBusy] = useState("");
+  const of = (kind: SurfaceKind, style: string) => all.find((a) => a.kind === kind && a.style === style);
+  const missing = SURFACE_KINDS.flatMap((k) => SURFACES[k].filter((s) => !of(k, s.id)).map((s) => ({ kind: k, style: s })));
+  async function make(kind: SurfaceKind, style: SurfaceStyle, approve: boolean) {
+    await signedIn();
+    await storageReady();
+    const reference = isTexture(kind) ? (await import("@/journey/showroom3d/scene")).textureSketch(kind as "floor" | "wall", style.id) : await renderOpeningReference(kind as "door" | "window");
+    const what = isTexture(kind) ? `${style.name}: ${style.note}` : `${style.name} (${style.note})`;
+    const { data, error } = await invokeAi<{ imageUrl?: string; error?: string }>("make-library-piece", { body: { reference, piece: what, kind: isTexture(kind) ? "texture" : "opening" } });
+    if (error || !data?.imageUrl) throw error ?? new Error(data?.error ?? "No picture came back.");
+    await saveSurface(kind, style.id, data.imageUrl, reference, approve, of(kind, style.id)?.id);
+  }
+  const run = async (label: string, jobs: (() => Promise<void>)[]) => {
+    setBusy(label);
+    try { for (const j of jobs) await j(); refresh(); } catch (e) { toast({ title: "Couldn't make it", description: (e as Error).message, variant: "destructive" }); refresh(); } finally { setBusy(""); }
+  };
+  const approve = async (a: SurfaceAsset, on: boolean) => {
+    const { error } = await supabase.from("showroom_asset_library").update({ approved: on }).eq("id", a.id!);
+    if (error) toast({ title: "Couldn't save", description: error.message, variant: "destructive" }); else refresh();
+  };
+  return (
+    <section style={{ marginTop: 28 }}>
+      <h3 style={{ margin: "0 0 4px" }}>Surfaces: floors, walls, doors, windows</h3>
+      <p className="small" style={{ margin: "0 0 10px", color: "#6E6166" }}>
+        The room itself as ready-made layers. Library walls are drawn by the 3D room with these (no AI-made empty room): floor and wall textures laid at the room's scale and in its light, doors and windows scaled into their places. Each "Make" is one AI picture.
+      </p>
+      {missing.length > 0 && (
+        <button type="button" className="btn sm" disabled={!!busy} onClick={() => run(`Making ${missing.length}…`, missing.map((x) => () => make(x.kind, x.style, true)))} style={{ marginBottom: 12 }}>
+          {busy || `Make the ${missing.length} missing (${missing.length} AI pictures), approved for testing`}
+        </button>
+      )}
+      {SURFACE_KINDS.map((kind) => (
+        <div key={kind} style={{ marginBottom: 14 }}>
+          <b style={{ textTransform: "capitalize" }}>{kind === "wall" ? "Wall finishes" : `${kind}s`}</b>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(220px,1fr))", gap: 10, marginTop: 6 }}>
+            {SURFACES[kind].map((st) => {
+              const a = of(kind, st.id);
+              return (
+                <div key={st.id} style={{ border: "1px solid #EEE1D9", borderRadius: 12, padding: 10 }}>
+                  <div className="small"><b>{st.name}</b> · {st.note}{st.tileCm ? ` · one picture = ${st.tileCm} cm` : ""}</div>
+                  {a ? (
+                    // a texture shown 2 × 2, so a seam shows; a door or window on a checkerboard
+                    <div style={{ height: 140, marginTop: 6, borderRadius: 8, backgroundImage: isTexture(kind) ? `url(${a.pieceUrl})` : `url(${a.pieceUrl}), repeating-conic-gradient(#ddd 0 25%,#fff 0 50%)`, backgroundSize: isTexture(kind) ? "50% 50%" : "contain, 16px 16px", backgroundRepeat: isTexture(kind) ? "repeat" : "no-repeat, repeat", backgroundPosition: "center" }} />
+                  ) : <div className="small" style={{ height: 140, marginTop: 6, display: "flex", alignItems: "center", justifyContent: "center", background: "#F6EFEA", borderRadius: 8 }}>Not made yet</div>}
+                  <div style={{ display: "flex", gap: 6, marginTop: 6, flexWrap: "wrap" }}>
+                    <button type="button" className="btn sm ghost" disabled={!!busy} onClick={() => run(`Making ${st.name}…`, [() => make(kind, st, a?.approved ?? true)])}>{a ? "Remake" : "Make"}</button>
+                    {a && <button type="button" className="btn sm ghost" onClick={() => approve(a, !a.approved)}>{a.approved ? "✓ Approved · withdraw" : "Approve"}</button>}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      ))}
+    </section>
+  );
+}
+
+/** Stores a surface's picture and sketch and its library row. */
+async function saveSurface(kind: SurfaceKind, style: string, made: string, ref: string, approved: boolean, id?: string) {
+  const bucket = supabase.storage.from(LIB_BUCKET);
+  const dir = `library/${LIB_CAMERA.key}/surface-${kind}-${style}`, stamp = Date.now().toString(36);
+  const put = async (name: string, dataUrl: string) => {
+    const path = `${dir}/${name}-${stamp}.png`;
+    const { error } = await bucket.upload(path, await (await fetch(dataUrl)).blob(), { contentType: "image/png", upsert: true });
+    if (error) throw new Error(error.message);
+    return bucket.getPublicUrl(path).data.publicUrl as string;
+  };
+  const pieceUrl = await put("piece", made), referenceUrl = await put("sketch", ref);
+  const row = { ...(id ? { id } : {}), category: kind === "floor" ? "floor" : "walls", room_type: "any", camera_key: LIB_CAMERA.key, asset_key: surfaceKey(kind, style), width: 1024, height: 1024, image_paths: [pieceUrl, referenceUrl], shadow_path: null, style_tags: ["surface", kind, style], license_scope: "commercial", approved };
+  const { error } = await supabase.from("showroom_asset_library").upsert(row, { onConflict: "room_type,camera_key,asset_key,width,height" });
+  if (error) throw new Error(error.message);
 }
 
 type ShopRow = { id: string; asset_key: string; image_paths: string[]; approved: boolean; created_at: string; style_tags: string[] };

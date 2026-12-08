@@ -1313,7 +1313,7 @@ export type FloorPattern = "planks" | "herringbone";
  * The wall's floor alone in a pattern and colour, unlit (its light comes from the empty room, floorOptions.ts), seen
  * exactly as renderGuide sees the wall (same pieces for the framing, same camera). RGBA; alpha 255 where the floor is.
  */
-export function renderFloorOption(m: ShowroomModel, wall: Wall, width: number, height: number, floorM: number, pitch: number, pattern: FloorPattern, hex: string): { data: Uint8ClampedArray; width: number; height: number } {
+export function renderFloorOption(m: ShowroomModel, wall: Wall, width: number, height: number, floorM: number, pitch: number, pattern: FloorPattern | { image: HTMLImageElement | HTMLCanvasElement; tileM: number }, hex: string): { data: Uint8ClampedArray; width: number; height: number } {
   const len = wall === "A" || wall === "C" ? m.room.w : m.room.l;
   const onWall: ShowroomModel = { ...m, openings: m.openings.filter((o) => o.wall === wall), pieces: m.pieces.filter((p) => seenOn(p, wall) && (p.category !== "rug" || floorM > 0)), extras: m.extras.filter((e) => e.wall === wall && e.kind !== "pendant") };
   const canvas = document.createElement("canvas");
@@ -1334,6 +1334,14 @@ export function renderFloorOption(m: ShowroomModel, wall: Wall, width: number, h
       const mesh = o as THREE.Mesh;
       if (!mesh.isMesh) return;
       if (o.userData.id !== "floor") { mesh.visible = false; return; }
+      if (typeof pattern === "object") {
+        // a library texture: one picture covers tileM × tileM metres of floor, in its own colours
+        const tex = new THREE.Texture(pattern.image);
+        tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8; tex.needsUpdate = true;
+        tex.repeat.set(L / pattern.tileM, Wd / pattern.tileM);
+        mesh.material = new THREE.MeshBasicMaterial({ map: tex });
+        return;
+      }
       const base = pattern === "herringbone" ? herringboneTex() : plankTex();
       const tex = base.clone(); tex.needsUpdate = true;
       tex.repeat.set(pattern === "herringbone" ? L / 3 : L / 2, pattern === "herringbone" ? Wd / 3 : Wd / 2);
@@ -1346,6 +1354,98 @@ export function renderFloorOption(m: ShowroomModel, wall: Wall, width: number, h
     const d = g.getImageData(0, 0, width, height);
     for (let i = 3; i < d.data.length; i += 4) d.data[i] = d.data[i] >= 128 ? 255 : 0;
     return { data: d.data, width, height };
+  } finally {
+    renderer.dispose();
+    renderer.forceContextLoss?.();
+  }
+}
+
+/**
+ * The 3D room's light on its empty walls, floor, door and windows: the same view, lights and soft shadows as
+ * renderGuide, every surface plain white, so a pixel's brightness is only the light there (falloff along the wall,
+ * the darker floor by the wall, corners). Library textures are laid under it (wallScenes/roomFrom3D.ts).
+ */
+export function renderLightPass(m: ShowroomModel, wall: Wall, width: number, height: number, floorM: number, pitch: number): { data: Uint8ClampedArray; width: number; height: number } {
+  const len = wall === "A" || wall === "C" ? m.room.w : m.room.l;
+  const onWall: ShowroomModel = { ...m, openings: m.openings.filter((o) => o.wall === wall), pieces: m.pieces.filter((p) => seenOn(p, wall) && (p.category !== "rug" || floorM > 0)), extras: m.extras.filter((e) => e.wall === wall && e.kind !== "pendant") };
+  const canvas = document.createElement("canvas");
+  canvas.width = width; canvas.height = height;
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
+  try {
+    renderer.setPixelRatio(1);
+    renderer.setSize(width, height, false);
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.NoToneMapping;
+    renderer.useLegacyLights = true;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    const built = buildScene(onWall, false);
+    const camera = elevationCamera(m.room, wall, width / height, floorM, pitch);
+    if (floorM > 0) built.scene.traverse((o) => { if (o.userData.id === "walls" && o.userData.wall && o.userData.wall !== wall) o.visible = false; });
+    keepInFrame(built.scene, camera, len / 2);
+    // empty, and every surface plain white: only the light is left
+    const things = new Set([...onWall.pieces.map((p) => p.id), ...onWall.extras.map((e) => e.id)]);
+    built.scene.children.filter((o) => things.has(o.userData.id as string)).forEach((o) => { o.visible = false; });
+    const white = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, metalness: 0 });
+    built.scene.traverse((o) => { const mesh = o as THREE.Mesh; if (mesh.isMesh) mesh.material = white; });
+    renderer.render(built.scene, camera);
+    const c2 = document.createElement("canvas"); c2.width = width; c2.height = height;
+    const g = c2.getContext("2d")!;
+    g.drawImage(canvas, 0, 0);
+    const d = g.getImageData(0, 0, width, height);
+    white.dispose();
+    return { data: d.data, width, height };
+  } finally {
+    renderer.dispose();
+    renderer.forceContextLoss?.();
+  }
+}
+
+/**
+ * The sketch a surface texture is made from (Admin › Surfaces): the app's own drawn texture of that kind, as a PNG
+ * data URL, so the AI keeps its pattern and scale (planks, herringbone, tiles, plaster) and makes it real.
+ */
+export function textureSketch(kind: "floor" | "wall", style: string, size = 1024): string {
+  const src = kind === "wall" ? plasterTex() : style === "herringbone" ? herringboneTex() : /tile/.test(style) ? tileTex() : /concrete/.test(style) ? plasterTex() : plankTex();
+  const im = src.image as HTMLCanvasElement;
+  const c = document.createElement("canvas"); c.width = size; c.height = size;
+  c.getContext("2d")!.drawImage(im, 0, 0, size, size);
+  return c.toDataURL("image/png");
+}
+/** Square stone tiles, grey (tinted by the material). */
+const tileTex = () => ctex("tiles", 1024, 1024, (g, w) => {
+  const n = 4, u = w / n, r = rng(71);
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const v = Math.round(206 - r() * 30); g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect(x * u, y * u, u, u); }
+  mottle(g, w, w, 9, 300, 10, 60, "rgba(60,55,50,0.06)", "rgba(255,255,255,0.07)");
+  g.fillStyle = "rgba(0,0,0,0.35)";
+  for (let k = 0; k <= n; k++) { g.fillRect(k * u - 2, 0, 4, w); g.fillRect(0, k * u - 2, w, 4); }
+});
+
+/** A door or window of the 3D room alone, seen straight on, cropped square round it (the sketch a library door or
+ *  window is made from). PNG data URL. */
+export function openingSketch(base: ShowroomModel, kind: "door" | "window", size = 1024): string {
+  const room = base.room, mid = room.w / 2;
+  const o: Opening = kind === "door" ? { id: "o", wall: "A", kind: "door", at: mid, width: 0.9, sill: 0, head: 2.1, arched: false } : { id: "o", wall: "A", kind: "window", at: mid, width: 1.2, sill: 0.9, head: Math.min(2.2, room.h - 0.25), arched: false };
+  const W = 1536, H = 1024;
+  const canvas = document.createElement("canvas"); canvas.width = W; canvas.height = H;
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
+  try {
+    renderer.setPixelRatio(1); renderer.setSize(W, H, false);
+    renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.useLegacyLights = true;
+    const m: ShowroomModel = { ...base, openings: [o], pieces: [], extras: [], radiators: [] };
+    const built = buildScene(m, false);
+    const camera = elevationCamera(room, "A", W / H, 0, 0);
+    keepInFrame(built.scene, camera, room.w / 2);
+    renderer.render(built.scene, camera);
+    const v = new THREE.Vector3();
+    const toPx = (x: number, y: number) => { v.set(x, y, 0.01).project(camera); return [((v.x + 1) / 2) * W, ((1 - v.y) / 2) * H]; };
+    const [x0, y0] = toPx(o.at - o.width / 2 - 0.08, o.head + 0.08), [x1, y1] = toPx(o.at + o.width / 2 + 0.08, Math.max(0, o.sill - 0.08));
+    const side = Math.max(x1 - x0, y1 - y0) * 1.15, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+    const c = document.createElement("canvas"); c.width = size; c.height = size;
+    const g = c.getContext("2d")!;
+    g.fillStyle = "#EEEAE4"; g.fillRect(0, 0, size, size);
+    g.drawImage(canvas, cx - side / 2, cy - side / 2, side, side, 0, 0, size, size);
+    return c.toDataURL("image/png");
   } finally {
     renderer.dispose();
     renderer.forceContextLoss?.();

@@ -101,3 +101,10 @@ export function referenceBox(k: LibKey, piece?: PieceSize) {
   }
   return p;
 }
+
+/** The sketch a library door or window is made from: the 3D room's door or window alone, straight on (scene.ts). */
+export async function renderOpeningReference(kind: "door" | "window"): Promise<string> {
+  const { openingSketch } = await import("../showroom3d/scene");
+  const { m } = sampleRoom({ category: "sofa", shape: "straight", view: 0 });
+  return openingSketch(m, kind);
+}
