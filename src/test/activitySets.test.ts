@@ -19,3 +19,17 @@ describe("activities only where a complete furniture set serves them", () => {
     expect(isCompleteSet({ ...g, members: [...g.members, { spec_name: "unknown thing", dx_cm: 0, dy_cm: 0, faces: "none" }] }, DEFAULT_SPECS)).toBe(false);
   });
 });
+
+describe("full set: every one of its pieces is in the piece library", () => {
+  it("a set with a piece the library doesn't have (optional ones too) leaves its activity inactive", async () => {
+    const { missingFromLibrary } = await import("@/journey/plan/activitySets");
+    const tv = DEFAULT_GROUPINGS.find((g) => g.key === "tv-lounge")!;
+    const all = new Set(["sofa", "table", "rug", "media", "side", "lamp", "chair", "bench", "shelf", "console", "plant", "dining", "dchair", "desk", "bed", "wardrobe"] as const);
+    expect(isCompleteSet(tv, DEFAULT_SPECS, all as never)).toBe(true);
+    const noLamp = new Set([...all].filter((c) => c !== "lamp"));
+    expect(isCompleteSet(tv, DEFAULT_SPECS, noLamp as never)).toBe(false);
+    expect(missingFromLibrary(tv, DEFAULT_SPECS, noLamp as never)).toEqual(["floor lamp"]);
+    // the piano set: a piano is never in the piece library
+    expect(setsForActivity(DEFAULT_GROUPINGS, DEFAULT_SPECS, "living-room", "Play piano", all as never)).toEqual([]);
+  });
+});

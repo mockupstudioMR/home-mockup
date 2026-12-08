@@ -10,6 +10,8 @@ import { curRoom, uid, useJourney, type FixedKind, type JourneyState, type KeepI
 import { StepSummary } from "../Summary";
 import { loadRules, type Rules } from "../plan/arrangeLayout";
 import { setsForActivity } from "../plan/activitySets";
+import { loadLibrary } from "../library/loadLibrary";
+import type { Category } from "../showroom3d/library";
 import { uploadPhoto } from "../services";
 import { dims, fallbackFor, sizeVariants, type SizeVariant } from "../sizes";
 import { list, soFar } from "../story";
@@ -92,9 +94,14 @@ export function Activities() {
   const extra = s.activities.filter((a) => !all.includes(a));
   // an activity no complete furniture set serves is shown but can't be picked (activitySets.ts): the layouts would
   // have nothing to place for it. Until the sets have loaded, every activity counts as served
-  const [rules, setRules] = useState<Rules | null>(null);
-  useEffect(() => { let off = false; loadRules().then((r) => !off && setRules(r), () => undefined); return () => { off = true; }; }, []);
-  const served = (a: string) => !rules || setsForActivity(rules.groupings, rules.specs, curRoom(s) ?? "living-room", a).length > 0;
+  // full: every piece of the set is in the piece library (the walls show only its pieces)
+  const [rules, setRules] = useState<{ r: Rules; lib: Set<Category> } | null>(null);
+  useEffect(() => {
+    let off = false;
+    Promise.all([loadRules(), loadLibrary()]).then(([r, lib]) => !off && setRules({ r, lib: new Set([...lib.values()].map((a) => a.key.category)) }), () => undefined);
+    return () => { off = true; };
+  }, []);
+  const served = (a: string) => !rules || setsForActivity(rules.r.groupings, rules.r.specs, curRoom(s) ?? "living-room", a, rules.lib).length > 0;
   const [own, setOwn] = useState("");
   const toggle = (a: string) => set((x) => ({ activities: x.activities.includes(a) ? x.activities.filter((y) => y !== a) : [...x.activities, a] }));
   const add = () => {
@@ -134,12 +141,12 @@ export function Activities() {
           // before can still be unpicked)
           const off = all.includes(a) && !served(a), on = s.activities.includes(a);
           return (
-            <Opt key={a} tint={(["a", "b", "c", "d"] as const)[i % 4]} className={`act${off ? " off" : ""}`} sel={on} onClick={() => { if (!off || on) toggle(a); }} ariaLabel={off ? `${a}: not available yet, no furniture set for it` : undefined}>
+            <Opt key={a} tint={(["a", "b", "c", "d"] as const)[i % 4]} className={`act${off ? " off" : ""}`} sel={on} onClick={() => { if (!off || on) toggle(a); }} ariaLabel={off ? `${a}: not available yet, its furniture isn't all in the piece library` : undefined}>
               <span className="tile sm">
                 <Icon />
               </span>
               <span className="opt-t">{a}</span>
-              {off && <small className="opt-off">No furniture set yet</small>}
+              {off && <small className="opt-off">Not in the piece library yet</small>}
             </Opt>
           );
         })}
