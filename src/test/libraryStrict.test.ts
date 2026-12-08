@@ -184,3 +184,18 @@ describe("libraryChoices: a piece faces the way the wall sees it", () => {
     expect(r.facingWrong).toEqual(["Sofa"]);
   });
 });
+
+describe("openingOption: door and window options without the image AI", () => {
+  it("recolours the whole door, but only a window's frames (never the glass or the view)", async () => {
+    const { openingOption } = await import("@/journey/wallScenes/openingOptions");
+    const w = 20, h = 10, img: Rgba = { data: new Uint8ClampedArray(w * h * 4), width: w, height: h };
+    for (let p = 0; p < w * h; p++) img.data.set(p % w < 4 ? [240, 238, 235, 255] : [120, 170, 220, 255], p * 4); // frame | sky
+    const mask = new Float32Array(w * h).fill(1);
+    const win = openingOption(img, mask, "window-1", { name: "Black metal frames", target: "slim black metal frames" }, "#A07850")!;
+    expect(win.data[0]).toBeLessThan(60); // the frame is black now
+    expect(Array.from(win.data.slice(10 * 4, 10 * 4 + 3))).toEqual([120, 170, 220]); // the view stays
+    const door = openingOption(img, mask, "doors", { name: "Sage", target: "the same door painted sage (#9BAA8F), satin finish" }, "#A07850")!;
+    expect(door.data[10 * 4 + 1]).toBeGreaterThan(door.data[10 * 4 + 2]); // the whole door, sage (green over blue)
+    expect(openingOption(img, mask, "doors", { name: "Something", target: "no colour" }, "#A07850")).toBeNull();
+  });
+});

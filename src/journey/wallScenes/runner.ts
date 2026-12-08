@@ -28,6 +28,7 @@ import { alphaBox, altMask, keepOff, limitAlpha, centreOf, composite, cutAlt, cu
 import { wallItems, type WallItem } from "./items";
 import { strayThings, type Stray } from "./strays";
 import { floorLineOf, moveFloorLine } from "./align";
+import { openingOption } from "./openingOptions";
 import { floorFromPattern, floorOptionFor } from "./floorOptions";
 import { canvasFor, composeWall, loadRules, saveComposition, wallLength, type ItemAssets } from "./composition";
 
@@ -51,6 +52,8 @@ export type WallScene = {
   /** Pieces left out of a picture made from the piece library: no approved library piece of their kind yet, or a
    *  wall item (art, curtains, mirrors) the library doesn't hold. By title. */
   leftOut?: string[];
+  /** How long it took and on what (seconds; the image AI's calls; files saved). */
+  timings?: WallTimings;
   /** The AI's empty room still showed something that isn't in the plan (a curtain, a painting, furniture) after a
    *  second try: it stays in the background, where it can't be swapped. Shown on the walls screen. */
   strays?: string;
@@ -134,6 +137,8 @@ function toBlob(px: Rgba, type: "image/webp" | "image/jpeg", crop?: { x0: number
 
 /* ---------- storage ---------- */
 
+/** How many files of a wall are saved at the same time. */
+const UPLOADS = 6;
 async function uploader(folderKey: string) {
   const uid = await currentSessionUserId();
   if (!uid) throw new Error("Sign in to make your room's pictures.");
@@ -142,10 +147,19 @@ async function uploader(folderKey: string) {
   // gets a number, so nothing is ever overwritten (overwriting needs an update right the bucket may not give:
   // "new row violates row-level security policy")
   const used = new Map<string, number>();
+  // up to UPLOADS files at a time (a wall has about 120): the callers start them together and wait for all
+  let busy = 0;
+  const queue: (() => void)[] = [];
+  const slot = () => (busy < UPLOADS ? (busy++, Promise.resolve()) : new Promise<void>((go) => queue.push(() => { busy++; go(); })));
+  const done = () => { busy--; queue.shift()?.(); };
   const put = async (wanted: string, body: Blob, contentType: string) => {
     const n = used.get(wanted) ?? 0;
     used.set(wanted, n + 1);
     const name = n ? wanted.replace(/(\.[a-z0-9]+)?$/i, (ext) => `-${n + 1}${ext}`) : wanted;
+    await slot();
+    try { return await send(name, body, contentType); } finally { done(); }
+  };
+  const send = async (name: string, body: Blob, contentType: string) => {
     let last: unknown = null;
     for (let attempt = 1; attempt <= 3; attempt++) {
       const { error } = await supabase.storage.from("design-images").upload(`${folder}/${name}`, body, { contentType, upsert: false });
@@ -205,7 +219,7 @@ async function viaPreviewFunction(b: AiBody): Promise<string> {
   throw new Error(getAiErrorMessage(error ?? data, "The picture could not be made."));
 }
 
-async function ai(body: AiBody): Promise<string> {
+async function aiCall(body: AiBody): Promise<string> {
   for (let attempt = 1; attempt <= 3; attempt++) {
     if (wallFnMissing) {
       try { return await viaPreviewFunction(body); } catch (e) {
@@ -238,6 +252,9 @@ async function inBatches<T>(jobs: (() => Promise<T>)[], n: number, onDone: () =>
   }));
   return out;
 }
+
+/** How long a wall took, and on what (seconds). */
+export type WallTimings = { totalS: number; aiS: number; aiCalls: number; files: number; uploadS: number };
 
 /* ---------- one wall ---------- */
 
@@ -283,7 +300,15 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
 
   // the wall's own folder: the guide goes there first, with retries, and a failure says why (not signed in, or
   // the storage error itself) instead of a generic message
-  const up = await uploader(`${key}-${wall.toLowerCase()}-${Date.now().toString(36)}`);
+  const up0 = await uploader(`${key}-${wall.toLowerCase()}-${Date.now().toString(36)}`);
+  // how long this wall took, and on what (kept with the wall, shown on the walls screen): the image AI, saving files
+  const t = { start: performance.now(), ai: 0, aiCalls: 0, files: 0, upFirst: 0, upLast: 0 };
+  const ai = async (b: AiBody) => { const a = performance.now(); try { return await aiCall(b); } finally { t.ai += performance.now() - a; t.aiCalls++; } };
+  const up = { assetsUrl: up0.assetsUrl, put: async (name: string, body: Blob, type: string) => {
+    const a = performance.now(); if (!t.upFirst) t.upFirst = a;
+    try { return await up0.put(name, body, type); } finally { t.files++; t.upLast = Math.max(t.upLast, performance.now()); }
+  } };
+  const timings = (): WallTimings => ({ totalS: Math.round((performance.now() - t.start) / 1000), aiS: Math.round(t.ai / 1000), aiCalls: t.aiCalls, files: t.files, uploadS: Math.round((t.upLast - t.upFirst) / 1000) });
   let guideUrl: string;
   try {
     guideUrl = await up.put("guide.jpg", await (await fetch(guide.image)).blob(), "image/jpeg");
@@ -672,8 +697,9 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
       plateUrl = await up.put("room.jpg", await toBlob(plate, "image/jpeg"), "image/jpeg");
     }
     const surfaces = items.filter((it) => SURFACE(it.id));
-    const plateMasks: Record<string, Float32Array> = surfaces.length
-      ? await segmentPhoto(plateUrl, surfaces.map((it) => ({ key: it.id, name: it.id === "walls" ? "the painted wall surface, all of it up to the ceiling (not the door, windows, skirting or floor)" : it.id === "floor" ? "the floor" : it.current })), W, H)
+    // library walls: the empty room is lined up with the empty 3D view (align.ts), so the wall, floor, door and
+    // windows are where that view has them: no outlining call (one AI request less, and the one that failed most)
+    const plateMasks: Record<string, Float32Array> = !surfaces.length ? {} : fromLibrary && emptyGuide ? surfacesFromGuide(emptyGuide, surfaces.map((it) => it.id), W, H) : await segmentPhoto(plateUrl, surfaces.map((it) => ({ key: it.id, name: it.id === "walls" ? "the painted wall surface, all of it up to the ceiling (not the door, windows, skirting or floor)" : it.id === "floor" ? "the floor" : it.current })), W, H)
         .catch((e) => {
           // the empty room is drawn from the empty 3D view: when outlining its surfaces fails (the outlining service
           // answered something unreadable, or timed out), their places come from that view instead of giving up the
@@ -681,8 +707,7 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
           if (!emptyGuide) throw e;
           console.warn("[wall pictures] surfaces outlined from the 3D view:", (e as Error).message);
           return surfacesFromGuide(emptyGuide, surfaces.map((it) => it.id), W, H);
-        })
-      : {};
+        });
     // a surface the outlining missed takes its place from the 3D view too
     if (emptyGuide) { const g = surfacesFromGuide(emptyGuide, surfaces.map((it) => it.id), W, H); for (const it of surfaces) if (!plateMasks[it.id] && g[it.id]) plateMasks[it.id] = g[it.id]; }
     const blank = await up.put("none.webp", await toBlob({ data: new Uint8ClampedArray(4), width: 1, height: 1 }, "image/webp"), "image/webp");
@@ -697,10 +722,10 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
     const room = wallItem ? composite(plate, paintWall(plate, roomWallOf(plate), seedsFor(plate), DEFAULT_WALL)) : plate;
     const emptyUrl = floorMask || wallItem ? await up.put("empty-room.jpg", await toBlob(floorMask ? blackOut(room, floorMask) : room, "image/jpeg"), "image/jpeg") : plateUrl;
     /** One option of a surface (wall, floor, door, window, wall decor) uploaded in PRO's format: [colour, shadow]. */
-    const putOnBlack = async (file: string, v: { colour: Rgba; shadow: Rgba }) => [
-      await up.put(`${file}.webp`, await toBlob(v.colour, "image/webp"), "image/webp"),
-      await up.put(`${file}-shadow.webp`, await toBlob(v.shadow, "image/webp"), "image/webp"),
-    ] as const;
+    const putOnBlack = async (file: string, v: { colour: Rgba; shadow: Rgba }) => Promise.all([
+      toBlob(v.colour, "image/webp").then((b) => up.put(`${file}.webp`, b, "image/webp")),
+      toBlob(v.shadow, "image/webp").then((b) => up.put(`${file}-shadow.webp`, b, "image/webp")),
+    ] as const);
 
     // 3. the alternatives: a piece is changed in the photo, a wall, floor, door or window in the empty room
     type Kind = "piece" | "surface" | "free";
@@ -719,6 +744,12 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
         const { renderFloorOption } = await import("../showroom3d/scene");
         const pattern = renderFloorOption(m, wall as Wall, W, H, floorM, pitch, opt.pattern, opt.hex);
         return { px: floorFromPattern(plate, plateMasks.floor, pattern, m.surfaces.floor, opt.hex) };
+      }
+      // library walls: a door or window option is the door, or the window's frames, recoloured (openingOptions.ts)
+      if (fromLibrary && (j.item.id === "doors" || j.item.id.startsWith("window-")) && plateMasks[j.item.id]) {
+        const px = openingOption(plate, plateMasks[j.item.id], j.item.id, a, m.surfaces.wood);
+        if (!px) throw new Error(`${a.name}: no colour to recolour it to`);
+        return { px };
       }
       const onPlate = kind !== "piece";
       const area = pxBox(box, W, H, grow);
@@ -772,7 +803,7 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
       /** Where option `i` of this item (0 = its main one, else alternative i - 1) comes from, in plain words. */
       const sourceFor = (i: number) => sources.get(item.id)?.[i] ?? (item.id === "walls" ? (i === 0 ? "the empty room (AI picture), its wall repainted white (no AI)" : "the wall repainted (no AI)")
         : item.id === "floor" ? (i === 0 ? "the empty room's own floor (AI picture)" : fromLibrary ? "drawn by the 3D room, in the empty room's light (no AI)" : "AI edit of the empty room")
-        : pieceIds.has(item.id) ? (i === 0 ? (built ? "added to the empty room by an AI edit" : "cut out of the AI photo") : "AI edit") : (i === 0 ? "the empty room (AI picture)" : "AI edit"));
+        : pieceIds.has(item.id) ? (i === 0 ? (built ? "added to the empty room by an AI edit" : "cut out of the AI photo") : "AI edit") : (i === 0 ? "the empty room (AI picture)" : fromLibrary && (item.id === "doors" || item.id.startsWith("window-")) ? "recoloured on the empty room (no AI)" : "AI edit"));
       const box = guide.boxes[item.id] as PctBox;
       const order = ORDER[item.id] ?? (item.id.startsWith("window-") ? 4 : at?.zOrder ?? 10);
       const hotspot = { id: name, title: item.title, visible: true, position: at?.hotspot ?? (({ x0, y0, x1, y1 }) => ({ x: Math.round((x0 + x1) / 2), y: Math.round((y0 + y1) / 2) }))(pxBox(box, W, H, 0)) };
@@ -786,11 +817,13 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
         if (!main || main.cover < 0.05) return giveUp(`${item.title} couldn't be cut out of the photo`);
         const variants = [{ px: base, piece: main, name: item.mainName, from: sourceFor(0) }, ...ok.filter((o) => o.piece).map((o) => ({ px: o.px, piece: o.piece!, name: o.name, from: sourceFor(o.alt + 1) }))];
         const colours: string[] = [], shadows: string[] = [], thumbs: string[] = [];
-        for (const [i, v] of variants.entries()) {
-          shadows.push(await up.put(`${name}-${i + 1}-shadow.webp`, await toBlob(v.piece.shadow, "image/webp"), "image/webp"));
-          colours.push(await up.put(`${name}-${i + 1}.webp`, await toBlob(v.piece.colour, "image/webp"), "image/webp"));
-          thumbs.push(await up.put(`${name}-${i + 1}-thumb.jpg`, await toBlob(v.px, "image/jpeg", thumbArea, 260), "image/jpeg"));
-        }
+        // every option's three files saved together (the uploader keeps at most UPLOADS going)
+        const files = await Promise.all(variants.map((v, i) => Promise.all([
+          toBlob(v.piece.shadow, "image/webp").then((b) => up.put(`${name}-${i + 1}-shadow.webp`, b, "image/webp")),
+          toBlob(v.piece.colour, "image/webp").then((b) => up.put(`${name}-${i + 1}.webp`, b, "image/webp")),
+          toBlob(v.px, "image/jpeg", thumbArea, 260).then((b) => up.put(`${name}-${i + 1}-thumb.jpg`, b, "image/jpeg")),
+        ])));
+        for (const [sh, c, th] of files) { shadows.push(sh); colours.push(c); thumbs.push(th); }
         if (variants.length < 2 && !item.note) skipped.push(item.title);
         layers[name] = { title: item.title, group: item.group, order, visible: true, blend: "pro", variations: colours, shadows, shadow: shadows[0], thumbnails: thumbs, variationNames: variants.map((v) => v.name), sources: variants.map((v) => v.from), ...(variants.length < 2 ? { note: item.note ?? NOTE } : {}), hotspot };
         assets[item.id] = { variations: colours, thumbnails: thumbs, names: variants.map((v) => v.name) };
@@ -807,11 +840,8 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
         const own = roomWall;
         const [c0, s0] = await putOnBlack(`${name}-1`, onBlack(room, own));
         const urls = [c0], shadows = [s0], thumbs = [await up.put(`${name}-1-thumb.jpg`, await toBlob(room, "image/jpeg", thumbArea, 260), "image/jpeg")];
-        for (const [i, p] of painted.entries()) {
-          const [c, sh] = await putOnBlack(`${name}-${i + 2}`, layerOnBlack(p.layer));
-          urls.push(c); shadows.push(sh);
-          thumbs.push(await up.put(`${name}-${i + 2}-thumb.jpg`, await toBlob(composite(room, p.layer), "image/jpeg", thumbArea, 260), "image/jpeg"));
-        }
+        const saved2 = await Promise.all(painted.map(async (p, i) => [...(await putOnBlack(`${name}-${i + 2}`, layerOnBlack(p.layer))), await up.put(`${name}-${i + 2}-thumb.jpg`, await toBlob(composite(room, p.layer), "image/jpeg", thumbArea, 260), "image/jpeg")] as const));
+        for (const [c, sh, th] of saved2) { urls.push(c); shadows.push(sh); thumbs.push(th); }
         const names = [asWhite.mainName, ...painted.map((p) => p.name)];
         layers[name] = { title: item.title, group: item.group, order, visible: true, blend: "pro", variations: urls, shadows, shadow: shadows[0], thumbnails: thumbs, variationNames: names, sources: names.map((_, i) => sourceFor(i)), hotspot };
         assets[item.id] = { variations: urls, thumbnails: thumbs, names };
@@ -829,11 +859,8 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
       if (!ok.length && !item.note) skipped.push(item.title);
       const [c0, s0] = mainMask ? await putOnBlack(`${name}-1`, onBlack(room, mainMask)) : [blank, white];
       const urls = [c0], shadows = [s0], thumbs = [await up.put(`${name}-1-thumb.jpg`, await toBlob(kind === "free" ? base : plate, "image/jpeg", thumbArea, 260), "image/jpeg")];
-      for (const [i, o] of ok.entries()) {
-        const [c, sh] = await putOnBlack(`${name}-${i + 2}`, kind === "surface" ? onBlack(o.px, plateMasks[item.id]) : layerOnBlack(cutLayer(o.px, cutOffWall(o.alpha!, o.px))));
-        urls.push(c); shadows.push(sh);
-        thumbs.push(await up.put(`${name}-${i + 2}-thumb.jpg`, await toBlob(o.px, "image/jpeg", thumbArea, 260), "image/jpeg"));
-      }
+      const saved3 = await Promise.all(ok.map(async (o, i) => [...(await putOnBlack(`${name}-${i + 2}`, kind === "surface" ? onBlack(o.px, plateMasks[item.id]) : layerOnBlack(cutLayer(o.px, cutOffWall(o.alpha!, o.px))))), await up.put(`${name}-${i + 2}-thumb.jpg`, await toBlob(o.px, "image/jpeg", thumbArea, 260), "image/jpeg")] as const));
+      for (const [c, sh, th] of saved3) { urls.push(c); shadows.push(sh); thumbs.push(th); }
       const names = [item.mainName, ...ok.map((o) => o.name)];
       layers[name] = { title: item.title, group: item.group, order, visible: true, blend: "pro", variations: urls, shadows, shadow: shadows[0], thumbnails: thumbs, variationNames: names, sources: [sourceFor(0), ...ok.map((o) => sourceFor(o.alt + 1))], ...(ok.length ? {} : { note: item.note ?? NOTE }), hotspot };
       assets[item.id] = { variations: urls, thumbnails: thumbs, names };
@@ -841,11 +868,11 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
     }
     if (!Object.keys(layers).length) return giveUp("nothing on this wall could be made into a layer");
     const composition = { preset: canvas.preset, pxPerCm: canvas.pxPerCm, wall: { lengthCm: canvas.lengthCm, heightCm: canvas.heightCm, x: canvas.wallX, y: canvas.wallY }, items: comp.items };
-    const manifest = { mode: "pro", method: fromLibrary ? "library" : built ? "built" : "taken-apart", background: emptyUrl, photo: background, imageSize: { width: W, height: H }, layers, hotspots: spots, composition, enhancements: { brightness: 100, contrast: 100, saturation: 100 } };
+    const manifest = { mode: "pro", timings: timings(), method: fromLibrary ? "library" : built ? "built" : "taken-apart", background: emptyUrl, photo: background, imageSize: { width: W, height: H }, layers, hotspots: spots, composition, enhancements: { brightness: 100, contrast: 100, saturation: 100 } };
     const manifestUrl = await up.put("manifest.json", new Blob([JSON.stringify(manifest)], { type: "application/json" }), "application/json");
     if (wall !== "room") void saveComposition(s, comp, { sceneKey: key, guideUrl, background: plateUrl, manifestUrl, assets });
     tick("Done");
-    return { status: "ready", key, manifestUrl, assetsUrl: up.assetsUrl, background: plateUrl, layers: saved, skipped, ...(fromLibrary ? { library: true, ...(leftOut.length ? { leftOut } : {}), ...(facingWrong.length ? { facingWrong } : {}), ...(productsMissing.length ? { productsMissing } : {}) } : built ? { built: true } : {}), ...(strays ? { strays } : {}), canvas: { preset: canvas.preset, width: W, height: H, pxPerCm: canvas.pxPerCm }, at: new Date().toISOString() };
+    return { status: "ready", key, manifestUrl, assetsUrl: up.assetsUrl, background: plateUrl, layers: saved, skipped, ...(fromLibrary ? { library: true, ...(leftOut.length ? { leftOut } : {}), ...(facingWrong.length ? { facingWrong } : {}), ...(productsMissing.length ? { productsMissing } : {}) } : built ? { built: true } : {}), ...(strays ? { strays } : {}), timings: timings(), canvas: { preset: canvas.preset, width: W, height: H, pxPerCm: canvas.pxPerCm }, at: new Date().toISOString() };
   }
 
   // every alternative of every item, a few at a time
@@ -959,7 +986,7 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
   const manifestUrl = await up.put("manifest.json", new Blob([JSON.stringify(manifest)], { type: "application/json" }), "application/json");
   if (wall !== "room") void saveComposition(s, comp, { sceneKey: key, guideUrl, background, manifestUrl, assets });
   tick("Done");
-  return { status: "ready", key, manifestUrl, assetsUrl: up.assetsUrl, background, layers: saved, skipped, simple: simple || "the layered way could not be used", canvas: { preset: canvas.preset, width: canvas.width, height: canvas.height, pxPerCm: canvas.pxPerCm }, at: new Date().toISOString() };
+  return { status: "ready", key, manifestUrl, assetsUrl: up.assetsUrl, background, layers: saved, skipped, simple: simple || "the layered way could not be used", timings: timings(), canvas: { preset: canvas.preset, width: canvas.width, height: canvas.height, pxPerCm: canvas.pxPerCm }, at: new Date().toISOString() };
 }
 
 /** Record a finished wall in the database too, so the scene is found from any device (best effort). */
@@ -1021,20 +1048,26 @@ export async function makeRoomPictures(get: () => JourneyState, save: (wall: Pic
   const run = { stop: false };
   running = run;
   try {
-    for (const wall of walls) {
-      if (run.stop) break;
-      const s = get(), m = buildModel(s), key = wallKey(s, m, wall);
-      save(wall, { status: "making", key, at: new Date().toISOString() });
-      try {
-        const scene = await makeWall(s, m, wall, emit, () => run.stop, method);
-        save(wall, scene);
-        void publish(get(), wall, scene);
-      } catch (e) {
-        const msg = e instanceof Error ? e.message : "The picture could not be made.";
-        save(wall, { status: "failed", key, error: msg, at: new Date().toISOString() });
-        if (/credits|blocked|sign in/i.test(msg)) break;
+    // two walls at a time where the device has the memory for it (each holds its pieces' options as full-size
+    // pictures while it is made): the AI's wait for one wall overlaps the other's work
+    const queue = [...walls];
+    const one = async () => {
+      for (let wall = queue.shift(); wall && !run.stop; wall = queue.shift()) {
+        const s = get(), m = buildModel(s), key = wallKey(s, m, wall);
+        save(wall, { status: "making", key, at: new Date().toISOString() });
+        try {
+          const scene = await makeWall(s, m, wall, emit, () => run.stop, method);
+          save(wall, scene);
+          void publish(get(), wall, scene);
+        } catch (e) {
+          const msg = e instanceof Error ? e.message : "The picture could not be made.";
+          save(wall, { status: "failed", key, error: msg, at: new Date().toISOString() });
+          if (/credits|blocked|sign in/i.test(msg)) { queue.length = 0; break; }
+        }
       }
-    }
+    };
+    const memory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 4;
+    await Promise.all(Array.from({ length: memory >= 8 ? 2 : 1 }, one));
   } finally {
     running = null;
     emit(null);

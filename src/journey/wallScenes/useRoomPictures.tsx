@@ -36,7 +36,8 @@ export function useRoomPictures(autoStart = false) {
     const sc = scenes[w];
     if (prog?.wall === w) return "making";
     if (!sc) return running ? "waiting" : "none";
-    if (sc.status === "making") return running ? "waiting" : "stopped";
+    // two walls can be made at once: a wall marked as being made while the run goes on is being made
+    if (sc.status === "making") return running ? "making" : "stopped";
     if (sc.status === "failed") return sc.key === keys[w] ? "failed" : running ? "waiting" : "outdated";
     if (sc.key !== keys[w]) return running ? "waiting" : "outdated";
     return sc.productsMissing?.some((x) => !x.permanent) ? "incomplete" : "ready";
