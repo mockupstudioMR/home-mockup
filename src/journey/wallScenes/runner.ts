@@ -316,9 +316,23 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
     for (let p = 0; p < alpha.length; p++) out[p] = wm[p] >= 0.5 ? 0 : alpha[p];
     return out;
   };
-  async function paintLayers(img: Rgba, item: WallItem) {
+  /**
+   * The empty room's wall, for repainting it: what the colour fill finds (wallMask), and where the empty 3D view it
+   * was drawn from has the wall too, if the pixel is the wall's own colour in any light. The fill alone stops where
+   * the light changes fast (a bright streak of sun, a dark corner): the new colour then covered only part of the
+   * wall, in ragged patches. Not the skirting (10 cm above the floor), the door or the windows.
+   */
+  const roomWallOf = (img: Rgba) => {
+    const f = wallOf(img);
+    if (!emptyGuide) return f;
+    const g = surfacesFromGuide(emptyGuide, ["walls"], img.width, img.height).walls;
+    if (!g) return f;
+    const fb = emptyGuide.boxes.floor, floorTop = fb ? Math.round((fb[1] / 100) * img.height) : img.height;
+    return wallInLight(img, f, g, floorTop - Math.round(canvas.pxPerCm * 10));
+  };
+  async function paintLayers(img: Rgba, item: WallItem, given?: Float32Array) {
     const seeds = seedsFor(img);
-    const mask = wallMask(img, seeds, aboveFloor(img));
+    const mask = given ?? wallMask(img, seeds, aboveFloor(img));
     const out: { name: string; layer: Rgba }[] = [];
     item.alts.forEach((a) => { if (a.paint) out.push({ name: a.name, layer: paintWall(img, mask, seeds, a.paint) }); });
     return out;
@@ -654,7 +668,7 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
     // plain white wall; the room's own colour becomes one of the wall's options. The pieces are still cut against
     // the empty room as photographed (`plate`), which matches the photo they come from
     const wallItem = items.find((it) => it.id === "walls" && it.alts.some((a) => a.paint));
-    const room = wallItem ? composite(plate, paintWall(plate, wallOf(plate), seedsFor(plate), DEFAULT_WALL)) : plate;
+    const room = wallItem ? composite(plate, paintWall(plate, roomWallOf(plate), seedsFor(plate), DEFAULT_WALL)) : plate;
     const emptyUrl = floorMask || wallItem ? await up.put("empty-room.jpg", await toBlob(floorMask ? blackOut(room, floorMask) : room, "image/jpeg"), "image/jpeg") : plateUrl;
     /** One option of a surface (wall, floor, door, window, wall decor) uploaded in PRO's format: [colour, shadow]. */
     const putOnBlack = async (file: string, v: { colour: Rgba; shadow: Rgba }) => [
@@ -761,9 +775,10 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
       if (item.id === "walls" && item.alts.some((a) => a.paint)) {
         // white first (the default); "Plain white" among the options becomes the room's own colour
         const asWhite = whiteFirst(item, m.surfaces.wall);
-        const painted = await paintLayers(room, asWhite);
+        const roomWall = roomWallOf(room);
+        const painted = await paintLayers(room, asWhite, roomWall);
         // the main option is the white wall itself, carved from the empty room; each colour is that wall repainted
-        const own = wallOf(room);
+        const own = roomWall;
         const [c0, s0] = await putOnBlack(`${name}-1`, onBlack(room, own));
         const urls = [c0], shadows = [s0], thumbs = [await up.put(`${name}-1-thumb.jpg`, await toBlob(room, "image/jpeg", thumbArea, 260), "image/jpeg")];
         for (const [i, p] of painted.entries()) {
@@ -1022,6 +1037,27 @@ export function surfacesFromGuide(g: { width: number; height: number; boxes: Rec
       if (on) { m[y * W + x] = 1; n++; }
     }
     if (n) out[k] = m;
+  }
+  return out;
+}
+
+/**
+ * The wall as the fill found it (`fill`), and also every pixel where the 3D view has the wall (`guideWall`), above
+ * row `top` (the skirting), whose colour is the wall's own in any light: the same chromaticity as the filled wall
+ * (brightness aside). So a streak of sun or a dark corner the fill stopped at is the wall too.
+ */
+export function wallInLight(img: Rgba, fill: Float32Array, guideWall: Float32Array, top: number): Float32Array {
+  const ch = (p: number) => { const i = p * 4, t = img.data[i] + img.data[i + 1] + img.data[i + 2] + 1; return [img.data[i] / t, img.data[i + 1] / t]; };
+  const rs: number[] = [], gs: number[] = [];
+  for (let p = 0; p < fill.length; p += 7) if (fill[p] >= 0.5) { const [r, g] = ch(p); rs.push(r); gs.push(g); }
+  if (rs.length < 12) return fill;
+  const med = (v: number[]) => v.sort((a, b) => a - b)[v.length >> 1], r0 = med(rs), g0 = med(gs);
+  const out = new Float32Array(fill);
+  for (let p = 0; p < out.length; p++) {
+    if (out[p] >= 0.5 || !guideWall[p] || Math.floor(p / img.width) >= top) continue;
+    const i = p * 4, l = img.data[i] * 0.299 + img.data[i + 1] * 0.587 + img.data[i + 2] * 0.114;
+    const [r, g] = ch(p);
+    if (l > 25 && Math.abs(r - r0) <= 0.025 && Math.abs(g - g0) <= 0.025) out[p] = 1;
   }
   return out;
 }

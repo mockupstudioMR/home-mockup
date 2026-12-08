@@ -114,3 +114,21 @@ describe("surfacesFromGuide: when outlining the empty room fails, its surfaces c
     expect(m["window-x"]).toBeUndefined();
   });
 });
+
+describe("wallInLight: a new wall colour reaches the whole wall, sunlit or shaded", () => {
+  it("adds the bright and the shaded wall the fill stopped at, not the door, skirting or a red cabinet", async () => {
+    const { wallInLight } = await import("@/journey/wallScenes/runner");
+    const w = 40, h = 20, img: Rgba = { data: new Uint8ClampedArray(w * h * 4), width: w, height: h };
+    const set = (x: number, y: number, c: number[]) => img.data.set([...c, 255], (y * w + x) * 4);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) set(x, y, y < 16 ? [200, 190, 170] : [150, 110, 80]);
+    for (let y = 0; y < 6; y++) for (let x = 0; x < 20; x++) set(x, y, [250, 238, 213]); // sun: the same colour, brighter
+    for (let y = 8; y < 14; y++) for (let x = 2; x < 8; x++) set(x, y, [180, 40, 40]); // a red cabinet in the room
+    const fill = new Float32Array(w * h), guide = new Float32Array(w * h);
+    for (let y = 0; y < 16; y++) for (let x = 0; x < w; x++) { guide[y * w + x] = x >= 30 && x < 36 ? 0 : 1; if (y >= 6 && y < 14 && x >= 10 && x < 30) fill[y * w + x] = 1; }
+    const out = wallInLight(img, fill, guide, 14);
+    expect(out[2 * w + 5]).toBe(1); // the sunlit wall
+    expect(out[10 * w + 4]).toBe(0); // the red cabinet
+    expect(out[5 * w + 32]).toBe(0); // the door (not wall in the 3D view)
+    expect(out[15 * w + 20]).toBe(0); // the skirting band
+  });
+});

@@ -27,6 +27,7 @@ type Entry = { box_2d?: number[]; mask?: string; label?: string };
  * list is closed after its last complete entry.
  */
 function parseList(text: string): Entry[] {
+  // eslint-disable-next-line no-control-regex -- control characters are exactly what is dropped
   const clean = text.replace(/[\u0000-\u001F\u007F]+/g, "");
   try { return JSON.parse(clean) as Entry[]; } catch { /* cut off: try up to the last complete entry */ }
   const last = clean.lastIndexOf("}");
