@@ -18,14 +18,14 @@ import { keyFor, keyOf, type LibAsset, type LibKey } from "./pieceLibrary";
 import type { ProductPiece } from "./productPieces";
 
 /** One option for a piece: a library piece in a colour, or a shop product's own piece (never recoloured). */
-export type LibOption = { key: LibKey; colour: string; product?: ProductPiece };
+export type LibOption = { key: LibKey; colour: string; product?: ProductPiece; /** Drawn mirrored: its other side, for the side the wall sees (left ↔ right). */ flip?: boolean };
 
 /**
  * Picks the options for every piece in `items` and sets their names (`mainName`, `alts`). `items` is changed in
  * place: what the library can't show is taken out of it. Returns the options by item id, and the titles left out.
  */
 export function libraryChoices(items: WallItem[], m: Pick<ShowroomModel, "pieces" | "extras" | "palette">, wall: Wall, lib: Map<string, LibAsset>, products: Map<string, ProductPiece> = new Map()) {
-  const leftOut: string[] = [], choice = new Map<string, LibOption[]>();
+  const leftOut: string[] = [], choice = new Map<string, LibOption[]>(), facingWrong: string[] = [];
   const pieceModels = new Map(m.pieces.map((p) => [p.id, p]));
   const drop = (id: string) => { const i = items.findIndex((x) => x.id === id); if (i >= 0) { leftOut.push(items[i].title); items.splice(i, 1); } };
   for (const e of m.extras) drop(e.id);
@@ -35,14 +35,20 @@ export function libraryChoices(items: WallItem[], m: Pick<ShowroomModel, "pieces
     const p = pieceModels.get(it.id)!;
     const want = keyFor(p, wall);
     const sideOf = (v: number) => [...lib.values()].filter((a) => a.key.category === want.category && a.key.view === v).map((a) => a.key);
-    const styles = sideOf(want.view).length ? sideOf(want.view) : sideOf(0);
+    // the side the wall sees: that side's pieces, else the other side mirrored (a piece's left side is its right
+    // side mirrored), and only when neither exists its front, which then faces the wrong way (listed under the wall)
+    const mirror = want.view === 90 ? 270 : want.view === 270 ? 90 : -1;
+    const flip = !sideOf(want.view).length && mirror >= 0 && sideOf(mirror).length > 0;
+    const styles = sideOf(want.view).length ? sideOf(want.view) : flip ? sideOf(mirror) : sideOf(0);
+    if (!sideOf(want.view).length && !flip && want.view !== 0 && styles.length) facingWrong.push(it.title);
     const main = styles.find((k) => k.shape === want.shape) ?? styles[0];
     const product = products.get(it.id);
     if (!main && !product) { drop(it.id); continue; }
     const colours = m.palette.map((x) => x.hex).filter((h) => h.toLowerCase() !== p.color.toLowerCase()).slice(0, 2);
-    const others: LibOption[] = main ? styles.filter((k) => k.shape !== main.shape).slice(0, 2).map((k) => ({ key: k, colour: p.color })) : [];
-    const recoloured: LibOption[] = main ? colours.map((c) => ({ key: main, colour: c })) : [];
-    const own: LibOption[] = main ? [{ key: main, colour: p.color }] : [];
+    const f = flip ? { flip: true } : {};
+    const others: LibOption[] = main ? styles.filter((k) => k.shape !== main.shape).slice(0, 2).map((k) => ({ key: k, colour: p.color, ...f })) : [];
+    const recoloured: LibOption[] = main ? colours.map((c) => ({ key: main, colour: c, ...f })) : [];
+    const own: LibOption[] = main ? [{ key: main, colour: p.color, ...f }] : [];
     // a picked product first, then the library's own style, one other style and one other colour
     const opts: LibOption[] = product ? [{ key: product.key, colour: p.color, product }, ...own, ...others.slice(0, 1), ...recoloured.slice(0, 1)] : [...own, ...others, ...recoloured];
     choice.set(it.id, opts);
@@ -50,5 +56,5 @@ export function libraryChoices(items: WallItem[], m: Pick<ShowroomModel, "pieces
     it.mainName = nameOf(opts[0]);
     it.alts = opts.slice(1).map((o) => ({ name: nameOf(o), target: o.product ? `product ${o.product.productId}` : `library ${keyOf(o.key)}`, ...(o.product ? { productId: o.product.productId } : {}) }));
   }
-  return { choice, leftOut };
+  return { choice, leftOut, facingWrong };
 }

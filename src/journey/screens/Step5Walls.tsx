@@ -122,6 +122,7 @@ function RoomPictures() {
                 {!p && (st === "ready" || st === "incomplete") && scenes[w]?.library && <small>Made from the piece library.</small>}
                 {!p && (st === "ready" || st === "incomplete") && !!scenes[w]?.leftOut?.length && <small>Not in the piece library yet, left out: {scenes[w]!.leftOut!.join(", ")}.</small>}
                 {!p && (st === "ready" || st === "incomplete") && scenes[w]?.strays && <small>Check this picture: {scenes[w]!.strays}.</small>}
+                {!p && (st === "ready" || st === "incomplete") && !!scenes[w]?.facingWrong?.length && <small>Facing front, its side isn't in the piece library yet: {scenes[w]!.facingWrong!.join(", ")}.</small>}
                 {!p && (st === "ready" || st === "incomplete") && !!scenes[w]?.productsMissing?.length && <small>Shown as a similar piece, your pick couldn't be drawn yet: {scenes[w]!.productsMissing!.map((x) => `${x.name} (${x.reason})`).join(", ")}.</small>}
                 </span>
               </Go>

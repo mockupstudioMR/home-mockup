@@ -132,3 +132,55 @@ describe("wallInLight: a new wall colour reaches the whole wall, sunlit or shade
     expect(out[15 * w + 20]).toBe(0); // the skirting band
   });
 });
+
+describe("composeWall: standing pieces drawn by their real distance from the wall", () => {
+  it("a floor lamp behind the sofa goes under it, an armchair in front of it over it, whatever their types", async () => {
+    const { composeWall } = await import("@/journey/wallScenes/composition");
+    const piece = (id: string, category: string, name: string, cz: number) => ({ id, category, name, cx: 2, cz, w: 1, d: 0.8, rot: 0 });
+    const m = { room: { w: 5, l: 5, h: 2.6 }, pieces: [piece("lamp", "lamp", "Floor lamp", 0.25), piece("sofa", "sofa", "3-seat sofa", 0.5), piece("arm", "chair", "Armchair", 1.4), piece("rug", "rug", "Rug", 1.2)], extras: [] } as never;
+    const canvas = { width: 1000, height: 600, pxPerCm: 2, wallX: 0, wallY: 0, lengthCm: 500, heightCm: 300, preset: "x" } as never;
+    // the boxes' bottoms would order them otherwise (the lamp's foot lowest in the picture)
+    const c = composeWall(m, "A", { lamp: [10, 20, 8, 75], sofa: [12, 50, 40, 30], arm: [40, 55, 15, 25], rug: [5, 70, 80, 25] }, canvas, []);
+    const z = Object.fromEntries(c.items.map((it) => [it.key, it.zOrder]));
+    expect(z.rug).toBeLessThan(z.lamp);
+    expect(z.lamp).toBeLessThan(z.sofa);
+    expect(z.sofa).toBeLessThan(z.arm);
+  });
+});
+
+describe("align: the AI's empty room stands on the 3D room's floor line", () => {
+  it("finds the wall's foot below the skirting and moves it to where the 3D view has it", async () => {
+    const { floorLineOf, moveFloorLine } = await import("@/journey/wallScenes/align");
+    const w = 120, h = 100, img: Rgba = { data: new Uint8ClampedArray(w * h * 4), width: w, height: h };
+    const n = (x: number, y: number) => { const v = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453; return v - Math.floor(v) - 0.5; };
+    // the AI drew the wall's foot at row 66 (skirting rows 62–65); the 3D view has it at 60
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) img.data.set([...(y < 62 ? [220, 214, 200] : y < 66 ? [245, 244, 240] : [150 + n(x, y) * 30, 110 + n(x, y) * 24, 80 + n(x, y) * 20]), 255], (y * w + x) * 4);
+    expect(floorLineOf(img, 60)).toBe(66);
+    const moved = moveFloorLine(img, 66, 60);
+    expect(floorLineOf(moved, 60)).toBeGreaterThanOrEqual(59);
+    expect(floorLineOf(moved, 60)).toBeLessThanOrEqual(61);
+    expect(Array.from(moved.data.slice(0, 4))).toEqual(Array.from(img.data.slice(0, 4))); // the top stays
+  });
+  it("finds nothing on a picture with no straight line across", async () => {
+    const { floorLineOf } = await import("@/journey/wallScenes/align");
+    const w = 60, h = 60, img: Rgba = { data: new Uint8ClampedArray(w * h * 4).fill(200), width: w, height: h };
+    expect(floorLineOf(img, 30)).toBeNull();
+  });
+});
+
+describe("libraryChoices: a piece faces the way the wall sees it", () => {
+  it("a piece turned sideways uses its side, or the other side mirrored; with no side at all it is listed", async () => {
+    const { libraryChoices } = await import("@/journey/library/choose");
+    const a = (category: string, shape: string, view: number) => [`${category}:${shape}:${view}`, { key: { category, shape, view }, pieceUrl: "p", referenceUrl: "r", width: 1024, height: 1024, approved: true }] as const;
+    const lib = new Map([a("chair", "tub", 0), a("chair", "tub", 270), a("sofa", "straight", 0)]) as never;
+    // rot -90° on wall A is seen from its left side (view 90)
+    const items = [{ id: "c", title: "Armchair", group: "furniture", current: "", mainName: "", alts: [] }, { id: "s", title: "Sofa", group: "furniture", current: "", mainName: "", alts: [] }] as WallItem[];
+    const m = { pieces: [{ id: "c", category: "chair", shape: "tub", rot: Math.PI / 2, color: "#888888" }, { id: "s", category: "sofa", shape: "straight", rot: Math.PI / 2, color: "#888888" }], extras: [], palette: [] } as never;
+    const r = libraryChoices(items, m, "A", lib);
+    const c = r.choice.get("c")![0];
+    expect([90, 270]).toContain(c.key.view);
+    expect(c.flip).toBe(c.key.view === 270 ? true : undefined);
+    expect(r.choice.get("s")![0].key.view).toBe(0);
+    expect(r.facingWrong).toEqual(["Sofa"]);
+  });
+});

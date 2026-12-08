@@ -27,6 +27,7 @@ import { dyeSurface, paintWall, wallMask, wallSeeds } from "./wallPaint";
 import { alphaBox, altMask, keepOff, limitAlpha, centreOf, composite, cutAlt, cutLayer, driftOutside, matchTone, morph, pxBox, unionAlpha, type AltCut, type PctBox, type Rgba } from "./layers";
 import { wallItems, type WallItem } from "./items";
 import { strayThings, type Stray } from "./strays";
+import { floorLineOf, moveFloorLine } from "./align";
 import { floorFromPattern, floorOptionFor } from "./floorOptions";
 import { canvasFor, composeWall, loadRules, saveComposition, wallLength, type ItemAssets } from "./composition";
 
@@ -53,6 +54,8 @@ export type WallScene = {
   /** The AI's empty room still showed something that isn't in the plan (a curtain, a painting, furniture) after a
    *  second try: it stays in the background, where it can't be swapped. Shown on the walls screen. */
   strays?: string;
+  /** Library pieces shown facing front although the wall sees their side or back (that side isn't made yet), by title. */
+  facingWrong?: string[];
   /** Shop products picked for a piece whose wall piece couldn't be made (the library's piece shows instead), with why. */
   productsMissing?: { name: string; reason: string; /** Trying again can't change it (withdrawn, gone, no photo). */ permanent?: boolean }[];
   /** The canvas it was drawn on (one of the stored presets) and its scale. */
@@ -344,6 +347,8 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
   let built: Built | undefined;
   const leftOut: string[] = [];
   let strays = "";
+  /** Pieces shown facing front although the wall sees their side or back: that side isn't in the library yet. */
+  const facingWrong: string[] = [];
   /** (declared before the pieces are made: emptyRoom sets it) The empty 3D view the empty room was made from (its surfaces' places, if outlining them on the photo fails). */
   let emptyGuide: { width: number; height: number; boxes: Record<string, [number, number, number, number]>; ids?: { data: Uint16Array; keys: string[] } } | undefined;
   /** Where each option of each item comes from (by item id, option by option), for the manifest. */
@@ -374,9 +379,17 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
     const egUrl = await up.put("guide-empty.jpg", await (await fetch(eg.image)).blob(), "image/jpeg");
     // no preview picture: the AI copied its curtains, art and furniture into the empty room, where they can't be
     // swapped. The style comes from its words and the palette only
-    const make = async () => pixels(await ai({ mode: "base", size, floorView: floorM > 0, viewDeg, imageUrl: egUrl, wall, style: s.moodboard?.name, palette: m.palette, pieces: [], moodboardDescription: s.moodboard?.description, styleText, roomType: s.current ?? s.startRoom }), W, H);
-    // checked for anything that isn't the bare room (strays.ts); tried once more if so, the cleaner one kept
     const floorTop = eg.boxes.floor ? Math.round((eg.boxes.floor[1] / 100) * H) : H;
+    // lined up with the 3D view (align.ts): the wall's foot where the 3D room has it, so every piece placed by the
+    // 3D room stands on the floor instead of floating above it or sinking into it. Not where a door or window meets it
+    const opening = (x: number) => { if (!eg.ids) return false; const v = eg.ids.data[Math.max(0, Math.round(((floorTop - 6) * eg.height) / H)) * eg.width + Math.round((x * eg.width) / W)]; const k = v ? eg.ids.keys[v - 1] ?? "" : ""; return k === "doors" || k.startsWith("window-"); };
+    const lineUp = (img: Rgba) => {
+      if (floorTop >= H) return img;
+      const line = floorLineOf(img, floorTop, 0.15, opening);
+      return line !== null && Math.abs(line - floorTop) > Math.max(2, H * 0.004) ? moveFloorLine(img, line, floorTop) : img;
+    };
+    const make = async () => lineUp(await pixels(await ai({ mode: "base", size, floorView: floorM > 0, viewDeg, imageUrl: egUrl, wall, style: s.moodboard?.name, palette: m.palette, pieces: [], moodboardDescription: s.moodboard?.description, styleText, roomType: s.current ?? s.startRoom }), W, H));
+    // checked for anything that isn't the bare room (strays.ts); tried once more if so, the cleaner one kept
     const strayIn = (img: Rgba) => (eg.ids ? strayThings(img, { ...eg.ids, width: eg.width, height: eg.height }, floorTop) : []);
     let plate = await make();
     if (stopped()) throw new Error("Stopped.");
@@ -412,6 +425,7 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
     if (stopped()) throw new Error("Stopped.");
     const picked = libraryChoices(items, m, wall as Wall, lib, products.pieces), choice = picked.choice;
     leftOut.push(...picked.leftOut);
+    facingWrong.push(...picked.facingWrong);
     const order = items.filter((it) => choice.has(it.id)).sort((a, b) => (placed.get(a.id)?.zOrder ?? 10) - (placed.get(b.id)?.zOrder ?? 10));
     const { plate, plateUrl } = await emptyRoom();
     const piecePx = new Map<string, Rgba>();
@@ -433,7 +447,7 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
       // stretched to the piece's own outline box (its 3D box is larger for a rounded piece), its rows and columns
       // lined up with the piece's whole outline in the 3D room (a table's top and legs where the room has them)
       const target = exactBox((guide.outlines?.[it.id] ?? guide.boxes[it.id]) as PctBox, W, H);
-      const placed = placePiece(src, target, W, H, false, guide.alone?.[it.id]);
+      const placed = placePiece(src, target, W, H, !!o.flip, guide.alone?.[it.id]);
       const p = pieceModels.get(it.id)!;
       const kind = p.category === "rug" ? "flat" : "standing";
       const whole = { alpha: placed.alpha, colour: o.product ? placed.colour : recolour(placed.colour, placed.alpha, o.colour), shadow: castShadow(placed.alpha, W, H, kind) };
@@ -451,7 +465,7 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
       return { alpha, colour, shadow, box: { x0, y0, x1, y1 }, cover: 1, clipped: false };
     };
     // where every option of every piece comes from, kept in the wall's manifest (shown step by step on the walls screen)
-    const sourceOf = (o: LibOption) => (o.product ? `shop product ${o.product.productId}: its own piece, not recoloured` : `piece library ${keyOf(o.key)}, recoloured ${o.colour}`);
+    const sourceOf = (o: LibOption) => (o.product ? `shop product ${o.product.productId}: its own piece, not recoloured` : `piece library ${keyOf(o.key)}${o.flip ? " mirrored" : ""}, recoloured ${o.colour}`);
     for (const [id, opts] of choice) sources.set(id, opts.map(sourceOf));
     const mains = new Map<string, Added>();
     let photo = plate;
@@ -819,7 +833,7 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
     const manifestUrl = await up.put("manifest.json", new Blob([JSON.stringify(manifest)], { type: "application/json" }), "application/json");
     if (wall !== "room") void saveComposition(s, comp, { sceneKey: key, guideUrl, background: plateUrl, manifestUrl, assets });
     tick("Done");
-    return { status: "ready", key, manifestUrl, assetsUrl: up.assetsUrl, background: plateUrl, layers: saved, skipped, ...(fromLibrary ? { library: true, ...(leftOut.length ? { leftOut } : {}), ...(productsMissing.length ? { productsMissing } : {}) } : built ? { built: true } : {}), ...(strays ? { strays } : {}), canvas: { preset: canvas.preset, width: W, height: H, pxPerCm: canvas.pxPerCm }, at: new Date().toISOString() };
+    return { status: "ready", key, manifestUrl, assetsUrl: up.assetsUrl, background: plateUrl, layers: saved, skipped, ...(fromLibrary ? { library: true, ...(leftOut.length ? { leftOut } : {}), ...(facingWrong.length ? { facingWrong } : {}), ...(productsMissing.length ? { productsMissing } : {}) } : built ? { built: true } : {}), ...(strays ? { strays } : {}), canvas: { preset: canvas.preset, width: W, height: H, pxPerCm: canvas.pxPerCm }, at: new Date().toISOString() };
   }
 
   // every alternative of every item, a few at a time

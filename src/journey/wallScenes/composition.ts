@@ -139,8 +139,20 @@ export type CompositionItem = {
 export type WallComposition = { wall: Wall; canvas: Canvas; items: CompositionItem[] };
 
 /**
- * Every item the guide drew on this wall, placed in centimetres and pixels, ordered back to front
- * (by depth band, then lower pieces in front of higher ones in the same band).
+ * How far a piece's front (the footprint's edge nearest the camera) stands out from a wall into the room, metres (wall A is z = 0, C is z = the room's
+ * length, B is x = its width, D is x = 0; see showroom3d/scene.ts renderGuide).
+ */
+export function outFromWall(p: Pick<ShowroomModel["pieces"][number], "cx" | "cz"> & Partial<Pick<ShowroomModel["pieces"][number], "w" | "d" | "rot">>, wall: Wall, room: Pick<ShowroomModel["room"], "w" | "l">): number {
+  const c = Math.abs(Math.cos(p.rot ?? 0)), sn = Math.abs(Math.sin(p.rot ?? 0)), w = p.w ?? 0, d = p.d ?? 0;
+  // its footprint's half size across the room's x and z
+  const hx = (c * w + sn * d) / 2, hz = (sn * w + c * d) / 2;
+  // the edge nearest the camera: a chair tucked under a desk still comes after it, the far chairs at a table before it
+  return wall === "A" ? p.cz + hz : wall === "C" ? room.l - p.cz + hz : wall === "B" ? room.w - p.cx + hx : p.cx + hx;
+}
+
+/**
+ * Every item the guide drew on this wall, placed in centimetres and pixels, ordered back to front: surfaces, what
+ * hangs on the wall, rugs, then the standing pieces by how far they stand out from the wall in the 3D room.
  */
 export function composeWall(m: ShowroomModel, wall: Wall, boxes: Record<string, [number, number, number, number]>, canvas: Canvas, specs: ItemSpec[]): WallComposition {
   const found: { key: string; label: string; spec: ItemSpec }[] = [];
@@ -167,13 +179,24 @@ export function composeWall(m: ShowroomModel, wall: Wall, boxes: Record<string, 
       lowRes: spec.minPx > 0 && Math.min(w, h) < spec.minPx,
     } satisfies CompositionItem;
   });
-  // back to front; within a band lower pieces in front, and chairs in front of the table they stand at
+  // back to front. Surfaces first, then what hangs on the wall, then rugs (they lie under whatever stands on or
+  // next to them), then every piece standing on the floor by how far it really stands from this wall in the 3D
+  // room (farther from the wall = nearer the camera = drawn later), whatever its type: a lamp behind the sofa
+  // goes under it, an armchair in front of the sofa over it. Ceiling lights last.
   const seat = (it: CompositionItem) => (/chair|stool/i.test(it.label) ? 1 : 0);
-  // a rug lies on the floor, under whatever stands on it or next to it: drawn before every standing piece, even
-  // one in the same band (a sideboard's feet, a bed's foot reaching onto it), never over them because its front
-  // edge is lower in the picture
-  const band = (it: CompositionItem) => (it.layerGroup === "floor" && it.key !== "floor" ? Math.min(it.depthBand, 0.5) : it.depthBand);
-  items.sort((a, b) => band(a) - band(b) || (Math.abs((a.y + a.h) - (b.y + b.h)) > 4 ? (a.y + a.h) - (b.y + b.h) : seat(a) - seat(b)));
+  const pieces = new Map(m.pieces.map((p) => [p.id, p]));
+  const mountOf = new Map(found.map((f) => [f.key, f.spec.mount]));
+  const standing = (it: CompositionItem) => { const p = pieces.get(it.key); return !!p && p.category !== "rug" && mountOf.get(it.key) === "floor"; };
+  const band = (it: CompositionItem) => {
+    if (it.layerGroup === "floor" && it.key !== "floor") return Math.min(it.depthBand, 0.5);
+    if (standing(it)) return 1;
+    if (it.layerGroup === "lighting" && !pieces.has(it.key)) return 9; // a pendant
+    return Math.min(it.depthBand, 0.9);
+  };
+  const out = (it: CompositionItem) => { const p = pieces.get(it.key); return p ? outFromWall(p, wall, m.room) : 0; };
+  items.sort((a, b) => band(a) - band(b)
+    || (band(a) === 1 && Math.abs(out(a) - out(b)) > 0.05 ? out(a) - out(b) : 0)
+    || (Math.abs((a.y + a.h) - (b.y + b.h)) > 4 ? (a.y + a.h) - (b.y + b.h) : seat(a) - seat(b)));
   items.forEach((it, i) => { it.zOrder = 10 + i; });
   return { wall, canvas, items };
 }

@@ -95,12 +95,16 @@ async function savePiece(k: LibKey, asset: LibAsset | undefined, made: string | 
 }
 
 /**
- * Fill the library in one go: every style not made yet (front view), one AI picture each, one at a time (a failed
+ * Fill the library in one go: every style's front and side not made yet, one AI picture each, one at a time (a failed
  * one is listed and skipped, never retried by itself: pictures are billed). "Approve for testing" lets the walls
  * use them straight away; untick it to approve each one by hand.
  */
 function FillLibrary({ have, onSaved }: { have: Set<string>; onSaved: () => void }) {
-  const todo = LIB_CATEGORIES.flatMap((c) => LIBRARY[c].map((sh) => ({ category: c, shape: sh.id, view: 0 as View }))).filter((k) => !have.has(keyOf(k)));
+  // the front, and one side for every type that looks different from the side (the other side is the same piece
+  // mirrored on the walls): without it a piece turned sideways on a wall is shown facing front. Rugs, plants and
+  // lamps look the same from every side
+  const todo = LIB_CATEGORIES.flatMap((c) => LIBRARY[c].flatMap((sh) => (["rug", "plant", "lamp"].includes(c) ? [0] : [0, 90]).map((v) => ({ category: c, shape: sh.id, view: v as View }))))
+    .filter((k) => !have.has(keyOf(k)) && !(k.view === 90 && have.has(keyOf({ ...k, view: 270 as View }))));
   const [run, setRun] = useState<{ done: number; total: number; now: string } | null>(null);
   const [failed, setFailed] = useState<string[]>([]);
   const [approve, setApprove] = useState(true);
@@ -128,7 +132,7 @@ function FillLibrary({ have, onSaved }: { have: Set<string>; onSaved: () => void
     <div style={{ border: "1px solid #EEE1D9", borderRadius: 14, padding: 12, background: "#FBF4EF", marginBottom: 14 }}>
       <b>Fill the library</b>
       <p className="small" style={{ margin: "4px 0 8px" }}>
-        {todo.length ? `${todo.length} styles not made yet (front view): ${todo.length} AI pictures, about a minute each. Keep this page open while it runs.` : "Every style has a front view. Use the cards below to remake or approve single pieces."}
+        {todo.length ? `${todo.length} pieces not made yet (fronts and sides): ${todo.length} AI pictures, about a minute each. Keep this page open while it runs.` : "Every style has a front and a side view. Use the cards below to remake or approve single pieces (a back view too, where a piece is seen from behind)."}
       </p>
       {todo.length > 0 && (
         <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
