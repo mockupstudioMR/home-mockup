@@ -59,7 +59,7 @@ Deno.serve(async (req) => {
       }),
     }, 140_000);
     const detail = res.headers.get("x-hm-ai-detail") ?? undefined;
-    if (res.status === 402) return json({ error: "The AI account is out of credits.", detail }, 402);
+    if (res.status === 402 || /insufficient_quota|no credits/i.test(detail ?? "")) return json({ error: "The image AI account (OpenAI) is out of credits. Add credits to the OpenAI account, then try again.", detail }, 402);
     if (res.status === 429) return json({ error: "Rate limits exceeded, please try again later.", detail }, 429);
     if (!res.ok) return json({ error: `The image service answered ${res.status}.`, detail }, 502);
     const data = await res.json();
