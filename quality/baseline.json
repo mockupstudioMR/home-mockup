@@ -16,19 +16,19 @@
   "shop-A": 99.9
  },
  "built": {
-  "score": 99.31,
+  "score": 99.68,
   "walls": {
-   "living-A": 98.75,
+   "living-A": 99.73,
    "living-C": 99.94,
    "dining-A": 99.17,
-   "dining-B": 98.81,
-   "bedroom-A": 99.85,
-   "bedroom-C": 99.03,
+   "dining-B": 99.65,
+   "bedroom-A": 99.84,
+   "bedroom-C": 99.62,
    "bedroom-D": 99.84,
-   "living-dining-A": 99.01,
-   "living-dining-B": 98.97,
+   "living-dining-A": 99.8,
+   "living-dining-B": 99.26,
    "living-dining-C": 99.76,
-   "shop-A": 99.27
+   "shop-A": 99.85
   }
  },
  "library": {

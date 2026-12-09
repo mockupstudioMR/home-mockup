@@ -528,6 +528,7 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
       return p ? `${p.name}: ${p.shapeName}, ${p.fabric ?? ""} ${colour(p.color)}`.replace(/\s+/g, " ") : e ? `${e.name} (${e.kind}, ${colour(e.color)})` : id;
     };
     const onWallItem = (id: string) => m.extras.some((e) => e.id === id);
+    const standingPiece = (id: string) => m.pieces.some((p) => p.id === id && p.category !== "rug");
     const edit = async (before: Rgba, beforeUrl: string, item: WallItem, sil: Float32Array, region: Float32Array, target: string, productImageUrl?: string): Promise<Added> => {
       const box = guide.boxes[item.id] as PctBox;
       const area = pxBox(box, W, H, (placed.get(item.id)?.cutPadding ?? 0.28) + 0.4), core = pxBox(box, W, H, 0.03);
@@ -543,7 +544,9 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
         // only the region comes from the edit: whatever else the AI redrew stays as it was
         const px = pasteRegion(before, matchTone(before, raw, pxBox(box, W, H, 0.6)), region);
         const piece = proPiece(px, before, addedByEdit(before, px, region, area), core, area);
-        if (piece.cover >= 0.05) return { px, piece };
+        // off the pieces in front of it, as the 3D room shows them (like the library's pieces): the edit drew it
+        // whole in its widened region, so it reached under the pieces added after it, and its shadow onto them
+        if (piece.cover >= 0.05) return { px, piece: standingPiece(item.id) ? { ...piece, ...keepOffOthers(piece, ids, item.id, standingPiece, guide.alone?.[item.id]) } : piece };
       }
       throw new Error(`${item.title} couldn't be added to the empty room`);
     };

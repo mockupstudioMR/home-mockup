@@ -195,11 +195,20 @@ export function benchWall(s: JourneyState, roomName: string, wall: Wall, keepIma
     for (let p = 0; p < shadow.length; p++) { shadow[p] = made.shadow.data[p * 4]; alpha[p] = shadow[p] < 40 ? 1 : 0; }
     return { ...q, alpha, shadow, colour: made.colour, z: zOf(q.id) };
   };
+  // the 3D room's id render (renderGuide's ids): which item each pixel shows, front-most
+  const idsOf = { data: Uint16Array.from(tPhoto.id, (v) => v + 1), keys: tPhoto.ids };
+  // a piece's whole outline at this camera, every other item hidden (renderGuide's alone): q.vis is only what shows
+  const aloneOf = (id: string) => {
+    const aloneScene = buildScene({ ...onWall, pieces: onWall.pieces.filter((p) => p.id === id) }, false).scene;
+    if (floorM > 0) aloneScene.traverse((o) => { if (o.userData.id === "walls" && o.userData.wall && o.userData.wall !== wall) o.visible = false; });
+    keepInFrame(aloneScene, camera, wallLength(m, wall) / 2);
+    const ta = trace(aloneScene, camera, W, H), ka = ta.ids.indexOf(id), within = new Uint8Array(W * H);
+    for (let p = 0; p < W * H; p++) if (ka >= 0 && ta.id[p] === ka) within[p] = 1;
+    return within;
+  };
   if (method === "library") {
     // runner.ts's fromTheLibrary: every piece a ready-made piece (here the piece rendered alone at this camera, whole),
     // its opaque box stretched to the piece's 3D box (placePiece), its shadow from its outline (castShadow)
-    // the 3D room's id render (renderGuide's ids): which item each pixel shows, front-most
-    const idsOf = { data: Uint16Array.from(tPhoto.id, (v) => v + 1), keys: tPhoto.ids };
     const picked = new Set(WALLS.flatMap((w) => s.walls?.[w]?.items ?? []).filter((it) => it.ref && it.choice?.productId).map((it) => it.ref!));
     for (const q of pieces) {
       // the ready-made piece: the library's sample piece of its kind and style at its typical size (reference.ts's
@@ -219,12 +228,7 @@ export function benchWall(s: JourneyState, roomName: string, wall: Wall, keepIma
       const ob = opaqueBox(asset), clean = ob ? cleanPiece(asset, { x0: ob.x0 / AW, y0: ob.y0 / AH, x1: ob.x1 / AW, y1: ob.y1 / AH }) : null;
       if (clean) asset.data.set(clean.data);
       const obj = full.scene.children.find((c) => c.userData.id === q.id);
-      // its whole outline at this camera, every other item hidden (renderGuide's alone): q.vis is only what shows
-      const aloneScene = buildScene({ ...onWall, pieces: onWall.pieces.filter((p) => p.id === q.id) }, false).scene;
-      if (floorM > 0) aloneScene.traverse((o) => { if (o.userData.id === "walls" && o.userData.wall && o.userData.wall !== wall) o.visible = false; });
-      keepInFrame(aloneScene, camera, wallLength(m, wall) / 2);
-      const ta = trace(aloneScene, camera, W, H), ka = ta.ids.indexOf(q.id), within = new Uint8Array(W * H);
-      for (let p = 0; p < W * H; p++) if (ka >= 0 && ta.id[p] === ka) within[p] = 1;
+      const within = aloneOf(q.id);
       // runner.ts: lined up with that whole outline (Guide.alone)
       const placed = placePiece(asset, exactBox((obj && outlineBox(obj, camera)) || q.box, W, H), W, H, false, within);
       const kept = keepOffOthers({ ...placed, shadow: castShadow(placed.alpha, W, H, "standing") }, idsOf, q.id, (id) => standing.some((p) => p.id === id), within);
@@ -255,7 +259,9 @@ export function benchWall(s: JourneyState, roomName: string, wall: Wall, keepIma
       const cut = comp.items.find((it) => it.key === q.id)?.cutPadding ?? 0.28;
       const core = pxBox(q.box, W, H, 0.03), area = pxBox(q.box, W, H, cut + 0.4);
       const ad = addedByEdit(before, after, region, area);
-      const L = asLayer(q, proPiece(after, before, ad, core, area));
+      // runner.ts: kept off the pieces in front of it, as the 3D room's id render shows them, inside its whole outline
+      const made = proPiece(after, before, ad, core, area);
+      const L = asLayer(q, q.category === "rug" ? made : keepOffOthers(made, idsOf, q.id, (id) => standing.some((p) => p.id === id), aloneOf(q.id)));
       layers.push(L);
       before = after;
     });
