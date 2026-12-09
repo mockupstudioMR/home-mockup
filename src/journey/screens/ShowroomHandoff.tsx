@@ -47,8 +47,9 @@ export function ShowroomHandoff() {
     },
     retry: false,
   });
-  const hasLiveScene = Boolean(scene?.manifest_url && scene?.assets_url);
   const own = view in WALL_OF ? s.showroom?.scenes?.[WALL_OF[view as keyof typeof WALL_OF]] : view === "room" ? s.showroom?.scenes?.room : undefined;
+  // The room made in this journey always wins over an older saved scene.
+  const hasLiveScene = !own && Boolean(scene?.manifest_url && scene?.assets_url);
   const ownReady = !hasLiveScene && own?.status === "ready" && own.manifestUrl && own.assetsUrl ? own : undefined;
 
   if (!layout) {

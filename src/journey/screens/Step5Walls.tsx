@@ -527,7 +527,8 @@ function OneWall({ param }: { param?: string }) {
               {ownStatus === "incomplete" && <p className="ws-sample" role="note">A product you picked couldn't be drawn yet, so a similar piece shows. Make it again from "All walls" to try once more.</p>}
               <LayeredWall wall={w} scene={own} />
             </div>
-          ) : scene?.manifest_url && scene.assets_url ? (
+          ) : !own && ownStatus !== "making" && ownStatus !== "waiting" && scene?.manifest_url && scene.assets_url ? (
+            // only a wall saved from another device, never an older room in place of this one
             <GeneratorProShowroom scriptUrl={SCRIPT_URL} configUrl={scene.manifest_url} assetsUrl={scene.assets_url} />
           ) : !(made && picture) && (ownStatus === "making" || ownStatus === "waiting") ? (
             <div className="ws-empty" role="status">
