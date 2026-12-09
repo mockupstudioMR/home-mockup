@@ -539,38 +539,38 @@ function Collage({ s, id }: { s: JourneyState; id?: string }) {
   );
 }
 
-/** Make the first preview (or reuse it) and read it once. */
+/**
+ * The preview: made only when the person asks ("Make my preview": one AI picture, then read once). Nothing is made
+ * by opening the screen: every AI picture is asked for.
+ */
 function usePreview() {
   const { s, set } = useJourney();
   const { toast } = useToast();
   const [busy, setBusy] = useState<"make" | "read" | null>(null);
   const v = s.preview?.versions[s.preview.current];
-  const once = useRef(false);
-  useEffect(() => {
-    if (once.current) return;
-    once.current = true;
-    (async () => {
-      try {
-        let img = v?.image;
-        if (!img) {
-          setBusy("make");
-          img = await generatePreview(s);
-          set({ preview: { versions: [{ id: uid(), image: img, createdAt: new Date().toISOString() }], current: 0 } });
-        }
-        if (s.preview?.readOf !== img || !s.preview?.read) {
-          setBusy("read");
-          const read = await readDesign(img, s.moodboard?.name);
-          set((p) => ({ preview: { ...(p.preview ?? { versions: [], current: 0 }), read, readOf: img } }));
-        }
-      } catch (e) {
-        toast({ title: "The preview isn't ready", description: (e as Error).message, variant: "destructive" });
-      } finally {
-        setBusy(null);
+  const make = async () => {
+    if (busy) return;
+    try {
+      let img = v?.image;
+      if (!img) {
+        setBusy("make");
+        img = await generatePreview(s);
+        set({ preview: { versions: [{ id: uid(), image: img, createdAt: new Date().toISOString() }], current: 0 } });
       }
-    })();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-  return { busy, v };
+      if (s.preview?.readOf !== img || !s.preview?.read) {
+        setBusy("read");
+        const read = await readDesign(img, s.moodboard?.name);
+        set((p) => ({ preview: { ...(p.preview ?? { versions: [], current: 0 }), read, readOf: img } }));
+      }
+    } catch (e) {
+      toast({ title: "The preview isn't ready", description: (e as Error).message, variant: "destructive" });
+    } finally {
+      setBusy(null);
+    }
+  };
+  // a preview made but not read yet (read is a short text call): read when asked too
+  const unread = !!v && (s.preview?.readOf !== v.image || !s.preview?.read);
+  return { busy, v, make, unread };
 }
 
 /** What each part of the read-out is called, numbered on the preview. */
@@ -595,7 +595,7 @@ const onColour = (hex: string) => {
 export function Moodboard() {
   const { s, set } = useJourney();
   const { toast } = useToast();
-  const { busy, v } = usePreview();
+  const { busy, v, make, unread } = usePreview();
   const [req, setReq] = useState("");
   const [making, setMaking] = useState(false);
   const mb = s.moodboard;
@@ -717,7 +717,11 @@ export function Moodboard() {
             {v ? (
               <img src={v.image} alt={`Inspired ${room} preview`} />
             ) : (
-              <div className="dr-wait">{busy === "make" ? "Painting your preview… about a minute" : "No preview yet"}</div>
+              <div className="dr-wait">
+                {busy === "make" ? "Painting your preview… about a minute" : (
+                  <button type="button" className="btn auto" onClick={() => void make()}>Make my preview (one AI picture)</button>
+                )}
+              </div>
             )}
             <span className="dr-badge">
               <I.info />
@@ -741,7 +745,7 @@ export function Moodboard() {
                   </li>
                 ))
             ) : (
-              <li className="muted">{busy === "read" ? "Reading the preview…" : "In this preview"}</li>
+              <li className="muted">{busy === "read" ? "Reading the preview…" : unread ? <button type="button" className="link-btn" onClick={() => void make()}>Read this preview</button> : "In this preview"}</li>
             )}
           </ol>
           {pv && pv.versions.length > 1 && (

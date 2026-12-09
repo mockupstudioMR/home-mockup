@@ -374,8 +374,10 @@ export function Anchor() {
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [a.shape]);
+  // the piece's picture is made only when asked ("Make a picture": one AI picture), never by opening the screen
+  const [ask, setAsk] = useState(0);
   useEffect(() => {
-    if (a.images[a.shape] || madeFor.current === a.shape || !s.moodboard) return;
+    if (!ask || a.images[a.shape] || madeFor.current === a.shape || !s.moodboard) return;
     madeFor.current = a.shape;
     setBusy(true);
     pieceVisual(s, `${a.shape} ${kind}`, `${a.shape.toLowerCase()} ${kind} in ${a.material || "the palette's main colour"}, ${s.moodboard.name} style, against wall ${wallOf(s) ?? "A"}`)
@@ -383,7 +385,7 @@ export function Anchor() {
       .catch((e: Error) => toast({ title: "The picture isn't ready", description: e.message }))
       .finally(() => setBusy(false));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [a.shape, !!s.moodboard]);
+  }, [ask, a.shape, !!s.moodboard]);
 
   const [shopPieces, setShopPieces] = useState<ShopPiece[] | null>(null);
   useEffect(() => {
@@ -464,7 +466,7 @@ export function Anchor() {
               <>
                 {s.preview?.versions[s.preview.current] && <img className="img" src={s.preview.versions[s.preview.current].image} alt="" style={{ opacity: 0.35 }} />}
                 <span style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 18, color: "#34203B" }}>
-                  {busy ? `Drawing your ${label.toLowerCase()}…` : ""}
+                  {busy ? `Drawing your ${label.toLowerCase()}…` : s.moodboard ? <button type="button" className="btn auto" onClick={() => { madeFor.current = ""; setAsk((n) => n + 1); }}>Make a picture of it (one AI picture)</button> : ""}
                 </span>
               </>
             )}

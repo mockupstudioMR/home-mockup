@@ -141,6 +141,8 @@ export function Palette() {
     if (!s.accent && accent) set({ accent });
     if (!s.supporting.length && supporting.length) set({ supporting });
     if (!s.moodboard) return;
+    // the pictures are made only when asked (gen counts the clicks), never by opening the screen
+    if (!gen) return;
     const live = () => mounted.current;
     const last = supporting[supporting.length - 1];
     if (accent && !accent.image && !asking.current.has(`a:${accent.name}`)) {
@@ -170,6 +172,11 @@ export function Palette() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [gen]);
+  const askPic = (
+    <span style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", margin: 0 }}>
+      <button type="button" className="link-btn" onClick={() => setGen((g) => g + 1)}>Make pictures of these (one AI picture each)</button>
+    </span>
+  );
   const retry = (
     <span style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", margin: 0 }}>
       <button type="button" className="link-btn" onClick={() => setGen((g) => g + 1)}>
@@ -268,7 +275,7 @@ export function Palette() {
             {part === "accents" && (
             <section className="card" id="accents">
               <div className="ph">
-                {accent?.image ? <img className="img" src={accent.image} alt={accent.name} /> : pics.accent === "failed" ? retry : pics.accent === "busy" ? <span className="small" style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", margin: 0 }}>Drawing the picture…</span> : null}
+                {accent?.image ? <img className="img" src={accent.image} alt={accent.name} /> : pics.accent === "failed" ? retry : pics.accent === "busy" ? <span className="small" style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", margin: 0 }}>Drawing the picture…</span> : askPic}
               </div>
               <div className="row between" style={{ marginTop: "18px" }}>
                 <h2 className="h3">Accent piece</h2>
@@ -298,7 +305,7 @@ export function Palette() {
             {part === "tables" && (
             <section className="card" id="tables">
               <div className="ph">
-                {s.supportImage ? <img className="img" src={s.supportImage} alt={supporting.map((x) => x.name).join(", ")} /> : pics.support === "failed" ? retry : pics.support === "busy" ? <span className="small" style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", margin: 0 }}>Drawing the picture…</span> : null}
+                {s.supportImage ? <img className="img" src={s.supportImage} alt={supporting.map((x) => x.name).join(", ")} /> : pics.support === "failed" ? retry : pics.support === "busy" ? <span className="small" style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", margin: 0 }}>Drawing the picture…</span> : askPic}
               </div>
               <div className="row between" style={{ marginTop: "18px" }}>
                 <h2 className="h3">Supporting furniture</h2>
@@ -506,16 +513,20 @@ export function Lighting() {
   const { s, set } = useJourney();
   const base = useMemo(() => layersFrom(s), [s]);
   const L = s.lighting ?? { layers: base, dimmer: true, blind: false };
-  const once = useRef(false);
   useEffect(() => {
     if (!s.lighting) set({ lighting: L });
-    if (once.current || L.stripImage) return;
-    once.current = true;
-    void pieceVisual(s, "Sockets, switches and a dimmer", `${finishOf(s).toLowerCase()} wall plates: a socket, a double switch, a rotary dimmer and a blind outlet, side by side on a plaster wall`)
-      .then((img) => set((x) => ({ lighting: { ...(x.lighting ?? L), stripImage: img } })))
-      .catch(() => undefined);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  // the switches picture is made only when asked
+  const [stripBusy, setStripBusy] = useState(false);
+  const makeStrip = () => {
+    if (stripBusy || L.stripImage) return;
+    setStripBusy(true);
+    void pieceVisual(s, "Sockets, switches and a dimmer", `${finishOf(s).toLowerCase()} wall plates: a socket, a double switch, a rotary dimmer and a blind outlet, side by side on a plaster wall`)
+      .then((img) => set((x) => ({ lighting: { ...(x.lighting ?? L), stripImage: img } })))
+      .catch(() => undefined)
+      .finally(() => setStripBusy(false));
+  };
   const setL = (patch: Partial<NonNullable<JourneyState["lighting"]>>) => set((x) => ({ lighting: { ...(x.lighting ?? L), ...patch } }));
   const setLayer = (k: string, patch: Partial<NonNullable<JourneyState["lighting"]>["layers"][number]>) => setL({ layers: L.layers.map((l) => (l.key === k ? { ...l, ...patch } : l)) });
   const hasWindow = s.placements.some((x) => x.kind === "windows" && x.wall);
@@ -593,7 +604,7 @@ export function Lighting() {
             Visible electrical features
           </h2>
           <div className="strip" style={{ marginTop: "16px" }}>
-            {L.stripImage ? <img className="img" src={L.stripImage} alt={`${finishOf(s)} socket, switch, dimmer and blind outlet`} style={{ borderRadius: "18px" }} /> : <div style={{ width: "100%", height: "100%", background: "#EDE5EA" }} />}
+            {L.stripImage ? <img className="img" src={L.stripImage} alt={`${finishOf(s)} socket, switch, dimmer and blind outlet`} style={{ borderRadius: "18px" }} /> : <div style={{ width: "100%", height: "100%", background: "#EDE5EA", display: "flex", alignItems: "center", justifyContent: "center" }}><button type="button" className="link-btn" onClick={makeStrip} disabled={stripBusy}>{stripBusy ? "Drawing the picture…" : "Make a picture of them (one AI picture)"}</button></div>}
           </div>
           <div className="pw">
             {(
