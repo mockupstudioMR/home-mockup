@@ -223,7 +223,7 @@ export default function PieceLibraryManager() {
   );
 }
 
-const SEE_THROUGH = "This texture came back see-through, made like a furniture piece: the server function make-library-piece is an older version without floors and walls. Deploy it (in Lovable: \"deploy the make-library-piece function\"), then Remake.";
+const SEE_THROUGH = "This texture is see-through: it was made like a furniture piece (by an older make-library-piece). Remake it (it is now made another way when that happens) or upload a photo of the material.";
 
 /** One surface made by the AI (from the app's own drawing of it) and stored: a texture or a door / window. */
 async function makeSurface(kind: SurfaceKind, style: SurfaceStyle, approve: boolean, id?: string) {
@@ -233,10 +233,48 @@ async function makeSurface(kind: SurfaceKind, style: SurfaceStyle, approve: bool
   const what = isTexture(kind) ? `${style.name}: ${style.note}` : `${style.name} (${style.note})`;
   const { data, error } = await invokeAi<{ imageUrl?: string; error?: string }>("make-library-piece", { body: { reference, piece: what, kind: isTexture(kind) ? "texture" : "opening" } });
   if (error || !data?.imageUrl) throw error ?? new Error(data?.error ?? "No picture came back.");
-  // a floor or wall texture must fill its square: one with see-through parts was made as a furniture piece, which
-  // happens when the server function is an older version without textures. Not saved: it would tile as shapes
-  if (isTexture(kind) && !isTextureUsable(await rgbaOf(data.imageUrl, 256))) throw new Error(SEE_THROUGH);
-  await saveSurface(kind, style.id, data.imageUrl, reference, approve, id);
+  let made = data.imageUrl;
+  // a floor or wall texture must fill its square. One with see-through parts was made as a furniture piece: the
+  // server's make-library-piece is an older version without textures. Then the texture is made by the preview's
+  // function (generate-design, always deployed) as an edit of the same drawing, so nothing waits for a redeploy
+  if (isTexture(kind) && !isTextureUsable(await rgbaOf(made, 256))) made = await textureByPreviewFunction(reference, `${style.name}: ${style.note}`, kind as "floor" | "wall");
+  if (isTexture(kind) && !isTextureUsable(await rgbaOf(made, 256))) throw new Error(SEE_THROUGH);
+  await saveSurface(kind, style.id, made, reference, approve, id);
+}
+
+/**
+ * A floor or wall texture made by the preview's function (generate-design: one AI picture, an edit of the drawing):
+ * used when make-library-piece doesn't make textures yet. The drawing is stored first, so the AI can read it.
+ */
+async function textureByPreviewFunction(sketch: string, what: string, kind: "floor" | "wall"): Promise<string> {
+  const bucket = supabase.storage.from(LIB_BUCKET), path = `library/${LIB_CAMERA.key}/texture-sketches/${Date.now().toString(36)}.png`;
+  const { error: upErr } = await bucket.upload(path, await (await fetch(sketch)).blob(), { contentType: "image/png", upsert: false });
+  if (upErr) throw new Error(upErr.message);
+  const { data: signed } = await bucket.createSignedUrl(path, 3600);
+  if (!signed?.signedUrl) throw new Error("The drawing couldn't be shared with the AI.");
+  const change = `Turn this whole drawing into a real, high-resolution photograph of ${what}, seen exactly straight on from ${kind === "floor" ? "above" : "the front"} with no perspective, filling the entire square edge to edge. Keep exactly the same pattern, layout and scale as the drawing (the same planks, blocks or tiles in the same places), only real material, real grain and real texture. It must tile seamlessly: its left edge continues into its right edge and its top into its bottom, no border, vignette or frame. Even, soft, shadowless light, no objects, no room, no text.`;
+  const { data, error } = await invokeAi<{ imageUrl?: string; error?: string }>("generate-design", {
+    body: { stylePreference: "texture", colorPalette: "", roomType: "living-room", budgetFeel: "mid", mustHaveElements: [], detectedColors: [], sourceImageUrl: signed.signedUrl, modificationPrompt: change, refinementLayer: "architecture" },
+    timeoutMs: 150_000,
+  });
+  if (error || !data?.imageUrl) throw error ?? new Error(data?.error ?? "No texture came back.");
+  return data.imageUrl;
+}
+
+/** A texture the admin has as a photo: uploaded as it is (no AI), checked to fill its square, cropped square. */
+async function uploadSurface(kind: SurfaceKind, style: string, file: File, approve: boolean, id?: string) {
+  await signedIn();
+  await storageReady();
+  const url = URL.createObjectURL(file);
+  try {
+    const im = await load(url);
+    const side = Math.min(im.naturalWidth, im.naturalHeight), size = Math.min(1024, side);
+    const c = document.createElement("canvas"); c.width = size; c.height = size;
+    c.getContext("2d")!.drawImage(im, (im.naturalWidth - side) / 2, (im.naturalHeight - side) / 2, side, side, 0, 0, size, size);
+    const data = c.toDataURL(isTexture(kind) ? "image/jpeg" : "image/png", 0.92);
+    if (isTexture(kind) && !isTextureUsable(await rgbaOf(data, 256))) throw new Error("This photo has see-through parts: a texture must fill its square.");
+    await saveSurface(kind, style, data, data, approve, id);
+  } finally { URL.revokeObjectURL(url); }
 }
 
 /**
@@ -268,6 +306,10 @@ function SurfaceCards({ kind, all, onSaved, toast }: { kind: SurfaceKind; all: S
             <div style={{ display: "flex", gap: 6, marginTop: 8, flexWrap: "wrap" }}>
               <button type="button" className="btn sm ghost" disabled={!!busy} onClick={() => run(`Making ${st.name}…`, () => makeSurface(kind, st, a?.approved ?? true, a?.id))}>{busy || (a ? "Remake" : "Make")}</button>
               {a && <button type="button" className="btn sm ghost" onClick={() => approve(a, !a.approved)}>{a.approved ? "✓ Approved · withdraw" : "Approve"}</button>}
+              <label className="btn sm ghost" style={{ cursor: busy ? "default" : "pointer" }}>
+                Upload a photo
+                <input type="file" accept="image/jpeg,image/png,image/webp" hidden disabled={!!busy} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void run(`Saving ${st.name}…`, () => uploadSurface(kind, st.id, f, a?.approved ?? true, a?.id)); }} />
+              </label>
             </div>
           </div>
         );
@@ -295,8 +337,9 @@ async function saveSurface(kind: SurfaceKind, style: string, made: string, ref: 
   const bucket = supabase.storage.from(LIB_BUCKET);
   const dir = `library/${LIB_CAMERA.key}/surface-${kind}-${style}`, stamp = Date.now().toString(36);
   const put = async (name: string, dataUrl: string) => {
-    const path = `${dir}/${name}-${stamp}.png`;
-    const { error } = await bucket.upload(path, await (await fetch(dataUrl)).blob(), { contentType: "image/png", upsert: true });
+    const blob = await (await fetch(dataUrl)).blob(), jpeg = blob.type === "image/jpeg";
+    const path = `${dir}/${name}-${stamp}.${jpeg ? "jpg" : "png"}`;
+    const { error } = await bucket.upload(path, blob, { contentType: jpeg ? "image/jpeg" : "image/png", upsert: true });
     if (error) throw new Error(error.message);
     return bucket.getPublicUrl(path).data.publicUrl as string;
   };
