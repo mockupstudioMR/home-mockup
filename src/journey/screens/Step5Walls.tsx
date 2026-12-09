@@ -74,7 +74,9 @@ const STATUS_TEXT: Record<WallStatus, string> = {
 function RoomPictures() {
   const { status, error, progress, running, start, stop, ready, scenes } = useRoomPictures(true);
   const all = [...WALLS, "room"] as const;
-  const again = all.filter((w) => status(w) !== "ready" && status(w) !== "making" && status(w) !== "waiting");
+  // the walls (no image AI); the whole-room picture uses the image AI, so it has its own button and is never made with them
+  const again = WALLS.filter((w) => status(w) !== "ready" && status(w) !== "making" && status(w) !== "waiting");
+  const roomTodo = status("room") !== "ready" && status("room") !== "making" && status("room") !== "waiting";
   // anyone can download one picture's layers as a ZIP (see downloadLayers.ts)
   type Pack = { busy?: { done: number; total: number }; note?: string; err?: string; url?: string; link?: string; name?: string; size?: number };
   const [packs, setPacks] = useState<Partial<Record<(typeof all)[number], Pack>>>({});
@@ -100,7 +102,7 @@ function RoomPictures() {
         {running ? (
           <button type="button" className="link-btn" onClick={stop}>Stop</button>
         ) : again.length > 0 && ready === true ? (
-          <button type="button" className="btn auto" onClick={() => start(again)}>{again.length === all.length ? "Make my room's pictures" : `Make ${again.length === 1 ? (again[0] === "room" ? "the whole room" : `wall ${again[0]}`) : `${again.length} pictures`} again`}</button>
+          <button type="button" className="btn auto" onClick={() => start(again)}>{again.length === WALLS.length ? "Make my walls' pictures" : `Make ${again.length === 1 ? `wall ${again[0]}` : `${again.length} walls`} again`}</button>
         ) : null}
       </div>
       {ready !== true && <p className="small" role="note">{ready}</p>}
@@ -127,6 +129,11 @@ function RoomPictures() {
                 {!p && (st === "ready" || st === "incomplete") && !!scenes[w]?.productsMissing?.length && <small>Shown as a similar piece, your pick couldn't be drawn yet: {scenes[w]!.productsMissing!.map((x) => `${x.name} (${x.reason})`).join(", ")}.</small>}
                 </span>
               </Go>
+              {w === "room" && roomTodo && !running && ready === true && (
+                <div className="wo-pics-dl">
+                  <button type="button" className="link-btn" onClick={() => start(["room"])}>Make the whole-room picture (uses the image AI: about 15–25 AI pictures)</button>
+                </div>
+              )}
               {p && <span className="bar" aria-hidden="true"><span style={{ width: `${Math.max(4, (p.done / Math.max(1, p.total)) * 100)}%` }} /></span>}
               {scenes[w] && st !== "making" && (() => {
                 const k = packs[w] ?? {};

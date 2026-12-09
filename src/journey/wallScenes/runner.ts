@@ -1102,7 +1102,9 @@ export function stopMaking() { if (running) running.stop = true; }
 /** Which walls still need a picture: never made, failed, or made from an older version of the room. */
 export function wallsToMake(s: JourneyState): Pic[] {
   const m = buildModel(s);
-  return PICTURES.filter((w) => {
+  // the four walls only: the whole-room picture is still made with the image AI (some 15–25 calls), so it is made
+  // only when the person asks for it by its own button, never with the walls
+  return WALLS.filter((w) => {
     const sc = s.showroom?.scenes?.[w];
     // a wall where a picked shop product couldn't be drawn yet is made again too (when the person asks)
     return !sc || sc.status !== "ready" || sc.key !== wallKey(s, m, w) || !!sc.productsMissing?.some((x) => !x.permanent);

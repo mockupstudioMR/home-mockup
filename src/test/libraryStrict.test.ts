@@ -199,3 +199,11 @@ describe("openingOption: door and window options without the image AI", () => {
     expect(openingOption(img, mask, "doors", { name: "Something", target: "no colour" }, "#A07850")).toBeNull();
   });
 });
+
+describe("no image AI unless asked: the whole-room picture is never made with the walls", () => {
+  it("wallsToMake lists the walls only", async () => {
+    const { wallsToMake } = await import("@/journey/wallScenes/runner");
+    const { EMPTY } = await import("@/journey/state");
+    expect(wallsToMake(EMPTY as never)).not.toContain("room");
+  });
+});

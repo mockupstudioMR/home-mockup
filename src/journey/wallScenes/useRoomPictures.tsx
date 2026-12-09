@@ -50,7 +50,8 @@ export function useRoomPictures(autoStart = false) {
   const tried = useRef(false);
   useEffect(() => {
     if (!autoStart || tried.current || running || ready !== true) return;
-    const todo = PICTURES.filter((w) => { const st = status(w); return st === "none" || st === "stopped"; });
+    // the walls only (no image AI): the whole-room picture only by its own button
+    const todo = PICTURES.filter((w) => { const st = status(w); return w !== "room" && (st === "none" || st === "stopped"); });
     tried.current = true;
     if (todo.length) start(todo);
     // eslint-disable-next-line react-hooks/exhaustive-deps
