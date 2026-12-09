@@ -389,6 +389,8 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
   /** Where each option of each item comes from (by item id, option by option), for the manifest. */
   const sources = new Map<string, string[]>();
   let productsMissing: { name: string; reason: string; permanent?: boolean }[] = [];
+  /** (declared before the pieces are made: roomFrom3D sets it) The floor in a library style laid in the 3D room's light. */
+  let floorIn: ((style: string, hex?: string) => Promise<Rgba | null>) | undefined;
   if (method === "built" && wall !== "room" && guide.ids) {
     built = await buildUp();
   } else if (fromLibrary) {
@@ -406,8 +408,6 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
   type Added = { px: Rgba; piece: ProPiece };
   type Built = { plate: Rgba; plateUrl: string; mains: Map<string, Added>; pieceAlt: (item: WallItem, alt: number) => Promise<Added> };
   /** The empty room: the same view of the 3D room with nothing in it, its walls white, made a photograph. */
-  /** The floor in a library style laid in the 3D room's light (set by roomFrom3D: its options use it too). */
-  let floorIn: ((style: string, hex?: string) => Promise<Rgba | null>) | undefined;
   /**
    * The library wall's empty room, without the image AI (roomFrom3D.ts): the empty 3D view, its wall finish, floor,
    * door and windows from the surface library laid in at the room's scale and in the 3D room's light. Anything the
