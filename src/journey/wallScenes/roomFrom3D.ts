@@ -14,6 +14,18 @@ import { dyeSurface } from "./wallPaint";
 
 const lum = (d: ArrayLike<number>, i: number) => d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114;
 
+/**
+ * A floor or wall texture is a photograph that fills its square. One with see-through parts isn't a texture: it was
+ * made as a furniture piece (on transparency), which tiled across a wall shows as rows of black-edged shapes. Such a
+ * picture is never laid (the 3D room's own drawing shows instead) and the admin is told to remake it.
+ */
+export function isTextureUsable(tex: Rgba): boolean {
+  let clear = 0;
+  const n = tex.width * tex.height;
+  for (let p = 0; p < n; p += 4) if (tex.data[p * 4 + 3] < 250) clear++;
+  return clear < (n / 4) * 0.01;
+}
+
 /** The light on a surface (`mask`), 1 at its middle brightness: from the 3D room's all-white light pass. */
 export function lightOn(pass: Rgba, mask: Float32Array): Float32Array {
   const ls: number[] = [];
@@ -21,7 +33,8 @@ export function lightOn(pass: Rgba, mask: Float32Array): Float32Array {
   ls.sort((a, b) => a - b);
   const mid = Math.max(1, ls.length ? ls[ls.length >> 1] : 255);
   const out = new Float32Array(mask.length).fill(1);
-  for (let p = 0; p < mask.length; p++) if (mask[p] >= 0.5) out[p] = Math.min(1.6, Math.max(0.25, lum(pass.data, p * 4) / mid));
+  // within 0.6–1.15 of its middle: the light only shades a surface (falloff, a corner), it never burns one out
+  for (let p = 0; p < mask.length; p++) if (mask[p] >= 0.5) out[p] = Math.min(1.15, Math.max(0.6, lum(pass.data, p * 4) / mid));
   return out;
 }
 

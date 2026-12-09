@@ -13,6 +13,7 @@ import { LIBRARY, type Category } from "@/journey/showroom3d/library";
 import { LIB_BUCKET, LIB_CAMERA, LIB_CATEGORIES, fromRow, keyOf, signAssets, storedUrl, toRow, type LibAsset, type LibKey, type View } from "@/journey/library/pieceLibrary";
 import { renderOpeningReference, renderReference } from "@/journey/library/reference";
 import { SURFACES, SURFACE_KINDS, isTexture, loadSurfaces, surfaceKey, type SurfaceAsset, type SurfaceKind, type SurfaceStyle } from "@/journey/library/surfaceLibrary";
+import { isTextureUsable } from "@/journey/wallScenes/roomFrom3D";
 import { parseProductKey } from "@/journey/library/productPieces";
 import { cleanPiece, opaqueBox, placePiece, recolour } from "@/journey/library/compose";
 import type { Rgba } from "@/journey/wallScenes/layers";
@@ -222,6 +223,8 @@ export default function PieceLibraryManager() {
   );
 }
 
+const SEE_THROUGH = "This texture came back see-through, made like a furniture piece: the server function make-library-piece is an older version without floors and walls. Deploy it (in Lovable: \"deploy the make-library-piece function\"), then Remake.";
+
 /** One surface made by the AI (from the app's own drawing of it) and stored: a texture or a door / window. */
 async function makeSurface(kind: SurfaceKind, style: SurfaceStyle, approve: boolean, id?: string) {
   await signedIn();
@@ -230,6 +233,9 @@ async function makeSurface(kind: SurfaceKind, style: SurfaceStyle, approve: bool
   const what = isTexture(kind) ? `${style.name}: ${style.note}` : `${style.name} (${style.note})`;
   const { data, error } = await invokeAi<{ imageUrl?: string; error?: string }>("make-library-piece", { body: { reference, piece: what, kind: isTexture(kind) ? "texture" : "opening" } });
   if (error || !data?.imageUrl) throw error ?? new Error(data?.error ?? "No picture came back.");
+  // a floor or wall texture must fill its square: one with see-through parts was made as a furniture piece, which
+  // happens when the server function is an older version without textures. Not saved: it would tile as shapes
+  if (isTexture(kind) && !isTextureUsable(await rgbaOf(data.imageUrl, 256))) throw new Error(SEE_THROUGH);
   await saveSurface(kind, style.id, data.imageUrl, reference, approve, id);
 }
 
@@ -273,6 +279,10 @@ function SurfaceCards({ kind, all, onSaved, toast }: { kind: SurfaceKind; all: S
 /** A surface's picture: a texture 2 × 2 (so a seam would show), a door or window on a checkerboard; says so if it can't load. */
 function SurfacePreview({ url, texture }: { url: string; texture: boolean }) {
   const [bad, setBad] = useState(false);
+  // a texture with see-through parts: made as a furniture piece, never laid on the walls (roomFrom3D.ts)
+  const [clear, setClear] = useState(false);
+  useEffect(() => { let live = true; if (texture) rgbaOf(url, 256).then((r) => live && setClear(!isTextureUsable(r)), () => undefined); return () => { live = false; }; }, [url, texture]);
+  if (clear) return <p className="small" role="alert" style={{ minHeight: 170, marginTop: 8, color: "#8a2c1c" }}>{SEE_THROUGH} The walls don't use it: they show the 3D room's own drawing instead.</p>;
   if (bad) return <p className="small" role="alert" style={{ height: 170, marginTop: 8, color: "#8a2c1c" }}>The picture couldn't be loaded (the link may have expired: reload the page).</p>;
   const img = (k: number) => <img key={k} src={url} alt="" onError={() => setBad(true)} style={{ width: "100%", height: "100%", objectFit: texture ? "cover" : "contain", display: "block" }} />;
   return texture

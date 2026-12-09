@@ -29,7 +29,7 @@ import { wallItems, type WallItem } from "./items";
 import { strayThings, type Stray } from "./strays";
 import { floorLineOf, moveFloorLine } from "./align";
 import { openingOption } from "./openingOptions";
-import { floorStyleFor, floorStyleOf, inColour, laid, lightOn, lit, tiled } from "./roomFrom3D";
+import { floorStyleFor, floorStyleOf, inColour, isTextureUsable, laid, lightOn, lit, tiled } from "./roomFrom3D";
 import { SURFACES, loadSurfaces, pickSurface } from "../library/surfaceLibrary";
 import { floorFromPattern, floorOptionFor } from "./floorOptions";
 import { canvasFor, composeWall, loadRules, saveComposition, wallLength, type ItemAssets } from "./composition";
@@ -428,7 +428,9 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
     const texCache = new Map<string, Rgba>();
     const tex = async (url: string) => { let t = texCache.get(url); if (!t) { t = await pixels(url); texCache.set(url, t); } return t; };
     // the wall: its finish tiled at the wall's scale (seen from above, a wall is a little less high on the picture)
-    const wf = pickSurface(lib, "wall", "matt-paint");
+    // only real textures (a picture filling its square): one made as a piece on transparency is never laid
+    const usable = async (a: ReturnType<typeof pickSurface>) => (a && isTextureUsable(await tex(a.pieceUrl).catch(() => ({ data: new Uint8ClampedArray(4), width: 1, height: 1 }))) ? a : null);
+    const wf = await usable(pickSurface(lib, "wall", "matt-paint"));
     if (wf && masks.walls) {
       const tile = (SURFACES.wall.find((x) => x.id === wf.style)?.tileCm ?? 150) * canvas.pxPerCm;
       const t = tiled(await tex(wf.pieceUrl), masks.walls, W, H, tile, tile * Math.cos(pitch));
@@ -437,7 +439,7 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
     // the floor: its texture through the wall's 3D camera, in the room's floor colour (its options keep their own)
     const floorLight = masks.floor ? lightOn(lightRgba, masks.floor) : null;
     floorIn = async (style: string, hex?: string) => {
-      const f = pickSurface(lib, "floor", style);
+      const f = await usable(pickSurface(lib, "floor", style));
       if (!f || f.style !== style || !masks.floor || !floorLight) return null;
       const im = await loadImage(f.pieceUrl);
       const flat = renderFloorOption(m, wall as Wall, W, H, floorM, pitch, { image: im, tileM: (SURFACES.floor.find((x) => x.id === f.style)?.tileCm ?? 150) / 100 }, "#ffffff");

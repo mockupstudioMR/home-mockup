@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { floorStyleFor, floorStyleOf, laid, lightOn, lit, tiled } from "@/journey/wallScenes/roomFrom3D";
+import { floorStyleFor, floorStyleOf, isTextureUsable, laid, lightOn, lit, tiled } from "@/journey/wallScenes/roomFrom3D";
 import { parseSurfaceKey, pickSurface, surfaceKey, type SurfaceAsset } from "@/journey/library/surfaceLibrary";
 import type { Rgba } from "@/journey/wallScenes/layers";
 
@@ -20,9 +20,9 @@ describe("the empty room from the 3D room and the surface library (no AI)", () =
     for (let p = 0; p < W * H; p++) if (p % W < 10) pass.data.set([100, 100, 100, 255], p * 4); // the left quarter in shade
     const mask = new Float32Array(W * H).fill(1);
     const light = lightOn(pass, mask);
-    expect(light[20]).toBeCloseTo(1, 2); expect(light[5]).toBeCloseTo(0.5, 2);
+    expect(light[20]).toBeCloseTo(1, 2); expect(light[5]).toBeCloseTo(0.6, 2); // shades, never below 0.6 or above 1.15
     const out = lit(flat([200, 180, 160, 255]), light, mask);
-    expect(out.data[5 * 4]).toBe(100); expect(out.data[20 * 4]).toBe(200);
+    expect(out.data[5 * 4]).toBe(120); expect(out.data[20 * 4]).toBe(200);
   });
   it("lays a surface only where it is", () => {
     const mask = new Float32Array(W * H); mask[3] = 1;
@@ -41,5 +41,14 @@ describe("the empty room from the 3D room and the surface library (no AI)", () =
     expect(pickSurface(all, "floor", "oak-planks")?.style).toBe("herringbone"); // the wanted one isn't approved: another
     expect(pickSurface(all, "door", "panel")?.style).toBe("flush");
     expect(pickSurface(all, "window")).toBeNull();
+  });
+});
+
+describe("a texture is a picture that fills its square", () => {
+  it("one with see-through parts (made as a furniture piece) is never laid", () => {
+    expect(isTextureUsable(flat([180, 150, 120, 255]))).toBe(true);
+    const piece = flat([180, 150, 120, 255]);
+    for (let p = 0; p < W * H; p++) if (p % W < 10) piece.data[p * 4 + 3] = 0;
+    expect(isTextureUsable(piece)).toBe(false);
   });
 });
