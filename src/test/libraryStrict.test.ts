@@ -207,3 +207,17 @@ describe("no image AI unless asked: the whole-room picture is never made with th
     expect(wallsToMake(EMPTY as never)).not.toContain("room");
   });
 });
+
+describe("floorFromPattern: a floor option never glows", () => {
+  it("on a floor drawn much brighter than its colour (the 3D room, from above), a light oak option stays light oak", async () => {
+    const { floorFromPattern } = await import("@/journey/wallScenes/floorOptions");
+    const w = 40, h = 20, plate: Rgba = { data: new Uint8ClampedArray(w * h * 4), width: w, height: h };
+    for (let p = 0; p < w * h; p++) plate.data.set([250, 245, 230, 255], p * 4); // the 3D room's floor: nearly white
+    const floor = new Float32Array(w * h).fill(1);
+    const pattern: Rgba = { data: new Uint8ClampedArray(w * h * 4), width: w, height: h };
+    for (let p = 0; p < w * h; p++) pattern.data.set([200, 170, 130, 255], p * 4);
+    const out = floorFromPattern(plate, floor, pattern, "#7A5A40", "#CDB089"); // the room's floor colour: dark oak
+    const [r, g, b] = Array.from(out.data.slice(0, 3));
+    expect(r).toBeLessThan(250); expect(r).toBeGreaterThan(g); expect(g).toBeGreaterThan(b); // light oak, not blown out
+  });
+});

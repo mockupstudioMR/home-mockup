@@ -50,6 +50,14 @@ export function floorFromPattern(plate: Rgba, floor: Float32Array, pattern: Rgba
   // exposure: how bright the photo shows the room's own floor colour (on average)
   const own = hexRgb(ownHex), ownL = Math.max(8, lum(own[0], own[1], own[2]));
   const nw = hexRgb(newHex), newL = Math.max(8, lum(nw[0], nw[1], nw[2]));
+  // the light, split into how bright the picture shows the floor overall (exposure) and how it varies across it,
+  // both held in a natural range: a floor drawn by the 3D room is much brighter than its colour (seen from above in
+  // full light), and used as it was a light new floor came out glowing yellow
+  const ls: number[] = [];
+  for (let p = 0; p < light.length; p += 5) if (on[p]) ls.push(light[p]);
+  ls.sort((a, b) => a - b);
+  const mid = Math.max(1, ls[ls.length >> 1] ?? ownL);
+  const exposure = Math.min(1.2, Math.max(0.6, mid / ownL));
   // the render's own mean brightness against its colour's (its texture is grey, its material a little bright), so
   // only the texture's variation is kept and the colour is the option's
   let rs = 0, rn = 0;
@@ -72,7 +80,7 @@ export function floorFromPattern(plate: Rgba, floor: Float32Array, pattern: Rgba
       }
       // the new floor (the render, brought to its colour's own brightness) at the photo's light there: the light
       // here over how bright the room's own floor colour is, so a floor of the same colour comes out as bright
-      const k = (light[p] / ownL) * (newL / texLevel);
+      const k = exposure * Math.min(1.15, Math.max(0.6, light[p] / mid)) * (newL / texLevel);
       const i = p * 4, j = q * 4;
       for (let c = 0; c < 3; c++) out.data[i + c] = Math.round(pattern.data[j + c] * k);
     }
