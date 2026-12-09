@@ -789,8 +789,10 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
     const emptyUrl = floorMask || wallItem ? await up.put("empty-room.jpg", await toBlob(floorMask ? blackOut(room, floorMask) : room, "image/jpeg"), "image/jpeg") : plateUrl;
     /** One option of a surface (wall, floor, door, window, wall decor) uploaded in PRO's format: [colour, shadow]. */
     const putOnBlack = async (file: string, v: { colour: Rgba; shadow: Rgba }) => Promise.all([
-      toBlob(v.colour, "image/webp").then((b) => up.put(`${file}.webp`, b, "image/webp")),
-      toBlob(v.shadow, "image/webp").then((b) => up.put(`${file}-shadow.webp`, b, "image/webp")),
+      // JPEG: these layers are opaque (the item on black, its shadow image black / grey / white), and a full-size
+      // JPEG encodes some 10× faster than WebP in the browser (about 50 ms instead of 600 ms)
+      toBlob(v.colour, "image/jpeg").then((b) => up.put(`${file}.jpg`, b, "image/jpeg")),
+      toBlob(v.shadow, "image/jpeg").then((b) => up.put(`${file}-shadow.jpg`, b, "image/jpeg")),
     ] as const);
 
     // 3. the alternatives: a piece is changed in the photo, a wall, floor, door or window in the empty room
@@ -889,8 +891,8 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
         const colours: string[] = [], shadows: string[] = [], thumbs: string[] = [];
         // every option's three files saved together (the uploader keeps at most UPLOADS going)
         const files = await Promise.all(variants.map((v, i) => Promise.all([
-          toBlob(v.piece.shadow, "image/webp").then((b) => up.put(`${name}-${i + 1}-shadow.webp`, b, "image/webp")),
-          toBlob(v.piece.colour, "image/webp").then((b) => up.put(`${name}-${i + 1}.webp`, b, "image/webp")),
+          toBlob(v.piece.shadow, "image/jpeg").then((b) => up.put(`${name}-${i + 1}-shadow.jpg`, b, "image/jpeg")),
+          toBlob(v.piece.colour, "image/jpeg").then((b) => up.put(`${name}-${i + 1}.jpg`, b, "image/jpeg")),
           toBlob(v.px, "image/jpeg", thumbArea, 260).then((b) => up.put(`${name}-${i + 1}-thumb.jpg`, b, "image/jpeg")),
         ])));
         for (const [sh, c, th] of files) { shadows.push(sh); colours.push(c); thumbs.push(th); }

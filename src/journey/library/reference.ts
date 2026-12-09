@@ -88,11 +88,11 @@ export function referenceBox(k: LibKey, piece?: PieceSize) {
   if (!p) {
     p = (async () => {
       try {
-        const { renderGuide } = await import("../showroom3d/scene");
+        const { guideBoxes } = await import("../showroom3d/scene");
         const { m, id } = sampleRoom(k, piece);
-        // the box is in % of the render, so a small render of the same shape gives the same box
-        const g = renderGuide(m, "A", REF_W / 4, REF_H / 4, LIB_CAMERA.floorM, (LIB_CAMERA.pitchDeg * Math.PI) / 180);
-        return g.boxes[id] ? cropOf(g.boxes[id] as [number, number, number, number], REF_W, REF_H).box : null;
+        // the boxes renderGuide would give, without drawing (no WebGL: milliseconds, not a second per style)
+        const boxes = guideBoxes(m, "A", REF_W, REF_H, LIB_CAMERA.floorM, (LIB_CAMERA.pitchDeg * Math.PI) / 180);
+        return boxes[id] ? cropOf(boxes[id] as [number, number, number, number], REF_W, REF_H).box : null;
       } catch {
         return null;
       }

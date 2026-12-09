@@ -1451,3 +1451,25 @@ export function openingSketch(base: ShowroomModel, kind: "door" | "window", size
     renderer.forceContextLoss?.();
   }
 }
+
+/**
+ * The pieces' boxes in a view, exactly as renderGuide gives them (% of the picture), without drawing anything: no
+ * WebGL, a few milliseconds instead of a second. For where a library piece stands in its sketch (referenceBox).
+ */
+export function guideBoxes(m: ShowroomModel, wall: Wall, width: number, height: number, floorM = 0, pitch = FLOOR_PITCH): Guide["boxes"] {
+  const len = wall === "A" || wall === "C" ? m.room.w : m.room.l;
+  const onWall: ShowroomModel = { ...m, openings: m.openings.filter((o) => o.wall === wall), pieces: m.pieces.filter((p) => seenOn(p, wall) && (p.category !== "rug" || floorM > 0)), extras: m.extras.filter((e) => e.wall === wall && e.kind !== "pendant") };
+  const built = buildScene(onWall, false);
+  const camera = elevationCamera(m.room, wall, width / height, floorM, pitch);
+  if (floorM > 0) built.scene.traverse((o) => { if (o.userData.id === "walls" && o.userData.wall && o.userData.wall !== wall) o.visible = false; });
+  keepInFrame(built.scene, camera, len / 2);
+  const boxes: Guide["boxes"] = {};
+  for (const o of built.scene.children) {
+    const id = o.userData.id as string | undefined;
+    if (!id) continue;
+    const b = screenBox(o, camera);
+    if (b) boxes[id] = b;
+  }
+  built.scene.traverse((o) => { const mesh = o as THREE.Mesh; mesh.geometry?.dispose?.(); });
+  return boxes;
+}
