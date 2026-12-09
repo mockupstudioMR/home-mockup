@@ -57,15 +57,16 @@ const iconFor = (name: string) => {
 };
 
 function useActivities(room?: string) {
-  const [db, setDb] = useState<string[]>([]);
+  const [db, setDb] = useState<string[] | null>(null);
   useEffect(() => {
     let off = false;
+    setDb(null);
     supabase
       .from("room_activities")
       .select("activity_name")
       .eq("room_type", (room ?? "living-room").replace(/-/g, "_"))
       .order("priority")
-      .then(({ data }) => !off && setDb((data ?? []).map((a) => a.activity_name)));
+      .then(({ data }) => !off && setDb((data ?? []).map((a) => a.activity_name)), () => !off && setDb([]));
     return () => {
       off = true;
     };
@@ -73,22 +74,25 @@ function useActivities(room?: string) {
   return useMemo(() => {
     const base = DEFAULT_ACTS[room ?? "living-room"] ?? DEFAULT_ACTS["living-room"];
     const seen = new Set(base.map((x) => x.toLowerCase()));
-    return [...base, ...db.filter((x) => !seen.has(x.toLowerCase()))];
+    return { list: [...base, ...(db ?? []).filter((x) => !seen.has(x.toLowerCase()))], ready: db !== null };
   }, [db, room]);
 }
 
 /** 3.1 · Activities */
 export function Activities() {
   const { s, set } = useJourney();
-  const all = useActivities(curRoom(s));
+  const { list: all, ready: listReady } = useActivities(curRoom(s));
   const extra = s.activities.filter((a) => !all.includes(a));
   // an activity no complete furniture set serves is shown but can't be picked (activitySets.ts): the layouts would
   // have nothing to place for it. Until the sets have loaded, every activity counts as served
   // full: every piece of the set is in the piece library (the walls show only its pieces)
   const [rules, setRules] = useState<{ r: Rules; lib: Set<Category> } | null>(null);
+  const [failed, setFailed] = useState(false);
+  // show the tiles only once the list and the furniture check have both loaded, so they don't change size
+  const ready = listReady && (!!rules || failed);
   useEffect(() => {
     let off = false;
-    Promise.all([loadRules(), loadLibrary()]).then(([r, lib]) => !off && setRules({ r, lib: new Set([...lib.values()].map((a) => a.key.category)) }), () => undefined);
+    Promise.all([loadRules(), loadLibrary()]).then(([r, lib]) => !off && setRules({ r, lib: new Set([...lib.values()].map((a) => a.key.category)) }), () => !off && setFailed(true));
     return () => { off = true; };
   }, []);
   const served = (a: string) => !rules || setsForActivity(rules.r.groupings, rules.r.specs, curRoom(s) ?? "living-room", a, rules.lib).length > 0;
@@ -124,8 +128,9 @@ export function Activities() {
       <p className="eyebrow">Design around your everyday life</p>
       <h1 className="h1">What happens in this room?</h1>
       <p className="sub">Pick everything you do here. Do you play an instrument, paint or work from the sofa? Add it.</p>
-      <div className="g5" style={{ gap: "18px", marginTop: "48px" }}>
-        {[...all, ...extra].map((a, i) => {
+      <div className="g5 acts" style={{ gap: "18px", marginTop: "48px" }} aria-busy={!ready}>
+        {!ready && Array.from({ length: 10 }, (_, i) => <div key={i} className="opt act act-wait" aria-hidden="true" />)}
+        {ready && [...all, ...extra].map((a, i) => {
           const Icon = iconFor(a);
           // the person's own words stay theirs; a listed activity with no furniture set is inactive (one picked
           // before can still be unpicked)

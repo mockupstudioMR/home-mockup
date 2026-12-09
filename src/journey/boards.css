@@ -854,3 +854,7 @@
 .mu.fit.b-S4-Layouts .ly-sub{font-size:15px;max-width:none}
 .mu.fit.b-S4-Layouts .ly-why{display:none}
 }
+.mu.b-S3-Activities .acts{grid-auto-rows:1fr}
+.mu.b-S3-Activities .act{height:100%}
+.mu.b-S3-Activities .act-wait{background:#F0EAF1;border:0;animation:actpulse 1.2s ease-in-out infinite alternate}
+@keyframes actpulse{from{opacity:.55}to{opacity:1}}
