@@ -17,7 +17,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useJourney, type JourneyState } from "../state";
 import { LINK_NOTE, diningChairs, linkOf, setLinked, type Link } from "./linkedChoices";
-import { storeDesignImage } from "../services";
+import { photorealWall, storeDesignImage } from "../services";
 import { saveConfirmed } from "./composition";
 import type { Pic, WallScene } from "./runner";
 
@@ -128,9 +128,16 @@ export function LayeredWall({ wall, scene }: { wall: Pic; scene: WallScene }) {
           <button type="button" className="lw-tab" aria-pressed={hide} onClick={() => setHide(!hide)}>{hide ? "Show dots" : "Hide dots"}</button>
           <button type="button" className="lw-tab" aria-pressed={steps} onClick={() => setSteps(!steps)}>{steps ? "Hide step by step" : "Step by step"}</button>
           <ConfirmButton wall={wall} sceneUrl={scene.manifestUrl ?? ""} m={m} layers={shown} at={at} picks={picks} done={same} />
+          {same && final && <PhotorealButton wall={wall} finalUrl={final.url} made={!!final.real} />}
           {changed > 0 && <button type="button" className="lw-tab" onClick={backToPreview}>Back to my preview</button>}
         </div>
       </div>
+      {same && final?.real && (
+        <figure className="lw-real">
+          <img src={final.real} alt={wall === "room" ? "Your whole room as a real photograph (AI)" : `Wall ${wall} as a real photograph (AI)`} style={{ width: "100%", display: "block" }} />
+          <figcaption className="small">Made photoreal by the image AI from your confirmed picture. Small details can differ from the pieces you chose.</figcaption>
+        </figure>
+      )}
       {steps && <StepByStep m={m} layers={shown} at={at} />}
       {open && cur && !cur.variations.length && (
         <div className="lw-opts" role="note" aria-label={cur.title}>
@@ -178,6 +185,34 @@ function ConfirmButton({ wall, sceneUrl, m, layers, at, picks, done }: { wall: P
     <>
       <button type="button" className={`lw-tab lw-confirm${done ? " on" : ""}`} disabled={busy || done} onClick={confirm} aria-live="polite">
         {busy ? "Saving…" : done ? "✓ Options confirmed" : "Confirm options"}
+      </button>
+      {err && <span className="small" role="alert">{err}</span>}
+    </>
+  );
+}
+
+/** One AI picture, only on this button: the confirmed wall turned into a real photograph, kept with the journey. */
+function PhotorealButton({ wall, finalUrl, made }: { wall: Pic; finalUrl: string; made: boolean }) {
+  const { s, set } = useJourney();
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const go = async () => {
+    setBusy(true); setErr("");
+    try {
+      const real = await photorealWall(s, finalUrl);
+      set((p) => {
+        const f = p.showroom?.final?.[wall];
+        if (!f || f.url !== finalUrl) return {};
+        return { showroom: { ...(p.showroom ?? { edits: {} }), edits: p.showroom?.edits ?? {}, final: { ...(p.showroom?.final ?? {}), [wall]: { ...f, real } } } };
+      });
+    } catch (e) {
+      setErr((e as Error).message || "The photograph could not be made. Try again.");
+    } finally { setBusy(false); }
+  };
+  return (
+    <>
+      <button type="button" className="lw-tab" disabled={busy} onClick={go} aria-live="polite">
+        {busy ? "Making the photograph…" : made ? "Make the photograph again (1 AI picture)" : "Make it photoreal (1 AI picture)"}
       </button>
       {err && <span className="small" role="alert">{err}</span>}
     </>

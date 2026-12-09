@@ -1386,7 +1386,7 @@ export function renderLightPass(m: ShowroomModel, wall: Wall, width: number, hei
     // empty, and every surface plain white: only the light is left
     const things = new Set([...onWall.pieces.map((p) => p.id), ...onWall.extras.map((e) => e.id)]);
     built.scene.children.filter((o) => things.has(o.userData.id as string)).forEach((o) => { o.visible = false; });
-    const white = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, metalness: 0 });
+    const white = new THREE.MeshStandardMaterial({ color: 0x9a9a9a, roughness: 0.9, metalness: 0 });
     built.scene.traverse((o) => { const mesh = o as THREE.Mesh; if (mesh.isMesh) mesh.material = white; });
     renderer.render(built.scene, camera);
     const c2 = document.createElement("canvas"); c2.width = width; c2.height = height;
@@ -1472,4 +1472,102 @@ export function guideBoxes(m: ShowroomModel, wall: Wall, width: number, height: 
   }
   built.scene.traverse((o) => { const mesh = o as THREE.Mesh; mesh.geometry?.dispose?.(); });
   return boxes;
+}
+
+/**
+ * Each piece's real shadow on the empty room (walls and floor), as the 3D room's lights cast it: the room drawn plain
+ * white without pieces, then with one piece at a time present only as a shadow caster (it draws nothing itself), and
+ * the ratio of the two. 255 = no shadow, darker = its shadow there (the floor round its feet, the wall behind it). By
+ * piece id, full picture size, one byte a pixel. One renderer for all, so it costs one small render per piece.
+ */
+export function renderPieceShadows(m: ShowroomModel, wall: Wall, width: number, height: number, floorM: number, pitch: number, ids: string[]): Map<string, Uint8Array> {
+  const out = new Map<string, Uint8Array>();
+  const len = wall === "A" || wall === "C" ? m.room.w : m.room.l;
+  const onWall: ShowroomModel = { ...m, openings: m.openings.filter((o) => o.wall === wall), pieces: m.pieces.filter((p) => seenOn(p, wall) && (p.category !== "rug" || floorM > 0)), extras: m.extras.filter((e) => e.wall === wall && e.kind !== "pendant") };
+  const canvas = document.createElement("canvas");
+  canvas.width = width; canvas.height = height;
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, preserveDrawingBuffer: true });
+  try {
+    renderer.setPixelRatio(1);
+    renderer.setSize(width, height, false);
+    renderer.toneMapping = THREE.NoToneMapping;
+    renderer.useLegacyLights = true;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    const built = buildScene(onWall, false);
+    const camera = elevationCamera(m.room, wall, width / height, floorM, pitch);
+    if (floorM > 0) built.scene.traverse((o) => { if (o.userData.id === "walls" && o.userData.wall && o.userData.wall !== wall) o.visible = false; });
+    keepInFrame(built.scene, camera, len / 2);
+    // one soft key light from the upper left, a little in front of the wall: the light the library's pieces are
+    // photographed in ("soft daylight from the upper left"), so a piece's shadow falls where its own shading says
+    // (to its right, on the floor and the wall behind). The room's other lights only fill
+    // the room's own lights only fill (dimmed, so a white wall never clips and hides a shadow)
+    built.sun.castShadow = false; built.sun.intensity *= 0.2;
+    built.points.forEach((pt) => { pt.castShadow = false; pt.intensity *= 0.3; });
+    camera.updateMatrixWorld(true);
+    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion), back = new THREE.Vector3(0, 0, 1).applyQuaternion(camera.quaternion);
+    right.y = 0; right.normalize(); back.y = 0; back.normalize();
+    const centre = new THREE.Vector3(m.room.w / 2, 0.6, m.room.l / 2);
+    const key = new THREE.DirectionalLight(0xffffff, 1.2);
+    key.position.copy(centre).addScaledVector(right, -3.2).addScaledVector(back, 3.4).add(new THREE.Vector3(0, 4.2, 0));
+    key.target.position.copy(centre);
+    key.castShadow = true; key.shadow.mapSize.set(2048, 2048);
+    const span = Math.max(m.room.w, m.room.l) * 0.85 + 1;
+    Object.assign(key.shadow.camera, { left: -span, right: span, top: span, bottom: -span, near: 0.5, far: span * 3 + 12 });
+    key.shadow.camera.updateProjectionMatrix();
+    key.shadow.bias = -0.0006; key.shadow.normalBias = 0.03;
+    built.scene.add(key); built.scene.add(key.target);
+    const white = new THREE.MeshStandardMaterial({ color: 0x9a9a9a, roughness: 0.9, metalness: 0 });
+    // the piece itself is drawn flat magenta (a colour the white room never has), so its own pixels can be told
+    // apart from the shadow it casts; an invisible caster is left out of the shadow map, so it has to be drawn
+    const marker = new THREE.MeshBasicMaterial({ color: 0xff00ff });
+    const pieceOf = new Map<string, THREE.Object3D>();
+    for (const o of built.scene.children) { const id = o.userData.id as string | undefined; if (id && onWall.pieces.some((p) => p.id === id)) pieceOf.set(id, o); }
+    built.scene.traverse((o) => { const mesh = o as THREE.Mesh; if (mesh.isMesh) mesh.material = white; });
+    for (const o of pieceOf.values()) { o.visible = false; o.traverse((c) => { const mesh = c as THREE.Mesh; if (mesh.isMesh) mesh.material = marker; }); }
+    const read = () => {
+      renderer.render(built.scene, camera);
+      const c2 = document.createElement("canvas"); c2.width = width; c2.height = height;
+      const g = c2.getContext("2d")!;
+      g.drawImage(canvas, 0, 0);
+      return g.getImageData(0, 0, width, height).data;
+    };
+    const base = read();
+    for (const id of ids) {
+      const o = pieceOf.get(id);
+      if (!o) continue;
+      o.visible = true;
+      const lit = read();
+      o.visible = false;
+      const ratio = new Float32Array(width * height);
+      for (let p = 0; p < ratio.length; p++) {
+        const i = p * 4;
+        if (lit[i] > 200 && lit[i + 1] < 60 && lit[i + 2] > 200) { ratio[p] = 1; continue; } // the piece itself
+        const a = base[i] + base[i + 1] + base[i + 2], b = lit[i] + lit[i + 1] + lit[i + 2];
+        ratio[p] = a > 6 ? Math.min(1, Math.max(0.35, b / a)) : 1;
+      }
+      // soft at the edge, like daylight: blurred about one percent of the picture
+      const soft = blurBox(ratio, width, height, Math.max(3, Math.round(width * 0.012)));
+      const sh = new Uint8Array(width * height);
+      for (let p = 0; p < sh.length; p++) sh[p] = Math.round(255 * soft[p]);
+      out.set(id, sh);
+    }
+    white.dispose(); marker.dispose();
+    return out;
+  } finally {
+    renderer.dispose();
+    renderer.forceContextLoss?.();
+  }
+}
+
+/** A box blur, radius r, twice (close to a Gaussian). */
+function blurBox(m: Float32Array, W: number, H: number, r: number): Float32Array {
+  let a = m;
+  for (let pass = 0; pass < 2; pass++) {
+    const t = new Float32Array(a.length), o = new Float32Array(a.length);
+    for (let y = 0; y < H; y++) { let s = 0, n = 0; for (let x = -r; x < W + r; x++) { if (x + r < W && x + r >= 0) { s += a[y * W + x + r]; n++; } if (x - r - 1 >= 0 && x - r - 1 < W) { s -= a[y * W + x - r - 1]; n--; } if (x >= 0 && x < W) t[y * W + x] = s / Math.max(1, n); } }
+    for (let x = 0; x < W; x++) { let s = 0, n = 0; for (let y = -r; y < H + r; y++) { if (y + r < H && y + r >= 0) { s += t[(y + r) * W + x]; n++; } if (y - r - 1 >= 0 && y - r - 1 < H) { s -= t[(y - r - 1) * W + x]; n--; } if (y >= 0 && y < H) o[y * W + x] = s / Math.max(1, n); } }
+    a = o;
+  }
+  return a;
 }

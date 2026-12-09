@@ -4,7 +4,6 @@
  * pixels, so they run in the browser and in tests alike.
  */
 import type { PxBox, Rgba } from "../wallScenes/layers";
-import { dyeSurface } from "../wallScenes/wallPaint";
 
 /** The box round a picture's opaque pixels (alpha from half on), or null. */
 export function opaqueBox(img: Rgba): PxBox | null {
@@ -229,6 +228,7 @@ export function placePiece(piece: Rgba, target: PxBox, W: number, H: number, fli
  * neutral light grey, so the near-grey pixels are the fabric (wood, metal and dark legs keep their own colour).
  */
 export function recolour(colour: Rgba, alpha: Float32Array, hex: string): Rgba {
+  const { width: W, height: H } = colour;
   const fabric = new Float32Array(alpha.length), d = colour.data;
   for (let p = 0; p < alpha.length; p++) {
     if (alpha[p] < 0.5) continue;
@@ -236,9 +236,70 @@ export function recolour(colour: Rgba, alpha: Float32Array, hex: string): Rgba {
     const mx = Math.max(r, g, b), mn = Math.min(r, g, b);
     if (mx > 70 && (mx - mn) / mx < 0.16) fabric[p] = 1;
   }
-  const out = dyeSurface(colour, fabric, hex);
-  // dyeSurface returns the whole picture: keep it on black
-  for (let p = 0; p < alpha.length; p++) if (alpha[p] < 0.5) { const i = p * 4; out.data[i] = out.data[i + 1] = out.data[i + 2] = 0; out.data[i + 3] = 255; }
+  // the fabric in the new colour, keeping its light and its weave: the AI's grey pieces are evenly lit and low in
+  // contrast, and dyed as they were they came out flat, one plastic colour. The shading (the fabric's light, blurred
+  // over the weave) is spread a little (1.5×) and the weave (what the blur leaves out) laid back on top
+  const L = new Float32Array(alpha.length);
+  const ls: number[] = [];
+  for (let p = 0; p < alpha.length; p++) if (fabric[p]) { const i = p * 4; L[p] = d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114; if (p % 3 === 0) ls.push(L[p]); }
+  ls.sort((a, b) => a - b);
+  const ref = Math.max(1, ls.length ? ls[ls.length >> 1] : 128);
+  const r6 = Math.max(2, Math.round(Math.min(W, H) * 0.004));
+  const num = blur(L.map((v, p) => (fabric[p] ? v : 0)), W, H, r6), den = blur(fabric, W, H, r6);
+  const hn = parseInt(hex.replace("#", "").slice(0, 6), 16), tint = [(hn >> 16) & 255, (hn >> 8) & 255, hn & 255];
+  const tl = Math.max(20, tint[0] * 0.299 + tint[1] * 0.587 + tint[2] * 0.114);
+  const out: Rgba = { data: new Uint8ClampedArray(d), width: W, height: H };
+  for (let p = 0; p < alpha.length; p++) {
+    const i = p * 4;
+    if (alpha[p] < 0.5) { out.data[i] = out.data[i + 1] = out.data[i + 2] = 0; out.data[i + 3] = 255; continue; }
+    if (!fabric[p]) continue;
+    const mean = den[p] > 0.01 ? num[p] / den[p] : L[p];
+    const shade = Math.max(0.35, Math.min(1.45, 1 + (mean / ref - 1) * 1.5)), weave = (L[p] - mean) * (0.6 + tl / 255);
+    for (let c = 0; c < 3; c++) out.data[i + c] = tint[c] * shade + weave * (tint[c] / tl);
+  }
+  return out;
+}
+
+/** Whether a piece's fabric takes the person's colours: upholstered pieces and rugs. Wood, stone and metal pieces
+ *  (tables, sideboards, shelves, lamps) keep their own materials: a grey stone top is not fabric. */
+export const RECOLOURED = new Set(["sofa", "chair", "bed", "bench", "dchair", "rug"]);
+
+/** A piece brightened or shaded as a whole to the light where it stands (the 3D room's light there). */
+export function relit(colour: Rgba, alpha: Float32Array, k: number): Rgba {
+  if (Math.abs(k - 1) < 0.01) return colour;
+  const out: Rgba = { data: new Uint8ClampedArray(colour.data), width: colour.width, height: colour.height };
+  for (let p = 0; p < alpha.length; p++) if (alpha[p] >= 0.5) for (let c = 0; c < 3; c++) out.data[p * 4 + c] = colour.data[p * 4 + c] * k;
+  return out;
+}
+
+/** A shadow image with the 3D room's own shadow of the piece laid in (multiplied): `cast` 255 = none. */
+export function withRoomShadow(shadow: Rgba, cast: Uint8Array | undefined, own?: ArrayLike<number>): Rgba {
+  if (!cast) return shadow;
+  const out: Rgba = { data: new Uint8ClampedArray(shadow.data), width: shadow.width, height: shadow.height };
+  // not inside the 3D piece's own outline (`own`): there the piece itself stands, and a real piece a little smaller
+  // than the 3D one would show a dark ghost of the 3D shape round it
+  for (let p = 0; p < cast.length; p++) { if (own && own[p]) continue; const i = p * 4, v = Math.round((out.data[i] * cast[p]) / 255); out.data[i] = out.data[i + 1] = out.data[i + 2] = v; }
+  return out;
+}
+
+/**
+ * The look of a photograph, per pixel and by position, so it gives the same result on the background and on every
+ * layer drawn over it: a gentle S-curve, a touch warmer white balance, a soft vignette and fine grain.
+ */
+export function photoFinish(img: Rgba, onlyWhere?: Float32Array): Rgba {
+  const { width: W, height: H } = img;
+  const out: Rgba = { data: new Uint8ClampedArray(img.data), width: W, height: H };
+  const curve = new Uint8ClampedArray(256);
+  for (let v = 0; v < 256; v++) { const x = v / 255, y = x + 0.08 * Math.sin(2 * Math.PI * x) * -0.5 * (1 - x) * 2; curve[v] = Math.round(255 * Math.min(1, Math.max(0, y))); }
+  const cx = W / 2, cy = H / 2, rr = Math.hypot(cx, cy);
+  for (let p = 0; p < W * H; p++) {
+    if (onlyWhere && onlyWhere[p] < 0.5) continue;
+    const i = p * 4, x = p % W, y = (p - x) / W;
+    const v = 1 - 0.14 * Math.pow(Math.hypot(x - cx, y - cy) / rr, 2.2);
+    const n = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453, grain = (n - Math.floor(n) - 0.5) * 5;
+    const wb = [1.02, 1, 0.965];
+    for (let c = 0; c < 3; c++) out.data[i + c] = curve[Math.min(255, Math.max(0, Math.round(img.data[i + c] * wb[c] * v + grain)))];
+  }
   return out;
 }
 

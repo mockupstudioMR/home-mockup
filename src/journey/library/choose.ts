@@ -15,6 +15,7 @@ import type { ShowroomModel } from "../showroom3d/model";
 import { LIBRARY } from "../showroom3d/library";
 import type { Wall } from "../state";
 import { keyFor, keyOf, type LibAsset, type LibKey } from "./pieceLibrary";
+import { RECOLOURED } from "./compose";
 import type { ProductPiece } from "./productPieces";
 
 /** One option for a piece: a library piece in a colour, or a shop product's own piece (never recoloured). */
@@ -47,7 +48,8 @@ export function libraryChoices(items: WallItem[], m: Pick<ShowroomModel, "pieces
     const colours = m.palette.map((x) => x.hex).filter((h) => h.toLowerCase() !== p.color.toLowerCase()).slice(0, 2);
     const f = flip ? { flip: true } : {};
     const others: LibOption[] = main ? styles.filter((k) => k.shape !== main.shape).slice(0, 2).map((k) => ({ key: k, colour: p.color, ...f })) : [];
-    const recoloured: LibOption[] = main ? colours.map((c) => ({ key: main, colour: c, ...f })) : [];
+    // colour options only for what takes the person's colours (upholstery, rugs): a table stays its own material
+    const recoloured: LibOption[] = main && RECOLOURED.has(want.category) ? colours.map((c) => ({ key: main, colour: c, ...f })) : [];
     const own: LibOption[] = main ? [{ key: main, colour: p.color, ...f }] : [];
     // a picked product first, then the library's own style, one other style and one other colour
     const opts: LibOption[] = product ? [{ key: product.key, colour: p.color, product }, ...own, ...others.slice(0, 1), ...recoloured.slice(0, 1)] : [...own, ...others, ...recoloured];

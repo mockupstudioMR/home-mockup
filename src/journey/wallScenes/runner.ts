@@ -17,7 +17,7 @@ import { buildModel, seenOn, type ShowroomModel } from "../showroom3d/model";
 import { addedByEdit, blackOut, drawPro, flatIntrusion, growByColours, layerOnBlack, notPieceMask, onBlack, pasteRegion, proPiece, type ProPiece } from "./proLayers";
 import { LIB_CAMERA, keyFor, keyOf, type LibKey } from "../library/pieceLibrary";
 import { loadLibrary } from "../library/loadLibrary";
-import { castShadow, cleanPiece, exactBox, keepOffOthers, placePiece, recolour } from "../library/compose";
+import { RECOLOURED, castShadow, cleanPiece, exactBox, keepOffOthers, photoFinish, placePiece, recolour, relit, withRoomShadow } from "../library/compose";
 import { referenceBox } from "../library/reference";
 import { libraryChoices, type LibOption } from "../library/choose";
 import { pickedProducts, productPiecesFor } from "../library/productPieces";
@@ -391,6 +391,8 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
   let productsMissing: { name: string; reason: string; permanent?: boolean }[] = [];
   /** (declared before the pieces are made: roomFrom3D sets it) The floor in a library style laid in the 3D room's light. */
   let floorIn: ((style: string, hex?: string) => Promise<Rgba | null>) | undefined;
+  /** (set by roomFrom3D) The 3D room's light on the empty room, plain white: each piece is lit like where it stands. */
+  let roomLight: Rgba | undefined;
   if (method === "built" && wall !== "room" && guide.ids) {
     built = await buildUp();
   } else if (fromLibrary) {
@@ -421,6 +423,7 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
     emptyGuide = eg;
     let room = await pixels(eg.image, W, H);
     const pass = renderLightPass(m, wall as Wall, W, H, floorM, pitch);
+    roomLight = pass;
     const lightRgba: Rgba = pass;
     const openingIds = Object.keys(eg.boxes).filter((k) => k === "doors" || k.startsWith("window-"));
     const masks = surfacesFromGuide(eg, ["walls", "floor", ...openingIds], W, H);
@@ -446,7 +449,7 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
       // where the AI-free floor meets the wall the render can miss a row: those pixels keep the 3D room's floor
       const on = masks.floor.map((v, p) => (v >= 0.5 && flat.data[p * 4 + 3] >= 128 ? 1 : 0));
       const coloured = hex ? inColour(flat as Rgba, on, hex) : (flat as Rgba);
-      return laid(room, lit(coloured, floorLight, on), on);
+      return laid(room, photoFinish(lit(coloured, floorLight, on), on), on);
     };
     const mainFloor = await floorIn(floorStyleFor(m.surfaces.floor), m.surfaces.floor).catch(() => null)
       ?? (pickSurface(lib, "floor") ? await floorIn(pickSurface(lib, "floor")!.style, m.surfaces.floor).catch(() => null) : null);
@@ -464,6 +467,8 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
       const light = lightOn(lightRgba, placed.alpha);
       for (let p = 0; p < placed.alpha.length; p++) if (placed.alpha[p] >= 0.5) { const i = p * 4; for (let c = 0; c < 3; c++) room.data[i + c] = colour.data[i + c] * light[p]; }
     }
+    // the look of a photograph (pointwise: the layers drawn over it get the same, compose.ts photoFinish)
+    room = photoFinish(room);
     const plate = room;
     const plateUrl = await up.put("room.jpg", await toBlob(plate, "image/jpeg"), "image/jpeg");
     return { plate, plateUrl };
@@ -526,6 +531,17 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
     const order = items.filter((it) => choice.has(it.id)).sort((a, b) => (placed.get(a.id)?.zOrder ?? 10) - (placed.get(b.id)?.zOrder ?? 10));
     // the empty room drawn by the 3D room with the surface library's layers: no AI picture
     const { plate, plateUrl } = await roomFrom3D();
+    // every piece's real shadow on the room, from the 3D room's lights (one small render a piece)
+    const { renderPieceShadows } = await import("../showroom3d/scene");
+    const shadows3d = renderPieceShadows(m, wall as Wall, W, H, floorM, pitch, order.filter((it) => pieceModels.get(it.id)?.category !== "rug").map((it) => it.id));
+    // how bright the 3D room's light is where a piece stands, against the room's middle light (0.85–1.1)
+    const lightMid = (() => { if (!roomLight) return 0; const ls: number[] = []; for (let p = 0; p < W * H; p += 17) { const i = p * 4; ls.push(roomLight.data[i] * 0.299 + roomLight.data[i + 1] * 0.587 + roomLight.data[i + 2] * 0.114); } ls.sort((a, b) => a - b); return ls[ls.length >> 1] ?? 0; })();
+    const lightAt = (alpha: Float32Array) => {
+      if (!roomLight || !lightMid) return 1;
+      let sum = 0, n = 0;
+      for (let p = 0; p < alpha.length; p += 7) if (alpha[p] >= 0.5) { const i = p * 4; sum += roomLight.data[i] * 0.299 + roomLight.data[i + 1] * 0.587 + roomLight.data[i + 2] * 0.114; n++; }
+      return n ? Math.min(1.1, Math.max(0.85, sum / n / lightMid)) : 1;
+    };
     const piecePx = new Map<string, Rgba>();
     const isStanding = (id: string) => pieceModels.get(id)?.category !== undefined && pieceModels.get(id)!.category !== "rug";
     const make = async (it: WallItem, o: LibOption): Promise<ProPiece> => {
@@ -548,7 +564,12 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
       const placed = placePiece(src, target, W, H, !!o.flip, guide.alone?.[it.id]);
       const p = pieceModels.get(it.id)!;
       const kind = p.category === "rug" ? "flat" : "standing";
-      const whole = { alpha: placed.alpha, colour: o.product ? placed.colour : recolour(placed.colour, placed.alpha, o.colour), shadow: castShadow(placed.alpha, W, H, kind) };
+      // only upholstery and rugs take the person's colours; a table's stone or wood top stays itself
+      const coloured = o.product || !RECOLOURED.has(p.category) ? placed.colour : recolour(placed.colour, placed.alpha, o.colour);
+      // lit like where it stands in the 3D room (the window side brighter), as a whole, then the photo's look
+      const finished = photoFinish(relit(coloured, placed.alpha, lightAt(placed.alpha)), placed.alpha);
+      // its shadow: the contact shadow drawn from its outline, and the 3D room's real shadow of it on floor and wall
+      const whole = { alpha: placed.alpha, colour: finished, shadow: withRoomShadow(castShadow(placed.alpha, W, H, kind), shadows3d.get(it.id), guide.alone?.[it.id]) };
       // off the pieces in front of it (a desk's top before the chair tucked under it), as the 3D room shows them
       const { alpha, colour, shadow } = guide.ids && kind === "standing" ? keepOffOthers(whole, guide.ids, it.id, isStanding, guide.alone?.[it.id]) : whole;
       let n = 0, x0 = W, y0 = H, x1 = 0, y1 = 0, black = 0;
@@ -816,7 +837,7 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
         if (!opt) throw new Error(`${a.name}: no such floor in the 3D room`);
         const { renderFloorOption } = await import("../showroom3d/scene");
         const pattern = renderFloorOption(m, wall as Wall, W, H, floorM, pitch, opt.pattern, opt.hex);
-        return { px: floorFromPattern(plate, plateMasks.floor, pattern, m.surfaces.floor, opt.hex) };
+        return { px: photoFinish(floorFromPattern(plate, plateMasks.floor, pattern, m.surfaces.floor, opt.hex), plateMasks.floor) };
       }
       // library walls: a door or window option is the door, or the window's frames, recoloured (openingOptions.ts)
       if (fromLibrary && (j.item.id === "doors" || j.item.id.startsWith("window-")) && plateMasks[j.item.id]) {

@@ -174,6 +174,30 @@ export async function generatePreview(s: JourneyState, opts: { sourceImage?: str
   return storeDesignImage(data.imageUrl);
 }
 
+/**
+ * "Make it photoreal": one AI picture from a confirmed wall. The layered wall goes in as the picture to keep; the
+ * AI only redoes light, materials and shadows, so every piece stays where it is, its size and its colour.
+ */
+export async function photorealWall(s: JourneyState, wallUrl: string) {
+  const mb = s.moodboard;
+  trackEvent("ai_call", "journey", { fn: "generate-design", what: "photoreal" });
+  const { data, error } = await invokeAi<{ imageUrl?: string; error?: string }>("generate-design", {
+    body: {
+      stylePreference: (mb?.name ?? s.styles[0]?.name ?? "").toLowerCase().replace(/[&\s]+/g, "-"),
+      colorPalette: (mb?.palette ?? []).map((p) => p.name).join(", "),
+      roomType: curRoom(s) ?? "living-room",
+      budgetFeel: "mid",
+      mustHaveElements: [],
+      detectedColors: (mb?.palette ?? []).map((p) => p.hex),
+      sourceImageUrl: wallUrl,
+      modificationPrompt: "Turn this picture into a real photograph taken by an interior photographer with a full-frame camera. Keep EVERYTHING exactly as it is: every piece of furniture, rug, lamp, door and window in the same place, the same size, the same shape and the same colour; the same walls, floor, camera and framing. Add nothing and remove nothing. Only make it real: one soft daylight from the upper left, soft natural contact shadows under and behind each piece, real fabric weave, wood grain and stone, gentle light falloff across the wall, slight natural imperfections. No CGI look, no text, no watermark.",
+    },
+    timeoutMs: 150_000,
+  });
+  if (error || !data?.imageUrl) throw new Error(getAiErrorMessage(error ?? data, "The photograph could not be made. Try again."));
+  return storeDesignImage(data.imageUrl);
+}
+
 export type ReadPart = { key: "finishes" | "furniture" | "colours" | "decor" | "lighting"; text: string; keywords: string[]; x: number; y: number };
 /** Sum a design image up in five parts (step 2.7). */
 export async function readDesign(imageUrl: string, style?: string): Promise<ReadPart[]> {
