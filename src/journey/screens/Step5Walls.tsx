@@ -104,6 +104,10 @@ function RoomPictures() {
           <button type="button" className="link-btn" onClick={stop}>Stop</button>
         ) : again.length > 0 && ready === true ? (
           <button type="button" className="btn auto" onClick={() => start(again)}>{again.length === WALLS.length ? "Make my walls' pictures" : `Make ${again.length === 1 ? `wall ${again[0]}` : `${again.length} walls`} again`}</button>
+        ) : ready === true ? (
+          // walls made before a new look (shadows, light, finish) keep their old pictures until made again: from the
+          // piece library this costs no AI
+          <button type="button" className="btn auto" onClick={() => start([...WALLS], "library")}>Remake all walls with the newest look (no AI)</button>
         ) : null}
       </div>
       {ready !== true && <p className="small" role="note">{ready}</p>}

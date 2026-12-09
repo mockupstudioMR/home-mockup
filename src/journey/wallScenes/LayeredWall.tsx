@@ -128,7 +128,9 @@ export function LayeredWall({ wall, scene }: { wall: Pic; scene: WallScene }) {
           <button type="button" className="lw-tab" aria-pressed={hide} onClick={() => setHide(!hide)}>{hide ? "Show dots" : "Hide dots"}</button>
           <button type="button" className="lw-tab" aria-pressed={steps} onClick={() => setSteps(!steps)}>{steps ? "Hide step by step" : "Step by step"}</button>
           <ConfirmButton wall={wall} sceneUrl={scene.manifestUrl ?? ""} m={m} layers={shown} at={at} picks={picks} done={same} />
-          {same && final && <PhotorealButton wall={wall} finalUrl={final.url} made={!!final.real} />}
+          {same && final
+            ? <PhotorealButton wall={wall} finalUrl={final.url} made={!!final.real} />
+            : <button type="button" className="lw-tab" disabled title="Confirm options first">Make it photoreal (1 AI picture)</button>}
           {changed > 0 && <button type="button" className="lw-tab" onClick={backToPreview}>Back to my preview</button>}
         </div>
       </div>
