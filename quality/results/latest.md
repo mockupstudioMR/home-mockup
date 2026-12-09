@@ -1,4 +1,4 @@
-# Layer quality — 2026-12-08 (5bb4a71)
+# Layer quality — 2026-12-09 (0ce04f6)
 
 **Score 99.7 / 100** over 11 walls (100 = perfect). Lower is better for every metric (%).
 
@@ -31,7 +31,7 @@
 
 Pictures: `quality/results/images/<room>-<wall>.png` — truth | rebuilt from the layers | problems (red: shows the wrong piece or the room; yellow: a piece's own pixels missing).
 
-## The "built" method (on trial): **99.3 / 100**
+## The "built" method (on trial): **99.7 / 100**
 
 The layers built up from the empty room one piece at a time (runner.ts `buildUp`): each piece's layer is what its edit added. Scored on its own, with its own baseline.
 
@@ -39,25 +39,25 @@ The layers built up from the empty room one piece at a time (runner.ts `buildUp`
 |---|---|
 | wrongOwner | 0.7 |
 | orderInversion | 0.0 |
-| overlapPieces | 1.2 |
+| overlapPieces | 0.0 |
 | overlapRoom | 0.2 |
 | missing | 0.1 |
-| doubleCover | 1.2 |
-| shadowOnFront | 2.5 |
+| doubleCover | 0.0 |
+| shadowOnFront | 0.0 |
 | compositeError | 1.2 |
 
 | Room · wall | Score | Layers | wrongOwner | orderInversion | overlapPieces | overlapRoom | missing | doubleCover | shadowOnFront | compositeError | Most wrong pixels |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| living · A | 98.7 | 5 | 0.5 | 0.0 | 3.7 | 0.0 | 0.0 | 3.8 | 4.8 | 1.4 | Coffee table (0.3%), Side table (0.2%) |
-| dining · B | 98.8 | 5 | 0.6 | 0.0 | 2.6 | 0.0 | 0.0 | 2.5 | 6.7 | 2.1 | Dining chair (0.3%), Dining chair (0.2%), Dining chair (0.1%) |
-| living-dining · B | 99.0 | 6 | 2.2 | 0.0 | 0.7 | 0.0 | 0.5 | 0.5 | 3.1 | 1.2 | Bookcase (1.8%), Dining chair (0.2%), Dining table (0.1%) |
-| living-dining · A | 99.0 | 2 | 0.2 | 0.0 | 2.2 | 0.0 | 0.0 | 2.1 | 7.4 | 1.6 | Coffee table (0.1%), Corner sofa (0.1%) |
-| bedroom · C | 99.0 | 2 | 0.7 | 0.0 | 2.4 | 0.0 | 0.1 | 2.2 | 2.4 | 1.9 | Desk (0.3%), Desk chair (0.3%) |
 | dining · A | 99.2 | 2 | 2.3 | 0.0 | 0.0 | 1.7 | 0.0 | 0.0 | 0.0 | 0.8 | Sideboard (1.4%), Plant (0.9%) |
-| shop · A | 99.3 | 4 | 0.2 | 0.0 | 2.2 | 0.0 | 0.0 | 2.2 | 2.7 | 1.0 | Armchair (0.1%), Coffee table (0.1%), 3-seat sofa (0.0%) |
+| living-dining · B | 99.3 | 6 | 2.2 | 0.0 | 0.0 | 0.0 | 0.5 | 0.0 | 0.0 | 1.2 | Bookcase (1.8%), Dining chair (0.2%), Dining table (0.1%) |
+| bedroom · C | 99.6 | 2 | 0.7 | 0.0 | 0.0 | 0.0 | 0.1 | 0.0 | 0.0 | 1.9 | Desk chair (0.6%), Desk (0.1%) |
+| dining · B | 99.7 | 5 | 0.6 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 2.0 | Dining chair (0.3%), Dining chair (0.1%), Dining chair (0.1%) |
+| living · A | 99.7 | 5 | 0.5 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 1.4 | Coffee table (0.3%), Side table (0.2%) |
 | living-dining · C | 99.8 | 1 | 0.6 | 0.0 | 0.0 | 0.2 | 0.0 | 0.0 | 0.0 | 0.7 | Tv unit (0.6%) |
+| living-dining · A | 99.8 | 2 | 0.2 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 1.6 | Coffee table (0.2%) |
+| bedroom · A | 99.8 | 3 | 0.2 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 1.3 | Nightstand (0.2%) |
 | bedroom · D | 99.8 | 1 | 0.3 | 0.0 | 0.0 | 0.2 | 0.0 | 0.0 | 0.0 | 0.7 | Wardrobe (0.3%) |
-| bedroom · A | 99.8 | 3 | 0.1 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 1.2 | Nightstand (0.1%) |
+| shop · A | 99.9 | 4 | 0.2 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 1.0 | Armchair (0.1%), Coffee table (0.1%), Bookcase (0.0%) |
 | living · C | 99.9 | 1 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.6 |  |
 
 Pictures: `quality/results/images/built/<room>-<wall>.png`.
