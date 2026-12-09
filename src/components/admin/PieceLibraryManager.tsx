@@ -257,10 +257,8 @@ function SurfaceCards({ kind, all, onSaved, toast }: { kind: SurfaceKind; all: S
         return (
           <div key={st.id} style={{ border: "1px solid #EEE1D9", borderRadius: 14, padding: 12 }}>
             <div className="small"><b>{st.name}</b> · {st.note}{st.tileCm ? ` · one picture = ${st.tileCm} cm of ${kind}` : ""}</div>
-            {a ? (
-              // a texture shown 2 × 2, so a seam would show; a door or window on a checkerboard
-              <div style={{ height: 170, marginTop: 8, borderRadius: 8, backgroundImage: isTexture(kind) ? `url(${a.pieceUrl})` : `url(${a.pieceUrl}), repeating-conic-gradient(#ddd 0 25%,#fff 0 50%)`, backgroundSize: isTexture(kind) ? "50% 50%" : "contain, 16px 16px", backgroundRepeat: isTexture(kind) ? "repeat" : "no-repeat, repeat", backgroundPosition: "center" }} />
-            ) : <div className="small" style={{ height: 170, marginTop: 8, display: "flex", alignItems: "center", justifyContent: "center", background: "#F6EFEA", borderRadius: 8 }}>Not made yet</div>}
+            {a ? <SurfacePreview url={a.pieceUrl} texture={isTexture(kind)} /> : <div className="small" style={{ height: 170, marginTop: 8, display: "flex", alignItems: "center", justifyContent: "center", background: "#F6EFEA", borderRadius: 8 }}>Not made yet</div>}
+            {a && !a.approved && <div className="small" style={{ marginTop: 4 }}>Saved, not approved</div>}
             <div style={{ display: "flex", gap: 6, marginTop: 8, flexWrap: "wrap" }}>
               <button type="button" className="btn sm ghost" disabled={!!busy} onClick={() => run(`Making ${st.name}…`, () => makeSurface(kind, st, a?.approved ?? true, a?.id))}>{busy || (a ? "Remake" : "Make")}</button>
               {a && <button type="button" className="btn sm ghost" onClick={() => approve(a, !a.approved)}>{a.approved ? "✓ Approved · withdraw" : "Approve"}</button>}
@@ -270,6 +268,16 @@ function SurfaceCards({ kind, all, onSaved, toast }: { kind: SurfaceKind; all: S
       })}
     </div>
   );
+}
+
+/** A surface's picture: a texture 2 × 2 (so a seam would show), a door or window on a checkerboard; says so if it can't load. */
+function SurfacePreview({ url, texture }: { url: string; texture: boolean }) {
+  const [bad, setBad] = useState(false);
+  if (bad) return <p className="small" role="alert" style={{ height: 170, marginTop: 8, color: "#8a2c1c" }}>The picture couldn't be loaded (the link may have expired: reload the page).</p>;
+  const img = (k: number) => <img key={k} src={url} alt="" onError={() => setBad(true)} style={{ width: "100%", height: "100%", objectFit: texture ? "cover" : "contain", display: "block" }} />;
+  return texture
+    ? <div style={{ height: 170, marginTop: 8, borderRadius: 8, overflow: "hidden", display: "grid", gridTemplateColumns: "1fr 1fr", gridTemplateRows: "1fr 1fr" }}>{[0, 1, 2, 3].map(img)}</div>
+    : <div style={{ height: 170, marginTop: 8, borderRadius: 8, background: "repeating-conic-gradient(#ddd 0 25%,#fff 0 50%) 0 0/16px 16px" }}>{img(0)}</div>;
 }
 
 /** Stores a surface's picture and sketch and its library row. */
@@ -374,11 +382,20 @@ function PieceCard({ k, name, asset, onSaved, toast }: { k: LibKey; name: string
   const [ref, setRef] = useState<string | null>(null);
   const [made, setMade] = useState<string | null>(null);
   const [views, setViews] = useState<string[]>([]);
+  const [why, setWhy] = useState("");
   const [busy, setBusy] = useState("");
   const [frame, setFrame] = useState(FRAMES[0]);
   const [note, setNote] = useState("");
   const shown = made ?? asset?.pieceUrl ?? null;
-  useEffect(() => { let live = true; if (shown) previews(shown).then((v) => live && setViews(v), () => live && setViews([])); else setViews([]); return () => { live = false; }; }, [shown]);
+  // a preview that can't be made says why (the picture didn't load, or nothing of the piece is left after cleaning),
+  // and the picture itself shows as it is: never "No piece yet" for a piece that exists
+  useEffect(() => {
+    let live = true;
+    setWhy("");
+    if (shown) previews(shown).then((v) => { if (!live) return; setViews(v); if (!v.length) setWhy("Nothing of the piece is left after cleaning: its background isn't see-through, or it is empty. Remake it."); }, (e: Error) => { if (live) { setViews([]); setWhy(`The preview couldn't be made: ${e.message || "the picture didn't load"}.`); } });
+    else setViews([]);
+    return () => { live = false; };
+  }, [shown]);
 
   async function draw() {
     setBusy("Drawing the sketch…");
@@ -415,8 +432,11 @@ function PieceCard({ k, name, asset, onSaved, toast }: { k: LibKey; name: string
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
         {ref || asset?.referenceUrl ? <img src={ref ?? asset!.referenceUrl} alt="3D sketch" style={{ ...tile, background: "#EEEAE4" }} /> : <button type="button" className="btn ghost sm" style={tile} onClick={draw} disabled={!!busy}>Draw the 3D sketch</button>}
-        {views[0] ? <img src={views[0]} alt="The piece on black" style={{ ...tile, background: "#000" }} /> : <div style={{ ...tile, background: "#000", display: "flex", alignItems: "center", justifyContent: "center", color: "#aaa", fontSize: 12 }}>No piece yet</div>}
+        {views[0] ? <img src={views[0]} alt="The piece on black" style={{ ...tile, background: "#000" }} />
+          : shown ? <img src={shown} alt="The piece as made" title="The picture as made (no preview)" style={{ ...tile, background: "repeating-conic-gradient(#ddd 0 25%,#fff 0 50%) 0 0/16px 16px" }} />
+          : <div style={{ ...tile, background: "#000", display: "flex", alignItems: "center", justifyContent: "center", color: "#aaa", fontSize: 12 }}>No piece yet</div>}
       </div>
+      {why && <p className="small" role="alert" style={{ color: "#8a2c1c", margin: "6px 0 0" }}>{why}</p>}
       {views.length > 1 && (
         <div style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 6, marginTop: 6 }}>
           {views.slice(1).map((v, i) => <img key={i} src={v} alt={`Recoloured ${SAMPLES[i]}`} style={{ ...tile, background: "#000" }} />)}
