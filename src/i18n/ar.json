@@ -4494,5 +4494,13 @@
   "Step by step": "خطوة بخطوة",
   "Hide step by step": "إخفاء الخطوات",
   "Checking every layer…": "جارٍ فحص كل طبقة…",
-  "Remake from the piece library": "أعد عمله من مكتبة القطع"
+  "Remake from the piece library": "أعد عمله من مكتبة القطع",
+  "3D walk": "جولة ثلاثية الأبعاد",
+  "Play 3D walk": "شغّل الجولة ثلاثية الأبعاد",
+  "Make it again": "اصنعها من جديد",
+  "Making the 3D walk…": "جارٍ صنع الجولة ثلاثية الأبعاد…",
+  "Make it photoreal (1 AI picture)": "اجعلها صورة حقيقية (صورة واحدة بالذكاء الاصطناعي)",
+  "Make the photograph again (1 AI picture)": "اصنع الصورة من جديد (صورة واحدة بالذكاء الاصطناعي)",
+  "Making the photograph…": "جارٍ صنع الصورة…",
+  "Made photoreal by the image AI from your confirmed picture. Small details can differ from the pieces you chose.": "صنعها الذكاء الاصطناعي كصورة حقيقية من صورتك المؤكدة. قد تختلف تفاصيل صغيرة عن القطع التي اخترتها."
 }

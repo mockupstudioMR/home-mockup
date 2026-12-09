@@ -13,6 +13,7 @@ import { GeneratorProShowroom } from "@/components/showroom/GeneratorProShowroom
 import { Back, Go, Screen, useGo } from "../Shell";
 import { I } from "../icons";
 import { roomName } from "../data";
+import { AiWalk } from "../wallScenes/AiWalk";
 import { curRoom, useJourney, type JourneyState, type Wall, type WallItem, type WallPlan } from "../state";
 import { KEEP_FLOOR, surfacesFor } from "../finishes";
 import { findShopPieces, type ShopPiece } from "../shopPieces";
@@ -229,6 +230,7 @@ export function YourWalls() {
         <button type="button" className="btn auto" onClick={() => setTouring(true)}>Start 3D walking tour</button>
       </div>
       {touring && <Suspense fallback={null}><WalkTour onClose={() => setTouring(false)} /></Suspense>}
+      <AiWalk />
       <RoomPictures />
       <div className="wo-before" aria-label="Carried over">
         <span>Carried over:</span>

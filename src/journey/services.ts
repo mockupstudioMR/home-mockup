@@ -198,6 +198,39 @@ export async function photorealWall(s: JourneyState, wallUrl: string) {
   return storeDesignImage(data.imageUrl);
 }
 
+/**
+ * "3D walk": one photoreal video clip per turn between neighbouring confirmed walls (A→B, B→C, C→D, D→A), made by
+ * Google's video model in make-room-tour. The clips are started together and checked every 10 s (a clip takes
+ * about 1–4 minutes); `onClip` reports each one as it is ready.
+ */
+export async function makeRoomTour(
+  s: JourneyState,
+  stops: { wall: string; url: string }[],
+  onClip: (done: number, of: number) => void,
+): Promise<string[]> {
+  const room = { w: s.room.widthM, l: s.room.lengthM, h: s.room.ceilingM };
+  const style = s.moodboard?.name ?? s.styles[0]?.name;
+  const pairs = stops.map((a, i) => [a, stops[(i + 1) % stops.length]] as const).slice(0, stops.length > 2 ? stops.length : 1);
+  trackEvent("ai_call", "journey", { fn: "make-room-tour", clips: pairs.length });
+  let done = 0;
+  const one = async ([a, b]: readonly [{ wall: string; url: string }, { wall: string; url: string }]) => {
+    const st = await invokeAi<{ operation?: string; error?: string }>("make-room-tour", { body: { action: "start", from: a.url, to: b.url, fromWall: a.wall, toWall: b.wall, room, style }, timeoutMs: 90_000 });
+    if (!st.data?.operation) throw new Error(getAiErrorMessage(st.error ?? st.data, "The 3D walk could not be started."));
+    for (let i = 0; i < 60; i++) {
+      await new Promise((r) => setTimeout(r, 10_000));
+      const pl = await invokeAi<{ done?: boolean; url?: string; error?: string }>("make-room-tour", { body: { action: "poll", operation: st.data.operation }, timeoutMs: 120_000 });
+      if (pl.data?.done) {
+        if (!pl.data.url) throw new Error(pl.data.error || "The video AI gave no video.");
+        onClip(++done, pairs.length);
+        return pl.data.url;
+      }
+      if (pl.error && i > 3) throw new Error(getAiErrorMessage(pl.error, "The 3D walk could not be checked."));
+    }
+    throw new Error("The 3D walk took too long. Try again.");
+  };
+  return Promise.all(pairs.map(one));
+}
+
 export type ReadPart = { key: "finishes" | "furniture" | "colours" | "decor" | "lighting"; text: string; keywords: string[]; x: number; y: number };
 /** Sum a design image up in five parts (step 2.7). */
 export async function readDesign(imageUrl: string, style?: string): Promise<ReadPart[]> {
