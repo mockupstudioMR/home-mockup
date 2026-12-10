@@ -17,6 +17,8 @@ import { buildModel, seenOn, type ShowroomModel } from "../showroom3d/model";
 import { addedByEdit, blackOut, drawPro, flatIntrusion, growByColours, layerOnBlack, notPieceMask, onBlack, pasteRegion, proPiece, type ProPiece } from "./proLayers";
 import { LIB_CAMERA, keyFor, keyOf, type LibKey } from "../library/pieceLibrary";
 import { loadLibrary } from "../library/loadLibrary";
+import { fabricOnly, floorReflection, shadeBySurface } from "../library/materials";
+import { sceneConfig } from "./sceneConfig";
 import { RECOLOURED, castShadow, cleanPiece, exactBox, featherEdge, keepOffOthers, photoFinish, placePiece, recolour, relit, withRoomShadow } from "../library/compose";
 import { referenceBox } from "../library/reference";
 import { libraryChoices, type LibOption } from "../library/choose";
@@ -85,6 +87,8 @@ export function whiteFirst(item: WallItem, own: string): WallItem {
   if (!white) alts.unshift({ name: item.mainName, paint: own, target: `the whole wall painted ${item.mainName.toLowerCase()} in smooth flat matt paint` });
   return { ...item, mainName: white?.name ?? "Plain white", alts };
 }
+/** How much a polished floor reflects a piece standing on it (library walls; materials.ts floorReflection). */
+const FLOOR_GLOSS = 0.1;
 const PICTURE_VERSION = 21; // 20: thin legs and rockers kept (cleanEdge); 21: camera angle per layout box. Walls made after 2026-12-02 have every layer on black and the floor as its own layer; older walls keep theirs until made again
 
 const previewImage = (s: JourneyState) => s.preview?.versions[s.preview.current]?.image;
@@ -407,6 +411,8 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
   let sunRoom: Float32Array | undefined;
   /** (set by roomFrom3D) Where the sun falls on the pieces themselves (0–1), all of them in place. */
   let sunOnPieces: Float32Array | undefined;
+  /** (set on library walls) The wall's main light, for the scene configuration in its manifest. */
+  let sceneLight: { dir: [number, number, number]; from: "sun" | "key"; exposure: number; sun: boolean; sunElevationDeg: number } | undefined;
   if (method === "built" && wall !== "room" && guide.ids) {
     built = await buildUp();
   } else if (fromLibrary) {
@@ -569,6 +575,12 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
       for (let p = 0; p < alpha.length; p += 7) if (alpha[p] >= 0.5) { const i = p * 4; sum += roomLight.data[i] * 0.299 + roomLight.data[i + 1] * 0.587 + roomLight.data[i + 2] * 0.114; n++; }
       return (n ? Math.min(1.1, Math.max(0.85, sum / n / lightMid)) : 1) * exposure;
     };
+    // every piece's surfaces and materials at this camera (normals, fabric / wood / metal…), and the room's main light:
+    // the pieces are lit by their surfaces and materials (library/materials.ts), all worked out per wall
+    const { renderSurfacePass, roomLightDir } = await import("../showroom3d/scene");
+    const surfaces = (() => { try { return renderSurfacePass(m, wall as Wall, W, H, floorM, pitch); } catch { return undefined; } })();
+    const mainLight = roomLightDir(m, wall as Wall, floorM, pitch);
+    sceneLight = { ...mainLight, exposure, sun: !!sunRoom, sunElevationDeg: 22 };
     const piecePx = new Map<string, Rgba>();
     const isStanding = (id: string) => pieceModels.get(id)?.category !== undefined && pieceModels.get(id)!.category !== "rug";
     const make = async (it: WallItem, o: LibOption): Promise<ProPiece> => {
@@ -592,11 +604,14 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
       const p = pieceModels.get(it.id)!;
       const kind = p.category === "rug" ? "flat" : "standing";
       // only upholstery and rugs take the person's colours; a table's stone or wood top stays itself
-      const coloured = o.product || !RECOLOURED.has(p.category) ? placed.colour : recolour(placed.colour, placed.alpha, o.colour);
+      const gi0 = guide.ids, mine = (q: number) => !!gi0 && gi0.keys[gi0.data[q] - 1] === it.id;
+      const coloured = o.product || !RECOLOURED.has(p.category) ? placed.colour : recolour(placed.colour, placed.alpha, o.colour, fabricOnly(surfaces, mine));
       // lit like where it stands in the 3D room (the window side brighter), as a whole, then the photo's look
       // and where the sun falls on it: a rug like the floor under it, a standing piece where the 3D room has it in the sun
       const shone = (img: Rgba) => (kind === "flat" ? (sunRoom ? inSun(img, sunRoom, [placed.alpha]) : img) : sunOnPieces ? inSun(img, sunOnPieces, [placed.alpha], PIECE_SUN) : img);
-      const finished = photoFinish(shone(relit(coloured, placed.alpha, lightAt(placed.alpha))), placed.alpha);
+      // lit by its surfaces and what they are made of (the seat up to the window, velvet's sheen, a leather highlight)
+      const bySurface = (img: Rgba) => (surfaces && kind === "standing" ? shadeBySurface(img, placed.alpha, surfaces, mine, mainLight.dir) : img);
+      const finished = photoFinish(shone(bySurface(relit(coloured, placed.alpha, lightAt(placed.alpha)))), placed.alpha);
       // its shadow: the contact shadow drawn from its outline, and the 3D room's real shadow of it on floor and wall
       // (and the sun it keeps off the room, where a patch of sun falls)
       const whole = { alpha: placed.alpha, colour: finished, shadow: withRoomShadow(withRoomShadow(castShadow(placed.alpha, W, H, kind), shadows3d.get(it.id), guide.alone?.[it.id]), sunShadows?.get(it.id), guide.alone?.[it.id]) };
@@ -604,7 +619,10 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
       const kept = guide.ids && kind === "standing" ? keepOffOthers(whole, guide.ids, it.id, isStanding, guide.alone?.[it.id]) : whole;
       // soft, anti-aliased edges against the room (never against another piece: no seam shows between two)
       const gi = guide.ids;
-      const { alpha, colour, shadow } = featherEdge(kept, gi ? (q) => { const k = gi.data[q]; return !!k && gi.keys[k - 1] !== it.id && isStanding(gi.keys[k - 1]); } : undefined);
+      const soft = featherEdge(kept, gi ? (q) => { const k = gi.data[q]; return !!k && gi.keys[k - 1] !== it.id && isStanding(gi.keys[k - 1]); } : undefined);
+      // its reflection in the polished floor (only on bare floor: not a rug, not another piece)
+      const { alpha, shadow } = soft;
+      const colour = kind === "standing" && gi ? floorReflection(soft.colour, soft.alpha, (q) => gi.keys[gi.data[q] - 1] === "floor", FLOOR_GLOSS) : soft.colour;
       let n = 0, x0 = W, y0 = H, x1 = 0, y1 = 0, black = 0;
       for (let q = 0; q < alpha.length; q++) if (alpha[q]) {
         n++; const x = q % W, y = (q - x) / W; x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x + 1); y1 = Math.max(y1, y + 1);
@@ -997,7 +1015,9 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
     }
     if (!Object.keys(layers).length) return giveUp("nothing on this wall could be made into a layer");
     const composition = { preset: canvas.preset, pxPerCm: canvas.pxPerCm, wall: { lengthCm: canvas.lengthCm, heightCm: canvas.heightCm, x: canvas.wallX, y: canvas.wallY }, items: comp.items };
-    const manifest = { mode: "pro", timings: timings(), method: fromLibrary ? "library" : built ? "built" : "taken-apart", background: emptyUrl, photo: background, imageSize: { width: W, height: H }, layers, hotspots: spots, composition, enhancements: { brightness: 100, contrast: 100, saturation: 100 } };
+    // the room, camera and light every layer of this wall was made with (sceneConfig.ts)
+    const scene = wall === "room" ? undefined : sceneConfig({ m, wall, width: W, height: H, floorM, pitch, pxPerCm: canvas.pxPerCm, light: sceneLight, softEdges: !!fromLibrary });
+    const manifest = { mode: "pro", ...(scene ? { scene } : {}), timings: timings(), method: fromLibrary ? "library" : built ? "built" : "taken-apart", background: emptyUrl, photo: background, imageSize: { width: W, height: H }, layers, hotspots: spots, composition, enhancements: { brightness: 100, contrast: 100, saturation: 100 } };
     const manifestUrl = await up.put("manifest.json", new Blob([JSON.stringify(manifest)], { type: "application/json" }), "application/json");
     if (wall !== "room") void saveComposition(s, comp, { sceneKey: key, guideUrl, background: plateUrl, manifestUrl, assets });
     tick("Done");

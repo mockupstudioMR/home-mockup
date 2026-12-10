@@ -227,14 +227,15 @@ export function placePiece(piece: Rgba, target: PxBox, W: number, H: number, fli
  * The piece's upholstery in a new colour, keeping its light and texture: the library pieces are photographed in
  * neutral light grey, so the near-grey pixels are the fabric (wood, metal and dark legs keep their own colour).
  */
-export function recolour(colour: Rgba, alpha: Float32Array, hex: string): Rgba {
+export function recolour(colour: Rgba, alpha: Float32Array, hex: string, isFabric?: (p: number) => boolean): Rgba {
   const { width: W, height: H } = colour;
   const fabric = new Float32Array(alpha.length), d = colour.data;
   for (let p = 0; p < alpha.length; p++) {
     if (alpha[p] < 0.5) continue;
     const i = p * 4, r = d[i], g = d[i + 1], b = d[i + 2];
     const mx = Math.max(r, g, b), mn = Math.min(r, g, b);
-    if (mx > 70 && (mx - mn) / mx < 0.16) fabric[p] = 1;
+    // (and, where the 3D room says what the part is made of, only its fabric: materials.ts fabricOnly)
+    if (mx > 70 && (mx - mn) / mx < 0.16 && (!isFabric || isFabric(p))) fabric[p] = 1;
   }
   // the fabric in the new colour, keeping its light and its weave: the AI's grey pieces are evenly lit and low in
   // contrast, and dyed as they were they came out flat, one plastic colour. The shading (the fabric's light, blurred
