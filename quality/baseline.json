@@ -13,7 +13,8 @@
   "living-dining-A": 99.85,
   "living-dining-B": 99.5,
   "living-dining-C": 99.67,
-  "shop-A": 99.9
+  "shop-A": 99.9,
+  "reference-A": 99.74
  },
  "built": {
   "score": 99.68,
@@ -28,7 +29,8 @@
    "living-dining-A": 99.8,
    "living-dining-B": 99.26,
    "living-dining-C": 99.76,
-   "shop-A": 99.85
+   "shop-A": 99.85,
+   "reference-A": 99.71
   }
  },
  "library": {
@@ -44,7 +46,8 @@
    "living-dining-A": 99.59,
    "living-dining-B": 99.24,
    "living-dining-C": 99.58,
-   "shop-A": 99.71
+   "shop-A": 99.71,
+   "reference-A": 99.53
   }
  }
 }

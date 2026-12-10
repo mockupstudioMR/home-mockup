@@ -1,16 +1,16 @@
-# Layer quality — 2026-12-10 (970fc0a)
+# Layer quality — 2026-12-10 (8f0d0a2)
 
-**Score 99.7 / 100** over 11 walls (100 = perfect). Lower is better for every metric (%).
+**Score 99.7 / 100** over 12 walls (100 = perfect). Lower is better for every metric (%).
 
 | Metric | All walls |
 |---|---|
 | wrongOwner | 0.8 |
 | orderInversion | 0.0 |
 | overlapPieces | 0.2 |
-| overlapRoom | 0.6 |
+| overlapRoom | 0.5 |
 | missing | 0.0 |
 | doubleCover | 0.2 |
-| shadowOnFront | 0.0 |
+| shadowOnFront | 0.1 |
 | compositeError | 0.4 |
 
 ## Walls, worst first
@@ -23,6 +23,7 @@
 | bedroom · C | 99.6 | 2 | 1.3 | 0.0 | 0.2 | 0.2 | 0.0 | 0.1 | 0.2 | 0.6 | Desk chair (0.9%), Desk (0.3%) |
 | living-dining · C | 99.7 | 1 | 0.9 | 0.0 | 0.0 | 0.9 | 0.0 | 0.0 | 0.0 | 0.1 | Tv unit (0.9%) |
 | living · A | 99.7 | 5 | 0.8 | 0.0 | 0.0 | 0.4 | 0.0 | 0.0 | 0.0 | 0.7 | 3-seat sofa (0.3%), Coffee table (0.2%), Floor lamp (0.1%) |
+| reference · A | 99.7 | 4 | 0.5 | 0.0 | 0.3 | 0.0 | 0.0 | 0.3 | 0.3 | 0.6 | Round coffee table (0.4%), Wingback armchair (0.1%), Wingback armchair (0.0%) |
 | living-dining · A | 99.9 | 2 | 0.3 | 0.0 | 0.0 | 0.2 | 0.0 | 0.0 | 0.0 | 0.6 | Corner sofa (0.2%), Coffee table (0.0%) |
 | bedroom · D | 99.9 | 1 | 0.3 | 0.0 | 0.0 | 0.3 | 0.0 | 0.0 | 0.0 | 0.1 | Wardrobe (0.3%) |
 | shop · A | 99.9 | 4 | 0.2 | 0.0 | 0.0 | 0.1 | 0.0 | 0.0 | 0.0 | 0.3 | Bookcase (0.1%), 3-seat sofa (0.1%), Armchair (0.0%) |
@@ -52,6 +53,7 @@ The layers built up from the empty room one piece at a time (runner.ts `buildUp`
 | living-dining · B | 99.3 | 6 | 2.2 | 0.0 | 0.0 | 0.0 | 0.5 | 0.0 | 0.0 | 1.2 | Bookcase (1.8%), Dining chair (0.2%), Dining table (0.1%) |
 | bedroom · C | 99.6 | 2 | 0.7 | 0.0 | 0.0 | 0.0 | 0.1 | 0.0 | 0.0 | 1.9 | Desk chair (0.6%), Desk (0.1%) |
 | dining · B | 99.7 | 5 | 0.6 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 2.0 | Dining chair (0.3%), Dining chair (0.1%), Dining chair (0.1%) |
+| reference · A | 99.7 | 4 | 0.6 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 1.3 | Round coffee table (0.4%), Wingback armchair (0.2%), Wingback armchair (0.0%) |
 | living · A | 99.7 | 5 | 0.5 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 1.4 | Coffee table (0.3%), Side table (0.2%) |
 | living-dining · C | 99.8 | 1 | 0.6 | 0.0 | 0.0 | 0.2 | 0.0 | 0.0 | 0.0 | 0.7 | Tv unit (0.6%) |
 | living-dining · A | 99.8 | 2 | 0.2 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 1.6 | Coffee table (0.2%) |
@@ -84,6 +86,7 @@ Every piece a ready-made piece (runner.ts `fromTheLibrary`): the library's sampl
 | bedroom · C | 99.2 | 2 | 1.2 | 0.0 | 0.5 | 0.5 | 0.0 | 0.5 | 0.0 | 3.1 | Desk chair (0.7%), Desk (0.5%) |
 | bedroom · A | 99.3 | 3 | 1.4 | 0.0 | 0.0 | 1.2 | 0.0 | 0.0 | 0.0 | 2.0 | Double bed (1.0%), Nightstand (0.2%), Nightstand (0.2%) |
 | living · A | 99.3 | 5 | 1.5 | 0.0 | 0.0 | 0.7 | 0.0 | 0.0 | 0.0 | 2.1 | Coffee table (0.6%), Floor lamp (0.3%), Armchair (0.3%) |
+| reference · A | 99.5 | 4 | 0.9 | 0.0 | 0.0 | 0.4 | 0.0 | 0.0 | 0.0 | 2.0 | Round coffee table (0.7%), Wingback armchair (0.1%), Wingback armchair (0.1%) |
 | living-dining · A | 99.5 | 2 | 0.7 | 0.0 | 0.1 | 0.2 | 0.0 | 0.1 | 0.0 | 2.4 | Coffee table (0.6%), Corner sofa (0.1%) |
 | dining · A | 99.6 | 2 | 1.1 | 0.0 | 0.0 | 0.6 | 0.0 | 0.0 | 0.0 | 1.1 | Plant (1.1%) |
 | living-dining · C | 99.6 | 1 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 4.2 |  |

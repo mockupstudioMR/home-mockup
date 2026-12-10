@@ -14,7 +14,10 @@ const picks = (ps: Pick[]) => ({
     choice: { name: p.name, image: `https://shop.example/${n}.jpg`, productId: `00000000-0000-4000-8000-00000000000${n + 1}`, sizeCm: p.sizeCm } })) },
 });
 
-const room = (name: string, w: number, l: number, items: LayoutItem[], placements: unknown[] = [], picked: Pick[] = []) => ({
+type Swatch = { name: string; hex: string; use: string };
+const BENCH_PALETTE: Swatch[] = [{ name: "Linen", hex: "#E9E2D6", use: "Walls" }, { name: "Oak", hex: "#A07850", use: "Wood, floor" }, { name: "Sage", hex: "#9BAA8F", use: "Fabric" }];
+
+const room = (name: string, w: number, l: number, items: LayoutItem[], placements: unknown[] = [], picked: Pick[] = [], palette: Swatch[] = BENCH_PALETTE) => ({
   name,
   state: {
     ...EMPTY,
@@ -23,7 +26,7 @@ const room = (name: string, w: number, l: number, items: LayoutItem[], placement
     placements,
     layouts: [{ id: "L", name: "L", zones: [], notes: [], items }],
     chosenLayout: 0,
-    moodboard: { name: "Benchmark", feels: [], palette: [{ name: "Linen", hex: "#E9E2D6", use: "Walls" }, { name: "Oak", hex: "#A07850", use: "Wood, floor" }, { name: "Sage", hex: "#9BAA8F", use: "Fabric" }] },
+    moodboard: { name: "Benchmark", feels: [], palette },
   } as unknown as JourneyState,
 });
 
@@ -80,5 +83,23 @@ export const CASES = [
     { i: 1, name: "Orbit coffee table", sizeCm: { w: 100, d: 70, h: 34 } },
     { i: 2, name: "Nook armchair", sizeCm: { w: 66, d: 70, h: 92 } },
     { i: 3, name: "Tall bookcase", sizeCm: { w: 80, d: 36, h: 210 } },
+  ]),
+  // the rendering reference scene (10 Dec 2026, Monica's screenshot): a plum three-seat sofa between two rust
+  // wingback armchairs that stand in front of its ends, a round pedestal coffee table on a beige rug, a garden door
+  // on the same wall, a dark floor. Hard for layers: dark plum and rust against a dark floor, the armchairs over the
+  // sofa's arms, the table in front of the sofa's seat
+  room("reference", 5.0, 5.0, [
+    { label: "3-seat sofa", kind: "sofa", x: 27, y: 1, w: 46, h: 19, group: "living-lounge" },
+    { label: "Wingback armchair", kind: "chair", x: 12, y: 13, w: 16, h: 16, group: "living-lounge" },
+    { label: "Wingback armchair", kind: "chair", x: 72, y: 13, w: 16, h: 16, group: "living-lounge" },
+    { label: "Round coffee table", kind: "table", x: 40, y: 26, w: 20, h: 14, group: "living-lounge" },
+    { label: "Rug", kind: "rug", x: 24, y: 15, w: 52, h: 32, group: "living-lounge" },
+  ], [{ id: "d1", kind: "doors", n: 1, wall: "A", pos: 86 }], [], [
+    { name: "Plaster white", hex: "#F1EEE8", use: "Walls" },
+    { name: "Dark walnut", hex: "#3A2A20", use: "Floor" },
+    { name: "Natural oak", hex: "#C9A67A", use: "Wood" },
+    { name: "Plum velvet", hex: "#4E1757", use: "Sofa" },
+    { name: "Burnt orange", hex: "#A8461C", use: "Armchair accent" },
+    { name: "Beige jute", hex: "#D6C39E", use: "Rug" },
   ]),
 ];
