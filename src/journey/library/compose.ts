@@ -415,3 +415,46 @@ export function keepOffOthers(
   }
   return { colour, alpha, shadow };
 }
+
+/**
+ * A placed piece with soft (anti-aliased) edges, for the "pro-soft" layer format: drawn as its shadow image
+ * (multiply) and then its colour image ADDED ("lighter"), so a pixel the piece covers by `a` comes out
+ * room · (1 − a) · its cast shadow + colour · a, exactly. The piece's 1-bit outline gets a coverage from a 3 × 3 box
+ * round each pixel: one pixel in and one out of its edge are partly the piece. Only against the room: where the
+ * pixel next to it shows another standing piece (`others`, e.g. keepOffOthers' cut along the piece in front, a
+ * piece behind), the edge stays hard, or the room would show through a seam between two pieces. Inside the piece and
+ * away from its edge nothing changes; `alpha` stays the 1-bit outline (what the piece is, for every other step).
+ */
+export function featherEdge(piece: { colour: Rgba; alpha: Float32Array; shadow: Rgba }, others?: (p: number) => boolean): { colour: Rgba; alpha: Float32Array; shadow: Rgba } {
+  const { width: W, height: H } = piece.colour, A = piece.alpha;
+  const colour: Rgba = { ...piece.colour, data: new Uint8ClampedArray(piece.colour.data) }, shadow: Rgba = { ...piece.shadow, data: new Uint8ClampedArray(piece.shadow.data) };
+  const on = (x: number, y: number) => x >= 0 && y >= 0 && x < W && y < H && A[y * W + x] >= 0.5;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const p = y * W + x, inside = A[p] >= 0.5;
+    let n = 0, edge = false, blocked = false;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const q = on(x + dx, y + dy);
+      if (q) n++;
+      if (q !== inside) { edge = true; if (others && x + dx >= 0 && y + dy >= 0 && x + dx < W && y + dy < H && others((y + dy) * W + x + dx)) blocked = true; }
+    }
+    if (!edge || blocked || (!inside && others?.(p))) continue;
+    const i = p * 4;
+    // coverage: an inside pixel at the edge 0.5–1, an outside one 0–0.5 (n of 9 neighbours are the piece)
+    const a = inside ? 0.5 + (0.5 * (n - 1)) / 8 : (0.5 * n) / 9;
+    // the colour it brings: its own (inside), or the mean of the piece's pixels next to it (outside)
+    let r = 0, g = 0, b = 0, k = 0, sh = 0, ks = 0;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const xx = x + dx, yy = y + dy;
+      if (xx < 0 || yy < 0 || xx >= W || yy >= H) continue;
+      const j = (yy * W + xx) * 4;
+      if (on(xx, yy)) { r += piece.colour.data[j]; g += piece.colour.data[j + 1]; b += piece.colour.data[j + 2]; k++; }
+      else { sh += piece.shadow.data[j]; ks++; }
+    }
+    const c = inside ? [piece.colour.data[i], piece.colour.data[i + 1], piece.colour.data[i + 2]] : [r / k, g / k, b / k];
+    for (let ch = 0; ch < 3; ch++) colour.data[i + ch] = c[ch] * a;
+    // the room shows by 1 − a, in the cast shadow round the piece there
+    const cast = inside ? (ks ? sh / ks : 255) : piece.shadow.data[i];
+    shadow.data[i] = shadow.data[i + 1] = shadow.data[i + 2] = cast * (1 - a);
+  }
+  return { colour, alpha: piece.alpha, shadow };
+}

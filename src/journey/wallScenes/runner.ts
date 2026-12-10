@@ -17,7 +17,7 @@ import { buildModel, seenOn, type ShowroomModel } from "../showroom3d/model";
 import { addedByEdit, blackOut, drawPro, flatIntrusion, growByColours, layerOnBlack, notPieceMask, onBlack, pasteRegion, proPiece, type ProPiece } from "./proLayers";
 import { LIB_CAMERA, keyFor, keyOf, type LibKey } from "../library/pieceLibrary";
 import { loadLibrary } from "../library/loadLibrary";
-import { RECOLOURED, castShadow, cleanPiece, exactBox, keepOffOthers, photoFinish, placePiece, recolour, relit, withRoomShadow } from "../library/compose";
+import { RECOLOURED, castShadow, cleanPiece, exactBox, featherEdge, keepOffOthers, photoFinish, placePiece, recolour, relit, withRoomShadow } from "../library/compose";
 import { referenceBox } from "../library/reference";
 import { libraryChoices, type LibOption } from "../library/choose";
 import { pickedProducts, productPiecesFor } from "../library/productPieces";
@@ -29,7 +29,7 @@ import { wallItems, type WallItem } from "./items";
 import { strayThings, type Stray } from "./strays";
 import { floorLineOf, moveFloorLine } from "./align";
 import { openingOption } from "./openingOptions";
-import { floorStyleFor, floorStyleOf, inColour, isTextureUsable, laid, lightOn, lit, seamless, tiled } from "./roomFrom3D";
+import { PIECE_SUN, SUN_EXPOSURE, exposed, floorStyleFor, floorStyleOf, inColour, inSun, isTextureUsable, laid, lightOn, lit, seamless, tiled } from "./roomFrom3D";
 import { SURFACES, loadSurfaces, pickSurface } from "../library/surfaceLibrary";
 import { floorFromPattern, floorOptionFor } from "./floorOptions";
 import { canvasFor, composeWall, loadRules, saveComposition, wallLength, type ItemAssets } from "./composition";
@@ -398,9 +398,15 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
   const sources = new Map<string, string[]>();
   let productsMissing: { name: string; reason: string; permanent?: boolean }[] = [];
   /** (declared before the pieces are made: roomFrom3D sets it) The floor in a library style laid in the 3D room's light. */
-  let floorIn: ((style: string, hex?: string) => Promise<Rgba | null>) | undefined;
+  let floorIn: ((style: string, hex?: string, finish?: boolean) => Promise<Rgba | null>) | undefined;
   /** (set by roomFrom3D) The 3D room's light on the empty room, plain white: each piece is lit like where it stands. */
   let roomLight: Rgba | undefined;
+  /** (set by roomFrom3D) The whole wall's exposure: below 1 when sun comes in (SUN_EXPOSURE), the pieces too. */
+  let exposure = 1;
+  /** (set by roomFrom3D) Where the sun falls on the empty room (0–1), for floor options laid later. */
+  let sunRoom: Float32Array | undefined;
+  /** (set by roomFrom3D) Where the sun falls on the pieces themselves (0–1), all of them in place. */
+  let sunOnPieces: Float32Array | undefined;
   if (method === "built" && wall !== "room" && guide.ids) {
     built = await buildUp();
   } else if (fromLibrary) {
@@ -423,7 +429,7 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
    * door and windows from the surface library laid in at the room's scale and in the 3D room's light. Anything the
    * library has no approved style of yet stays as the 3D room draws it.
    */
-  async function roomFrom3D() {
+  async function roomFrom3D(pieceIds: string[] = []) {
     const W = canvas.width, H = canvas.height;
     report({ wall, step: "Laying your walls, floor, door and windows", done, total });
     const { renderLightPass, renderFloorOption } = await import("../showroom3d/scene");
@@ -450,7 +456,7 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
     }
     // the floor: its texture through the wall's 3D camera, in the room's floor colour (its options keep their own)
     const floorLight = masks.floor ? lightOn(lightRgba, masks.floor) : null;
-    floorIn = async (style: string, hex?: string) => {
+    floorIn = async (style: string, hex?: string, finish = true) => {
       const f = await usable(pickSurface(lib, "floor", style));
       if (!f || f.style !== style || !masks.floor || !floorLight) return null;
       // seamless, so the planks' texture shows no line where one picture meets the next
@@ -459,10 +465,14 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
       // where the AI-free floor meets the wall the render can miss a row: those pixels keep the 3D room's floor
       const on = masks.floor.map((v, p) => (v >= 0.5 && flat.data[p * 4 + 3] >= 128 ? 1 : 0));
       const coloured = hex ? inColour(flat as Rgba, on, hex) : (flat as Rgba);
-      return laid(room, photoFinish(lit(coloured, floorLight, on), on), on);
+      // a floor option made after the sun was laid (sunRoom) gets the same exposure and sun as the main floor
+      const inLight = lit(coloured, floorLight, on);
+      const inSunlight = sunRoom ? inSun(exposed(inLight, exposure), sunRoom, [on]) : inLight;
+      // the main floor is finished with the whole room (finish false), an option on its own: each once
+      return laid(room, finish ? photoFinish(inSunlight, on) : inSunlight, on);
     };
-    const mainFloor = await floorIn(floorStyleFor(m.surfaces.floor), m.surfaces.floor).catch(() => null)
-      ?? (pickSurface(lib, "floor") ? await floorIn(pickSurface(lib, "floor")!.style, m.surfaces.floor).catch(() => null) : null);
+    const mainFloor = await floorIn(floorStyleFor(m.surfaces.floor), m.surfaces.floor, false).catch(() => null)
+      ?? (pickSurface(lib, "floor") ? await floorIn(pickSurface(lib, "floor")!.style, m.surfaces.floor, false).catch(() => null) : null);
     if (mainFloor) room = mainFloor;
     // doors and windows: library pictures scaled into their boxes, painted parts in the room's door colour
     for (const id of openingIds) {
@@ -477,11 +487,18 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
       const light = lightOn(lightRgba, placed.alpha);
       for (let p = 0; p < placed.alpha.length; p++) if (placed.alpha[p] >= 0.5) { const i = p * 4; for (let c = 0; c < 3; c++) room.data[i + c] = colour.data[i + c] * light[p]; }
     }
+    // sunlight through the windows and doors, where the 3D room casts it on the wall and floor (scene.ts
+    // renderSunPass); each piece's shadow inside that patch goes into its own shadow image, so it goes with the piece
+    const { renderSunPass } = await import("../showroom3d/scene");
+    const sun = (() => { try { return renderSunPass(m, wall as Wall, W, H, floorM, pitch, pieceIds); } catch { return null; } })();
+    // a room with sun in it is exposed for the sun, like a photograph: everything a little darker (the pieces too,
+    // see lightAt), so a sunlit white wall still shows its patch instead of clipping to white
+    if (sun && sun.room.some((v) => v > 0.2)) { exposure = SUN_EXPOSURE; room = exposed(room, exposure); room = inSun(room, sun.room, [masks.walls, masks.floor]); sunRoom = sun.room; sunOnPieces = sun.onPieces; }
     // the look of a photograph (pointwise: the layers drawn over it get the same, compose.ts photoFinish)
     room = photoFinish(room);
     const plate = room;
     const plateUrl = await up.put("room.jpg", await toBlob(plate, "image/jpeg"), "image/jpeg");
-    return { plate, plateUrl };
+    return { plate, plateUrl, sunShadows: sun?.pieces };
   }
   async function emptyRoom() {
     const W = canvas.width, H = canvas.height;
@@ -540,17 +557,17 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
     facingWrong.push(...picked.facingWrong);
     const order = items.filter((it) => choice.has(it.id)).sort((a, b) => (placed.get(a.id)?.zOrder ?? 10) - (placed.get(b.id)?.zOrder ?? 10));
     // the empty room drawn by the 3D room with the surface library's layers: no AI picture
-    const { plate, plateUrl } = await roomFrom3D();
+    const { plate, plateUrl, sunShadows } = await roomFrom3D(order.filter((it) => pieceModels.get(it.id)?.category !== "rug").map((it) => it.id));
     // every piece's real shadow on the room, from the 3D room's lights (one small render a piece)
     const { renderPieceShadows } = await import("../showroom3d/scene");
     const shadows3d = renderPieceShadows(m, wall as Wall, W, H, floorM, pitch, order.filter((it) => pieceModels.get(it.id)?.category !== "rug").map((it) => it.id));
     // how bright the 3D room's light is where a piece stands, against the room's middle light (0.85–1.1)
     const lightMid = (() => { if (!roomLight) return 0; const ls: number[] = []; for (let p = 0; p < W * H; p += 17) { const i = p * 4; ls.push(roomLight.data[i] * 0.299 + roomLight.data[i + 1] * 0.587 + roomLight.data[i + 2] * 0.114); } ls.sort((a, b) => a - b); return ls[ls.length >> 1] ?? 0; })();
     const lightAt = (alpha: Float32Array) => {
-      if (!roomLight || !lightMid) return 1;
+      if (!roomLight || !lightMid) return exposure;
       let sum = 0, n = 0;
       for (let p = 0; p < alpha.length; p += 7) if (alpha[p] >= 0.5) { const i = p * 4; sum += roomLight.data[i] * 0.299 + roomLight.data[i + 1] * 0.587 + roomLight.data[i + 2] * 0.114; n++; }
-      return n ? Math.min(1.1, Math.max(0.85, sum / n / lightMid)) : 1;
+      return (n ? Math.min(1.1, Math.max(0.85, sum / n / lightMid)) : 1) * exposure;
     };
     const piecePx = new Map<string, Rgba>();
     const isStanding = (id: string) => pieceModels.get(id)?.category !== undefined && pieceModels.get(id)!.category !== "rug";
@@ -577,11 +594,17 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
       // only upholstery and rugs take the person's colours; a table's stone or wood top stays itself
       const coloured = o.product || !RECOLOURED.has(p.category) ? placed.colour : recolour(placed.colour, placed.alpha, o.colour);
       // lit like where it stands in the 3D room (the window side brighter), as a whole, then the photo's look
-      const finished = photoFinish(relit(coloured, placed.alpha, lightAt(placed.alpha)), placed.alpha);
+      // and where the sun falls on it: a rug like the floor under it, a standing piece where the 3D room has it in the sun
+      const shone = (img: Rgba) => (kind === "flat" ? (sunRoom ? inSun(img, sunRoom, [placed.alpha]) : img) : sunOnPieces ? inSun(img, sunOnPieces, [placed.alpha], PIECE_SUN) : img);
+      const finished = photoFinish(shone(relit(coloured, placed.alpha, lightAt(placed.alpha))), placed.alpha);
       // its shadow: the contact shadow drawn from its outline, and the 3D room's real shadow of it on floor and wall
-      const whole = { alpha: placed.alpha, colour: finished, shadow: withRoomShadow(castShadow(placed.alpha, W, H, kind), shadows3d.get(it.id), guide.alone?.[it.id]) };
+      // (and the sun it keeps off the room, where a patch of sun falls)
+      const whole = { alpha: placed.alpha, colour: finished, shadow: withRoomShadow(withRoomShadow(castShadow(placed.alpha, W, H, kind), shadows3d.get(it.id), guide.alone?.[it.id]), sunShadows?.get(it.id), guide.alone?.[it.id]) };
       // off the pieces in front of it (a desk's top before the chair tucked under it), as the 3D room shows them
-      const { alpha, colour, shadow } = guide.ids && kind === "standing" ? keepOffOthers(whole, guide.ids, it.id, isStanding, guide.alone?.[it.id]) : whole;
+      const kept = guide.ids && kind === "standing" ? keepOffOthers(whole, guide.ids, it.id, isStanding, guide.alone?.[it.id]) : whole;
+      // soft, anti-aliased edges against the room (never against another piece: no seam shows between two)
+      const gi = guide.ids;
+      const { alpha, colour, shadow } = featherEdge(kept, gi ? (q) => { const k = gi.data[q]; return !!k && gi.keys[k - 1] !== it.id && isStanding(gi.keys[k - 1]); } : undefined);
       let n = 0, x0 = W, y0 = H, x1 = 0, y1 = 0, black = 0;
       for (let q = 0; q < alpha.length; q++) if (alpha[q]) {
         n++; const x = q % W, y = (q - x) / W; x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x + 1); y1 = Math.max(y1, y + 1);
@@ -591,7 +614,7 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
       // piece: a backdrop that isn't see-through, a failed picture), is not drawn: it is left out and listed
       if (!n) throw new Error(`${it.title}: nothing of it is left to draw`);
       if (black > n * 0.6) throw new Error(`${it.title}: its picture comes out as a black block (remake it in Admin › Piece library)`);
-      return { alpha, colour, shadow, box: { x0, y0, x1, y1 }, cover: 1, clipped: false };
+      return { alpha, colour, shadow, box: { x0, y0, x1, y1 }, cover: 1, clipped: false, soft: true };
     };
     // where every option of every piece comes from, kept in the wall's manifest (shown step by step on the walls screen)
     const sourceOf = (o: LibOption) => (o.product ? `shop product ${o.product.productId}: its own piece, not recoloured` : `piece library ${keyOf(o.key)}${o.flip ? " mirrored" : ""}, recoloured ${o.colour}`);
@@ -930,7 +953,8 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
         ])));
         for (const [sh, c, th] of files) { shadows.push(sh); colours.push(c); thumbs.push(th); }
         if (variants.length < 2 && !item.note) skipped.push(item.title);
-        layers[name] = { title: item.title, group: item.group, order, visible: true, blend: "pro", variations: colours, shadows, shadow: shadows[0], thumbnails: thumbs, variationNames: variants.map((v) => v.name), sources: variants.map((v) => v.from), ...(variants.length < 2 ? { note: item.note ?? NOTE } : {}), hotspot };
+        // soft-edged pieces (library walls) are added over their shadow; a layer is soft only if every option is
+        layers[name] = { title: item.title, group: item.group, order, visible: true, blend: variants.every((v) => v.piece.soft) ? "pro-soft" : "pro", variations: colours, shadows, shadow: shadows[0], thumbnails: thumbs, variationNames: variants.map((v) => v.name), sources: variants.map((v) => v.from), ...(variants.length < 2 ? { note: item.note ?? NOTE } : {}), hotspot };
         assets[item.id] = { variations: colours, thumbnails: thumbs, names: variants.map((v) => v.name) };
         saved.push({ id: item.id, title: item.title, names: variants.map((v) => v.name) });
         continue;

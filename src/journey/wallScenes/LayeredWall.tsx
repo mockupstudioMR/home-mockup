@@ -28,8 +28,10 @@ type Layer = {
   note?: string;
   hotspot?: { position: { x: number; y: number } };
   /** One shadow image per variation, multiplied under the piece. "pro": the piece is on black and drawn with
-   *  lighten, as Generator PRO does; "shadow" (pictures of version 13–14): the piece is laid on normally. */
-  blend?: "pro" | "shadow"; shadows?: string[];
+   *  lighten, as Generator PRO does; "pro-soft" (library walls from 10 Dec 2026): the same files, the piece with
+   *  soft edges, its colour image added ("lighter") over its shadow; "shadow" (pictures of version 13–14): the piece
+   *  is laid on normally. */
+  blend?: "pro" | "pro-soft" | "shadow"; shadows?: string[];
   /** Where each option comes from, in plain words (piece library, shop product, AI edit…): walls made from 7 Dec 2026. */
   sources?: string[];
 };
@@ -239,6 +241,32 @@ function picture(src: string) {
   return p;
 }
 
+const cleaned = new Map<HTMLImageElement, HTMLCanvasElement>();
+/**
+ * A "pro-soft" colour image ready to be added: its black surround as saved (JPEG) carries a few levels of noise
+ * round the piece, which adding would show as a faint glow, so values up to NOISE are set to black. Once a picture.
+ */
+function addable(im: HTMLImageElement, W: number, H: number): HTMLCanvasElement {
+  let c = cleaned.get(im);
+  if (c) return c;
+  c = document.createElement("canvas"); c.width = W; c.height = H;
+  const g = c.getContext("2d")!;
+  g.drawImage(im, 0, 0, W, H);
+  const d = g.getImageData(0, 0, W, H);
+  for (let i = 0; i < d.data.length; i += 4) if (Math.max(d.data[i], d.data[i + 1], d.data[i + 2]) <= NOISE) d.data[i] = d.data[i + 1] = d.data[i + 2] = 0;
+  g.putImageData(d, 0, 0);
+  cleaned.set(im, c);
+  return c;
+}
+const NOISE = 6;
+
+/** A layer's colour image drawn over its shadow: lighten ("pro"), added ("pro-soft") or laid on normally. */
+function drawColour(g: CanvasRenderingContext2D, l: Layer, colour: HTMLImageElement, W: number, H: number) {
+  if (l.blend === "pro-soft") { g.globalCompositeOperation = "lighter"; g.drawImage(addable(colour, W, H), 0, 0, W, H); }
+  else { g.globalCompositeOperation = l.blend === "pro" ? "lighten" : "source-over"; g.drawImage(colour, 0, 0, W, H); }
+  g.globalCompositeOperation = "source-over";
+}
+
 /** In which order the layers are drawn. A wall colour made by the older pictures (order 1000, over everything)
  *  goes right over the background, so it never paints over a swapped piece. */
 const drawOrder = (name: string, l: Layer) => (name === "walls" && !l.shadows?.length && l.order >= 1000 ? 0.5 : l.order);
@@ -269,10 +297,8 @@ async function drawWall(g: CanvasRenderingContext2D, m: Manifest, layers: [strin
       g.globalCompositeOperation = "multiply";
       g.drawImage(shadow, 0, 0, W, H);
     }
-    // a piece on black is always lightened (drawn normally its black surround would cover the room)
-    g.globalCompositeOperation = l.blend === "pro" ? "lighten" : "source-over";
-    g.drawImage(colour, 0, 0, W, H);
-    g.globalCompositeOperation = "source-over";
+    // a piece on black is always lightened or added (drawn normally its black surround would cover the room)
+    drawColour(g, l, colour, W, H);
   }
 }
 
@@ -353,15 +379,14 @@ function StepByStep({ m, layers, at }: { m: Manifest; layers: [string, Layer][];
         const row: Check = { title: l.title, order: drawOrder(n, l), option: l.variationNames?.[i] ?? `Option ${i + 1}`, from: l.sources?.[i] ?? (m.method ? "" : "not recorded (wall made before 7 Dec 2026)"), shadowUrl, colourUrl: l.variations[i], loaded: !!colour, cover: 0, black: 0, seeThrough: 0, over: [] };
         if (colour) {
           if (shadow) { g.globalCompositeOperation = "multiply"; g.drawImage(shadow, 0, 0, W, H); }
-          g.globalCompositeOperation = l.blend === "pro" ? "lighten" : "source-over";
-          g.drawImage(colour, 0, 0, W, H);
-          g.globalCompositeOperation = "source-over";
+          drawColour(g, l, colour, W, H);
           const cp = smallPixels(colour, w, h), sp = shadow ? smallPixels(shadow, w, h) : null, area = new Uint8Array(w * h);
           let piece = 0, black = 0, lit = 0, open = 0;
           for (let p = 0; p < w * h; p++) {
             const lightest = Math.max(cp[p * 4], cp[p * 4 + 1], cp[p * 4 + 2]), isPiece = sp ? sp[p * 4] < 40 : cp[p * 4 + 3] > 128 && lightest > 10;
             if (isPiece) { piece++; area[p] = 1; if (lightest <= 10) black++; }
-            if (sp && lightest > 10) { lit++; if (sp[p * 4] > 200) open++; }
+            // (a soft edge's outer pixel is a little of the piece over the room on purpose)
+            if (sp && lightest > (l.blend === "pro-soft" ? 40 : 10)) { lit++; if (sp[p * 4] > 200) open++; }
           }
           row.cover = piece / (w * h); row.black = piece ? black / piece : 0; row.seeThrough = lit ? open / lit : 0;
           if (l.group !== "walls" && l.group !== "floor") {

@@ -1478,8 +1478,15 @@ export function guideBoxes(m: ShowroomModel, wall: Wall, width: number, height: 
  * Each piece's real shadow on the empty room (walls and floor), as the 3D room's lights cast it: the room drawn plain
  * white without pieces, then with one piece at a time present only as a shadow caster (it draws nothing itself), and
  * the ratio of the two. 255 = no shadow, darker = its shadow there (the floor round its feet, the wall behind it). By
- * piece id, full picture size, one byte a pixel. One renderer for all, so it costs one small render per piece.
+ * piece id, full picture size, one byte a pixel. One renderer for all. Two parts, multiplied: the key light's soft
+ * shadow, and the piece's ambient occlusion (what it hides of a dome of soft lights: dark right under it and close
+ * behind it), so removing or moving a piece takes both with it. Two small renders per piece.
  */
+/** The ambient occlusion dome: directions (azimuth from the camera's back, elevation, radians) of its soft lights. */
+const AO_DIRS: [number, number][] = [0, 1, 2, 3, 4, 5, 6, 7].map((k) => [(k * PI) / 4 + (k % 2 ? 0.2 : 0), k % 2 ? 0.5 : 0.95]);
+/** The dome's light in all (the key light is 1.2), and how much of what a piece hides of it darkens the room. */
+const AO_TOTAL = 1, AO_STRENGTH = 0.8;
+
 export function renderPieceShadows(m: ShowroomModel, wall: Wall, width: number, height: number, floorM: number, pitch: number, ids: string[]): Map<string, Uint8Array> {
   const out = new Map<string, Uint8Array>();
   const len = wall === "A" || wall === "C" ? m.room.w : m.room.l;
@@ -1532,24 +1539,51 @@ export function renderPieceShadows(m: ShowroomModel, wall: Wall, width: number, 
       g.drawImage(canvas, 0, 0);
       return g.getImageData(0, 0, width, height).data;
     };
+    // ambient occlusion: a dome of soft lights over the room (AO_DIRS), each casting a shadow, so a piece darkens the
+    // floor under it and round its feet, and the wall right behind it, the more the closer (the sky it hides)
+    const dome = AO_DIRS.map(([az, el]) => {
+      const l = new THREE.DirectionalLight(0xffffff, AO_TOTAL / AO_DIRS.length);
+      const dir = new THREE.Vector3().addScaledVector(right, Math.cos(el) * Math.sin(az)).addScaledVector(back, Math.cos(el) * Math.cos(az)).add(new THREE.Vector3(0, Math.sin(el), 0));
+      l.position.copy(centre).addScaledVector(dir, span * 1.5); l.target.position.copy(centre);
+      l.castShadow = true; l.shadow.mapSize.set(1024, 1024);
+      Object.assign(l.shadow.camera, { left: -span, right: span, top: span, bottom: -span, near: 0.1, far: span * 4 });
+      l.shadow.camera.updateProjectionMatrix(); l.shadow.bias = -0.0008; l.shadow.normalBias = 0.03;
+      built.scene.add(l); built.scene.add(l.target);
+      return l;
+    });
+    // the key light's shadow over the room's dim fill (as before); the occlusion by the dome alone, so the fill doesn't
+    // wash it out
+    const fill = [built.sun, ...built.points];
+    const only = (which: "key" | "ao") => { key.visible = which === "key"; fill.forEach((l) => { l.visible = which === "key"; }); dome.forEach((l) => { l.visible = which === "ao"; }); };
+    const ratioOf = (base: Uint8ClampedArray, lit: Uint8ClampedArray, floor: number) => {
+      const r = new Float32Array(width * height);
+      for (let p = 0; p < r.length; p++) {
+        const i = p * 4;
+        if (lit[i] > 200 && lit[i + 1] < 60 && lit[i + 2] > 200) { r[p] = 1; continue; } // the piece itself
+        const a = base[i] + base[i + 1] + base[i + 2], b = lit[i] + lit[i + 1] + lit[i + 2];
+        r[p] = a > 6 ? Math.min(1, Math.max(floor, b / a)) : 1;
+      }
+      return r;
+    };
+    only("key");
     const base = read();
+    only("ao");
+    const baseAo = read();
     for (const id of ids) {
       const o = pieceOf.get(id);
       if (!o) continue;
       o.visible = true;
+      only("key");
       const lit = read();
+      only("ao");
+      const litAo = read();
       o.visible = false;
-      const ratio = new Float32Array(width * height);
-      for (let p = 0; p < ratio.length; p++) {
-        const i = p * 4;
-        if (lit[i] > 200 && lit[i + 1] < 60 && lit[i + 2] > 200) { ratio[p] = 1; continue; } // the piece itself
-        const a = base[i] + base[i + 1] + base[i + 2], b = lit[i] + lit[i + 1] + lit[i + 2];
-        ratio[p] = a > 6 ? Math.min(1, Math.max(0.35, b / a)) : 1;
-      }
-      // soft at the edge, like daylight: blurred about one percent of the picture
-      const soft = blurBox(ratio, width, height, Math.max(3, Math.round(width * 0.012)));
+      // the key light's shadow soft at the edge, like daylight: blurred about one percent of the picture; the
+      // occlusion tighter (it is darkest right at the contact), half a percent
+      const soft = blurBox(ratioOf(base, lit, 0.35), width, height, Math.max(3, Math.round(width * 0.012)));
+      const occl = blurBox(ratioOf(baseAo, litAo, 0.3), width, height, Math.max(2, Math.round(width * 0.005)));
       const sh = new Uint8Array(width * height);
-      for (let p = 0; p < sh.length; p++) sh[p] = Math.round(255 * soft[p]);
+      for (let p = 0; p < sh.length; p++) sh[p] = Math.round(255 * soft[p] * (1 - AO_STRENGTH * (1 - occl[p])));
       out.set(id, sh);
     }
     white.dispose(); marker.dispose();
@@ -1559,6 +1593,127 @@ export function renderPieceShadows(m: ShowroomModel, wall: Wall, width: number, 
     renderer.forceContextLoss?.();
   }
 }
+
+/**
+ * Sunlight through the room's windows and doors, as the 3D room casts it: the patch of sun on the empty wall and
+ * floor (`room`: 0 none … 1 full sun, already weighted by how squarely it falls), and each piece's shadow inside that
+ * patch (`pieces`: 255 = none, as renderPieceShadows). The sun is the 3D room's own (`Built.sun`, aimed in through the
+ * first window, or from the wall C side); every wall stays in the scene as a shadow caster but draws nothing, so the
+ * sun only comes in through the openings. A room without openings on the sun's side gets no patch (`room` all 0).
+ * Scene-dependent: made for each wall, never baked into a library piece.
+ */
+export function renderSunPass(m: ShowroomModel, wall: Wall, width: number, height: number, floorM: number, pitch: number, ids: string[]): { room: Float32Array; pieces: Map<string, Uint8Array>; onPieces: Float32Array } {
+  const pieces = new Map<string, Uint8Array>();
+  const len = wall === "A" || wall === "C" ? m.room.w : m.room.l;
+  // every opening of the room (the sun comes in through the side walls too), the pieces seen on this wall
+  const model: ShowroomModel = { ...m, pieces: m.pieces.filter((p) => seenOn(p, wall) && p.category !== "rug"), extras: [] };
+  const canvas = document.createElement("canvas");
+  canvas.width = width; canvas.height = height;
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, preserveDrawingBuffer: true });
+  try {
+    renderer.setPixelRatio(1);
+    renderer.setSize(width, height, false);
+    renderer.toneMapping = THREE.NoToneMapping;
+    renderer.useLegacyLights = true;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    const built = buildScene(model, false);
+    const camera = elevationCamera(m.room, wall, width / height, floorM, pitch);
+    keepInFrame(built.scene, camera, len / 2);
+    built.hemi.visible = false;
+    built.points.forEach((pt) => { pt.visible = false; });
+    built.sun.intensity = 1;
+    // one sun for the whole room: in through the first window (or from the wall C side, as buildScene), low in the
+    // sky (22°: late afternoon) and towards the middle of the room, so its patch reaches across the floor and up the walls
+    const win = m.openings.find((o) => o.kind === "window") ?? m.openings.find((o) => o.kind === "door" && o.wall !== wall);
+    if (win) {
+      const F = frames(m.room.w, m.room.l)[win.wall], at = F.at(win.at, 0, 0), mid = new THREE.Vector3(m.room.w / 2, 0, m.room.l / 2);
+      const dir = new THREE.Vector3(at.x - mid.x, 0, at.z - mid.z).normalize();
+      const dist = Math.max(m.room.w, m.room.l) * 2;
+      built.sun.position.set(mid.x + dir.x * dist, Math.tan(SUN_ELEVATION) * dist, mid.z + dir.z * dist);
+      built.sun.target.position.copy(mid);
+      const span = Math.max(m.room.w, m.room.l) * 1.5 + 2;
+      Object.assign(built.sun.shadow.camera, { left: -span, right: span, top: span, bottom: -span, near: 0.5, far: dist * 3 });
+      built.sun.shadow.camera.updateProjectionMatrix();
+      built.sun.target.updateMatrixWorld();
+      // tight biases: the walls are thin planes, and a looser one lets the sun leak along the corners and the ceiling
+      built.sun.shadow.mapSize.set(4096, 4096); built.sun.shadow.bias = -0.0002; built.sun.shadow.normalBias = 0.004;
+    }
+    const white = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 0 });
+    // casts a shadow, draws nothing: the other walls (and the sky, glass and doors' leaves stay as they are drawn)
+    const caster = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
+    const marker = new THREE.MeshBasicMaterial({ color: 0xff00ff });
+    const otherWall = (o: THREE.Object3D) => { for (let q: THREE.Object3D | null = o; q; q = q.parent) if (q.userData.id === "walls" && q.userData.wall) return q.userData.wall !== wall; return false; };
+    built.scene.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      if (o.userData.id === "sky") { mesh.visible = false; return; }
+      // glass lets the sun through: a window's pane neither casts a shadow nor shows
+      const was = mesh.material as THREE.Material;
+      if (!Array.isArray(was) && was.transparent) { mesh.visible = false; return; }
+      mesh.castShadow = true; mesh.receiveShadow = true;
+      mesh.material = otherWall(o) ? caster : white;
+    });
+    const pieceOf = new Map<string, THREE.Object3D>();
+    for (const o of built.scene.children) { const id = o.userData.id as string | undefined; if (id && model.pieces.some((p) => p.id === id)) pieceOf.set(id, o); }
+    for (const o of pieceOf.values()) { o.visible = false; o.traverse((c) => { const mesh = c as THREE.Mesh; if (mesh.isMesh) mesh.material = marker; }); }
+    const read = () => {
+      renderer.render(built.scene, camera);
+      const c2 = document.createElement("canvas"); c2.width = width; c2.height = height;
+      const g = c2.getContext("2d")!;
+      g.drawImage(canvas, 0, 0);
+      return g.getImageData(0, 0, width, height).data;
+    };
+    const lum = (d: Uint8ClampedArray, i: number) => d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114;
+    const lit = read();
+    // rugs lie in the sun like the floor: their pixels are the floor's here (they were left out of the model)
+    let top = 0;
+    for (let p = 0; p < width * height; p += 3) top = Math.max(top, lum(lit, p * 4));
+    const room = new Float32Array(width * height);
+    if (top > 8) for (let p = 0; p < room.length; p++) room[p] = lum(lit, p * 4) / top;
+    // a soft edge, like the sun through a window (its penumbra)
+    const soft = blurBox(room, width, height, Math.max(2, Math.round(width * 0.004)));
+    if (top > 8) for (const id of ids) {
+      const o = pieceOf.get(id);
+      if (!o) continue;
+      o.visible = true;
+      const withIt = read();
+      o.visible = false;
+      const r = new Float32Array(width * height).fill(1);
+      for (let p = 0; p < r.length; p++) {
+        const i = p * 4;
+        if (withIt[i] > 200 && withIt[i + 1] < 60 && withIt[i + 2] > 200) continue; // the piece itself
+        const a = lum(lit, i);
+        if (a > top * 0.08) r[p] = Math.min(1, lum(withIt, i) / a);
+      }
+      const b = blurBox(r, width, height, Math.max(2, Math.round(width * 0.004)));
+      const sh = new Uint8Array(width * height);
+      // only the sun it takes away: full where the patch was full, nothing outside the patch
+      for (let p = 0; p < sh.length; p++) sh[p] = Math.round(255 * (1 - SUN_GAIN * soft[p] * (1 - b[p]) / (1 + SUN_GAIN * soft[p])));
+      pieces.set(id, sh);
+    }
+    // the sun on the pieces themselves, all of them in place (one shades another): where a piece stands in the patch
+    const onPieces = new Float32Array(width * height);
+    if (top > 8) {
+      const plain = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 0 });
+      for (const o of pieceOf.values()) { o.visible = true; o.traverse((c) => { const mesh = c as THREE.Mesh; if (mesh.isMesh) mesh.material = plain; }); }
+      const all = read();
+      for (let p = 0; p < onPieces.length; p++) onPieces[p] = Math.min(1, lum(all, p * 4) / top);
+      plain.dispose();
+    }
+    white.dispose(); caster.dispose(); marker.dispose();
+    return { room: soft, pieces, onPieces };
+  } finally {
+    renderer.dispose();
+    renderer.forceContextLoss?.();
+  }
+}
+
+/** How high the sun stands (radians above the horizon): a low, long patch, as in an afternoon photograph. */
+const SUN_ELEVATION = (22 * PI) / 180;
+
+/** How much brighter full sun makes a surface than the room's light alone (1 + SUN_GAIN). */
+export const SUN_GAIN = 1.5;
 
 /** A box blur, radius r, twice (close to a Gaussian). */
 function blurBox(m: Float32Array, W: number, H: number, r: number): Float32Array {

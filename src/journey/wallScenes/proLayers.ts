@@ -30,6 +30,8 @@ export type ProPiece = {
   cover: number;
   /** It runs past the area it may use: too big for its place. */
   clipped: boolean;
+  /** Soft edges (compose.ts featherEdge): its colour image is added over its shadow ("lighter"), not lightened. */
+  soft?: boolean;
 };
 
 /** City-block distance (in pixels) of every pixel of `area` to the nearest pixel where `m` is set. */
@@ -303,8 +305,13 @@ export function surfaceLayer(img: Rgba, mask: Float32Array, grow = 2): Rgba {
 }
 
 /** Draw a piece over a picture, as the viewer does (Generator PRO): multiply the shadow, then lighten the piece. */
-export function drawPro(under: Rgba, piece: { shadow: Rgba; colour: Rgba }): Rgba {
+export function drawPro(under: Rgba, piece: { shadow: Rgba; colour: Rgba; soft?: boolean }): Rgba {
   const out = new Uint8ClampedArray(under.data);
+  // a soft-edged piece ("pro-soft"): its colour image is added over the shadowed room (it is premultiplied)
+  if (piece.soft) {
+    for (let i = 0; i < out.length; i += 4) for (let c = 0; c < 3; c++) out[i + c] = Math.round((under.data[i + c] * piece.shadow.data[i + c]) / 255) + piece.colour.data[i + c];
+    return { data: out, width: under.width, height: under.height };
+  }
   for (let i = 0; i < out.length; i += 4) {
     const a = piece.colour.data[i + 3] / 255;
     for (let c = 0; c < 3; c++) {

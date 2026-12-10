@@ -62,7 +62,7 @@ function filesOf(folder: string, m: Manifest, scene: WallScene) {
     `${folder}  ·  ${scene.status}${scene.at ? `  ·  made ${scene.at}` : ""}`,
     `size ${m.imageSize?.width ?? "?"} × ${m.imageSize?.height ?? "?"}${scene.canvas ? `  ·  canvas ${scene.canvas.preset}, ${scene.canvas.pxPerCm} px/cm` : ""}`,
     "",
-    "Drawn bottom to top: the background (the empty room, its floor black), then each layer in order: its shadow (multiply), then the option on black (lighten). A wall made the simple way has see-through cut-outs instead, drawn normally.",
+    "Drawn bottom to top: the background (the empty room, its floor black), then each layer in order: its shadow (multiply), then the option on black (lighten; a layer marked blend pro-soft has soft edges: add it instead (linear dodge) for exact edges — lighten still works, with a slightly darker 1 px rim). A wall made the simple way has see-through cut-outs instead, drawn normally.",
     "",
   ];
   if (m.background) files.push([`${folder}/00-empty-room${ext(m.background, ".jpg")}`, m.background]);

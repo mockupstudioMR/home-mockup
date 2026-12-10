@@ -102,3 +102,24 @@ The layer benchmark (`npm run quality`) guards layers every day. Phase 1's reali
 covered by unit tests plus the before/after picture. A visual regression set from the reference scene (before/after
 per change: sofa colour, armchair swap and removal, floor swap, light direction) needs WebGL and the library's
 pictures, so it belongs in a browser test (Playwright against a seeded journey) — proposed for Phase 2.
+
+## 6. Phase 2, first part (branch `rendering/phase2-light`)
+
+- **Sun through the openings** (`scene.ts renderSunPass`): one sun for the room, low (22°), in through the first
+  window towards the room's middle; the other walls stay in the scene as shadow casters that draw nothing, glass
+  lets it through. Its patch brightens the wall and floor (soft shoulder, never clipped flat), rugs and the parts of
+  pieces it reaches; the wall is exposed down a little for it. Each piece's shadow inside the patch is in that piece's
+  own shadow image (dependency kept: remove the piece, its sun shadow goes). A room with no window gets no patch.
+- **Ambient occlusion** (`renderPieceShadows`): a dome of 8 soft shadow-casting lights; what a piece hides of it
+  darkens the floor under it and the wall close behind it, multiplied into its shadow image with the key light's
+  shadow.
+- **Soft edges** (`featherEdge`, layer `blend: "pro-soft"`): 1 px in and out of a piece's edge are partly the piece,
+  drawn exactly (shadow multiply, colour added); never against another piece. Old walls keep "pro".
+- Checked in Chromium (WebGL) on the reference room with a window on the left wall: `quality/realism/light.ts`,
+  `light-before-after.png` (before | after | the light alone). The library's own pictures weren't reachable from
+  here, so the 3D room's drawing stands in for them.
+- Cost: on a GPU a few hundred ms more per wall (two renders per piece for the occlusion, two plus one per piece
+  for the sun); no AI.
+
+Still open from Phase 2: the scene configuration stored as data in the manifest; light falling on pieces by surface
+direction (needs normals, Phase 3); the window's own light spill on the wall next to it.

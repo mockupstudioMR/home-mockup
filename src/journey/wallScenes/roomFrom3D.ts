@@ -132,3 +132,36 @@ export function floorStyleFor(hex: string): string {
 export function floorStyleOf(name: string): string | null {
   return /herringbone/i.test(name) ? "herringbone" : /light oak/i.test(name) ? "light-oak" : /walnut/i.test(name) ? "walnut-planks" : /tile/i.test(name) ? "stone-tiles" : /concrete/i.test(name) ? "concrete" : null;
 }
+
+/** How much brighter full sun makes a surface (as scene.ts SUN_GAIN), and its colour: warm afternoon light. */
+const SUN_GAIN = 1.5, SUN_TINT = [1.04, 1, 0.9];
+/** The sun on a piece: a little less than on the floor (a piece's picture already has its own light and shade). */
+export const PIECE_SUN = 0.8;
+
+/** Highlights rolled off from 0.8 up, never past 1 (0–1 → 0–1, the identity below 0.8). */
+export const shoulder = (t: number) => (t < 0.8 ? t : 0.8 + 0.2 * (1 - Math.exp(-(t - 0.8) / 0.2)));
+
+/**
+ * The room in the sun: where `sun` (0–1, scene.ts renderSunPass) falls on one of `masks` (the wall, the floor), the
+ * surface brighter by up to 1 + SUN_GAIN and a little warmer. Doors and windows are left as they are.
+ */
+export function inSun(img: Rgba, sun: Float32Array, masks: (Float32Array | undefined)[], gain = SUN_GAIN): Rgba {
+  const out: Rgba = { data: new Uint8ClampedArray(img.data), width: img.width, height: img.height };
+  for (let p = 0; p < sun.length; p++) {
+    if (sun[p] < 0.01 || !masks.some((m) => m && m[p] >= 0.5)) continue;
+    const i = p * 4, k = gain * sun[p];
+    // a soft shoulder (like film) instead of clipping: a sunlit white wall stays just short of white, its texture kept
+    for (let c = 0; c < 3; c++) out.data[i + c] = 255 * shoulder((img.data[i + c] * (1 + k * SUN_TINT[c])) / 255);
+  }
+  return out;
+}
+
+/** A wall with sun coming in is exposed for the sun: the room and its pieces this much darker. */
+export const SUN_EXPOSURE = 0.86;
+
+/** The whole picture at another exposure (multiplied). */
+export function exposed(img: Rgba, k: number): Rgba {
+  const out: Rgba = { data: new Uint8ClampedArray(img.data), width: img.width, height: img.height };
+  for (let i = 0; i < out.data.length; i += 4) for (let c = 0; c < 3; c++) out.data[i + c] = img.data[i + c] * k;
+  return out;
+}
