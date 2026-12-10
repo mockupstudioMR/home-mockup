@@ -10,7 +10,7 @@
  * renderLightPass), relative to the middle of each surface. Pure functions here, so they run in tests too.
  */
 import type { Rgba } from "./layers";
-import { dyeSurface } from "./wallPaint";
+import { dyeSurface, hexRgb } from "./wallPaint";
 
 const lum = (d: ArrayLike<number>, i: number) => d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114;
 
@@ -35,6 +35,25 @@ export function lightOn(pass: Rgba, mask: Float32Array): Float32Array {
   const out = new Float32Array(mask.length).fill(1);
   // within 0.6–1.15 of its middle: the light only shades a surface (falloff, a corner), it never burns one out
   for (let p = 0; p < mask.length; p++) if (mask[p] >= 0.5) out[p] = Math.min(1.15, Math.max(0.6, lum(pass.data, p * 4) / mid));
+  return out;
+}
+
+/**
+ * A texture made seamless: tiled as it was made, its edges meet as a visible line every tile (a plaster wall showed a
+ * step of some 4 levels across its whole width). Each pixel is blended with the texture shifted by half a tile, more
+ * so towards the tile's edges (smoothstep from 30% out): the edges then all show the shifted copy's middle, which
+ * runs on across the seam, and the middle stays the texture itself. Same size, opaque.
+ */
+export function seamless(tex: Rgba): Rgba {
+  const { width: w, height: h, data: d } = tex;
+  const out: Rgba = { data: new Uint8ClampedArray(d.length), width: w, height: h };
+  const edge = (t: number) => { const e = Math.abs(t - 0.5) * 2; const k = Math.min(1, Math.max(0, (e - 0.3) / 0.7)); return k * k * (3 - 2 * k); };
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const m = Math.max(edge((x + 0.5) / w), edge((y + 0.5) / h));
+    const i = (y * w + x) * 4, j = (((y + (h >> 1)) % h) * w + ((x + (w >> 1)) % w)) * 4;
+    for (let c = 0; c < 3; c++) out.data[i + c] = d[i + c] * (1 - m) + d[j + c] * m;
+    out.data[i + 3] = 255;
+  }
   return out;
 }
 
@@ -69,8 +88,40 @@ export function laid(base: Rgba, layer: Rgba, mask: Float32Array): Rgba {
   return out;
 }
 
-/** A surface texture in a colour, keeping its grain and pattern (dyeSurface): the main floor in the room's floor colour. */
-export const inColour = (img: Rgba, mask: Float32Array, hex: string) => dyeSurface(img, mask, hex);
+/** The darkest a surface's middle tone is laid (luminance 0–255): a black-stained floor photographed in daylight. */
+export const DARKEST_SURFACE = 34;
+
+/**
+ * A surface texture in a colour, keeping its grain and pattern (dyeSurface): the main floor in the room's floor
+ * colour. A very dark colour is handled like a photograph would show it: its middle tone no darker than
+ * DARKEST_SURFACE (same hue), and its grain kept visible by adding the texture's own light and dark (dyeing only
+ * multiplies, and at a luminance of 15 the grain of walnut planks is ±3 levels: a flat black floor).
+ */
+export function inColour(img: Rgba, mask: Float32Array, hex: string): Rgba {
+  let [r, g, b] = hexRgb(hex);
+  const tl = r * 0.299 + g * 0.587 + b * 0.114;
+  if (tl < DARKEST_SURFACE) {
+    // lifted towards the same hue's colour at DARKEST_SURFACE (a neutral black becomes a deep charcoal)
+    const k = DARKEST_SURFACE / Math.max(1, tl), lift = DARKEST_SURFACE - tl;
+    [r, g, b] = [r, g, b].map((v) => Math.min(255, tl > 4 ? v * k : v + lift)) as [number, number, number];
+  }
+  const out = dyeSurface(img, mask, `#${[r, g, b].map((v) => Math.round(v).toString(16).padStart(2, "0")).join("")}`);
+  const l2 = r * 0.299 + g * 0.587 + b * 0.114;
+  // the grain added back on dark colours (none from a luminance of 90 up, where dyeing alone keeps it)
+  const extra = Math.max(0, (90 - l2) / 90) * 0.35;
+  if (extra > 0) {
+    const ls: number[] = [];
+    for (let p = 0; p < mask.length; p += 2) if (mask[p] >= 0.5) ls.push(lum(img.data, p * 4));
+    ls.sort((a, c) => a - c);
+    const ref = ls.length ? ls[ls.length >> 1] : 128;
+    for (let p = 0; p < mask.length; p++) {
+      if (mask[p] < 0.5) continue;
+      const i = p * 4, dl = (lum(img.data, i) - ref) * extra;
+      for (let c = 0; c < 3; c++) out.data[i + c] = out.data[i + c] + dl;
+    }
+  }
+  return out;
+}
 
 /** The floor style the room's floor colour asks for: dark wood walnut, pale wood light oak, else oak. */
 export function floorStyleFor(hex: string): string {

@@ -29,7 +29,7 @@ import { wallItems, type WallItem } from "./items";
 import { strayThings, type Stray } from "./strays";
 import { floorLineOf, moveFloorLine } from "./align";
 import { openingOption } from "./openingOptions";
-import { floorStyleFor, floorStyleOf, inColour, isTextureUsable, laid, lightOn, lit, tiled } from "./roomFrom3D";
+import { floorStyleFor, floorStyleOf, inColour, isTextureUsable, laid, lightOn, lit, seamless, tiled } from "./roomFrom3D";
 import { SURFACES, loadSurfaces, pickSurface } from "../library/surfaceLibrary";
 import { floorFromPattern, floorOptionFor } from "./floorOptions";
 import { canvasFor, composeWall, loadRules, saveComposition, wallLength, type ItemAssets } from "./composition";
@@ -104,6 +104,14 @@ export function wallKey(s: JourneyState, m: ShowroomModel, wall: Pic) {
 }
 
 /* ---------- pictures in the browser ---------- */
+
+/** A picture's pixels on a canvas (a texture for the 3D room). */
+function canvasOf(px: Rgba): HTMLCanvasElement {
+  const c = document.createElement("canvas");
+  c.width = px.width; c.height = px.height;
+  c.getContext("2d")!.putImageData(new ImageData(new Uint8ClampedArray(px.data), px.width, px.height), 0, 0);
+  return c;
+}
 
 function loadImage(src: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
@@ -436,7 +444,8 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
     const wf = await usable(pickSurface(lib, "wall", "matt-paint"));
     if (wf && masks.walls) {
       const tile = (SURFACES.wall.find((x) => x.id === wf.style)?.tileCm ?? 150) * canvas.pxPerCm;
-      const t = tiled(await tex(wf.pieceUrl), masks.walls, W, H, tile, tile * Math.cos(pitch));
+      // made seamless first: tiled as it is, a texture's edges show as lines across the wall every tile
+      const t = tiled(seamless(await tex(wf.pieceUrl)), masks.walls, W, H, tile, tile * Math.cos(pitch));
       room = laid(room, lit(inColour(t, masks.walls, DEFAULT_WALL), lightOn(lightRgba, masks.walls), masks.walls), masks.walls);
     }
     // the floor: its texture through the wall's 3D camera, in the room's floor colour (its options keep their own)
@@ -444,7 +453,8 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
     floorIn = async (style: string, hex?: string) => {
       const f = await usable(pickSurface(lib, "floor", style));
       if (!f || f.style !== style || !masks.floor || !floorLight) return null;
-      const im = await loadImage(f.pieceUrl);
+      // seamless, so the planks' texture shows no line where one picture meets the next
+      const im = canvasOf(seamless(await tex(f.pieceUrl)));
       const flat = renderFloorOption(m, wall as Wall, W, H, floorM, pitch, { image: im, tileM: (SURFACES.floor.find((x) => x.id === f.style)?.tileCm ?? 150) / 100 }, "#ffffff");
       // where the AI-free floor meets the wall the render can miss a row: those pixels keep the 3D room's floor
       const on = masks.floor.map((v, p) => (v >= 0.5 && flat.data[p * 4 + 3] >= 128 ? 1 : 0));

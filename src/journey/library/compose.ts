@@ -283,6 +283,18 @@ export function withRoomShadow(shadow: Rgba, cast: Uint8Array | undefined, own?:
 }
 
 /**
+ * The photo finish's gentle S-curve (0–1 → 0–1): a little more contrast in the mid-tones, never crushing the darks.
+ * x − a·sin(2πx)/2π keeps 0 and 1, is monotone, and its slope is 1 − a in the shadows and highlights and 1 + a in the
+ * middle: dark wood, a black floor or the gaps between sofa cushions keep their detail (88% of their value). The
+ * curve before 10 Dec 2026 halved everything near black (slope 0.5 there), so dark floors and dark fabric came out
+ * flat black.
+ */
+export function toneCurve(x: number): number {
+  const a = 0.12;
+  return Math.min(1, Math.max(0, x - (a * Math.sin(2 * Math.PI * x)) / (2 * Math.PI)));
+}
+
+/**
  * The look of a photograph, per pixel and by position, so it gives the same result on the background and on every
  * layer drawn over it: a gentle S-curve, a touch warmer white balance, a soft vignette and fine grain.
  */
@@ -290,7 +302,7 @@ export function photoFinish(img: Rgba, onlyWhere?: Float32Array): Rgba {
   const { width: W, height: H } = img;
   const out: Rgba = { data: new Uint8ClampedArray(img.data), width: W, height: H };
   const curve = new Uint8ClampedArray(256);
-  for (let v = 0; v < 256; v++) { const x = v / 255, y = x + 0.08 * Math.sin(2 * Math.PI * x) * -0.5 * (1 - x) * 2; curve[v] = Math.round(255 * Math.min(1, Math.max(0, y))); }
+  for (let v = 0; v < 256; v++) curve[v] = Math.round(255 * toneCurve(v / 255));
   const cx = W / 2, cy = H / 2, rr = Math.hypot(cx, cy);
   for (let p = 0; p < W * H; p++) {
     if (onlyWhere && onlyWhere[p] < 0.5) continue;
