@@ -239,14 +239,15 @@ export function placePiece(piece: Rgba, target: PxBox, W: number, H: number, fli
  * The piece's upholstery in a new colour, keeping its light and texture: the library pieces are photographed in
  * neutral light grey, so the near-grey pixels are the fabric (wood, metal and dark legs keep their own colour).
  */
-export function recolour(colour: Rgba, alpha: Float32Array, hex: string): Rgba {
+export function recolour(colour: Rgba, alpha: Float32Array, hex: string, upholsteryMask?: ArrayLike<number>): Rgba {
+  if (upholsteryMask && upholsteryMask.length !== alpha.length) throw new Error("Upholstery mask dimensions do not match layer");
   const { width: W, height: H } = colour;
   const fabric = new Float32Array(alpha.length), d = colour.data;
   for (let p = 0; p < alpha.length; p++) {
     if (alpha[p] < 0.5) continue;
     const i = p * 4, r = d[i], g = d[i + 1], b = d[i + 2];
     const mx = Math.max(r, g, b), mn = Math.min(r, g, b);
-    if (mx > 70 && (mx - mn) / mx < 0.16) fabric[p] = 1;
+    if (upholsteryMask ? upholsteryMask[p] >= 0.5 : mx > 70 && (mx - mn) / mx < 0.16) fabric[p] = 1;
   }
   // the fabric in the new colour, keeping its light and its weave: the AI's grey pieces are evenly lit and low in
   // contrast, and dyed as they were they came out flat, one plastic colour. The shading (the fabric's light, blurred
@@ -277,10 +278,26 @@ export function recolour(colour: Rgba, alpha: Float32Array, hex: string): Rgba {
 export const RECOLOURED = new Set(["sofa", "chair", "bed", "bench", "dchair", "rug"]);
 
 /** A piece brightened or shaded as a whole to the light where it stands (the 3D room's light there). */
-export function relit(colour: Rgba, alpha: Float32Array, k: number): Rgba {
-  if (Math.abs(k - 1) < 0.01) return colour;
+export type DirectionalLight = { normals: Float32Array; direction: [number, number, number]; strength: number; response?: Float32Array };
+/** Normals are signed XYZ triples in image-aligned camera coordinates; direction points toward light. */
+export function relit(colour: Rgba, alpha: Float32Array, k: number, light?: DirectionalLight): Rgba {
+  if (light && (light.normals.length !== alpha.length * 3 || (light.response && light.response.length !== alpha.length))) throw new Error("Lighting map dimensions do not match layer");
+  if (Math.abs(k - 1) < 0.01 && !light) return colour;
   const out: Rgba = { data: new Uint8ClampedArray(colour.data), width: colour.width, height: colour.height };
-  for (let p = 0; p < alpha.length; p++) if (alpha[p] >= 0.5) for (let c = 0; c < 3; c++) out.data[p * 4 + c] = colour.data[p * 4 + c] * k;
+  const length = light ? Math.hypot(...light.direction) : 0;
+  for (let p = 0; p < alpha.length; p++) if (alpha[p] >= 0.5) {
+    let gain = k;
+    if (light && length > 0) {
+      const j = p * 3, n = light.normals;
+      const nl = Math.hypot(n[j], n[j + 1], n[j + 2]);
+      if (nl > 0) {
+        const dot = (n[j] * light.direction[0] + n[j + 1] * light.direction[1] + n[j + 2] * light.direction[2]) / (nl * length);
+        const response = Math.max(0, Math.min(1, light.response?.[p] ?? 1));
+        gain *= 1 + Math.max(0, Math.min(0.6, light.strength)) * response * (Math.max(0, dot) - 0.5);
+      }
+    }
+    for (let c = 0; c < 3; c++) out.data[p * 4 + c] = colour.data[p * 4 + c] * gain;
+  }
   return out;
 }
 
