@@ -190,19 +190,31 @@ const MAX_SHIFT = 0.12;
  * box (the piece's 3D box seen by the same camera: only its size changes). Bilinear, so edges stay smooth; a pixel
  * is the piece from half alpha on. Returns the piece on black and where it is (0–1).
  */
-export function placePiece(piece: Rgba, target: PxBox, W: number, H: number, flip = false, shape?: ArrayLike<number>): { colour: Rgba; alpha: Float32Array } {
+/** Uniform fit, bottom-centred for floor contact. Legacy fitting remains available. */
+export function proportionateBox(src: PxBox, target: PxBox): PxBox {
+  const sw = src.x1 - src.x0, sh = src.y1 - src.y0;
+  const tw = target.x1 - target.x0, th = target.y1 - target.y0;
+  if (sw <= 0 || sh <= 0 || tw <= 0 || th <= 0) return target;
+  const k = Math.min(tw / sw, th / sh);
+  const w = Math.max(1, Math.round(sw * k)), h = Math.max(1, Math.round(sh * k));
+  const x0 = target.x0 + Math.floor((tw - w) / 2);
+  return { x0, x1: x0 + w, y0: target.y1 - h, y1: target.y1 };
+}
+
+export function placePiece(piece: Rgba, target: PxBox, W: number, H: number, flip = false, shape?: ArrayLike<number>, preserveProportions = true): { colour: Rgba; alpha: Float32Array } {
   const colour: Rgba = { data: new Uint8ClampedArray(W * H * 4), width: W, height: H };
   const alpha = new Float32Array(W * H);
   for (let i = 3; i < colour.data.length; i += 4) colour.data[i] = 255;
   const src = opaqueBox(piece);
   if (!src) return { colour, alpha };
+  if (preserveProportions) target = proportionateBox(src, target);
   const tw = Math.max(1, target.x1 - target.x0), th = Math.max(1, target.y1 - target.y0);
   const d = piece.data, pw = piece.width;
   const at = (x: number, y: number, c: number) => d[(Math.min(piece.height - 1, Math.max(0, y)) * pw + Math.min(pw - 1, Math.max(0, x))) * 4 + c];
   // where each target row / column reads the piece from (0–1 of its opaque box): straight across, or matched to the
   // piece's shape in the 3D room (its top, legs, seat where the 3D room has them)
   let gx = (t: number) => t, gy = (t: number) => t;
-  if (shape) {
+  if (shape && !preserveProportions) {
     const fit = fitToShape(piece, src, shape, target, W, H, flip);
     // never far from the even stretch: a real piece differs from its sketch, and a fit that wanders smears rows
     // and columns (a seat stretched into the legs). Up to 12% of the box is enough to put a top or legs in place
