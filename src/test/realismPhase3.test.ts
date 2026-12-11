@@ -68,6 +68,27 @@ describe("materials from the 3D room", () => {
   });
 });
 
+describe("fabric recolour in linear light", () => {
+  const sat = (img: Rgba, x: number, y: number) => { const i = (y * W + x) * 4, d = img.data, mx = Math.max(d[i], d[i + 1], d[i + 2]), mn = Math.min(d[i], d[i + 1], d[i + 2]); return mx ? (mx - mn) / mx : 0; };
+  // grey cover lit from the left, a dark seam down column 10
+  const cover = pic((x) => { const v = x === 10 ? 45 : 140 + (10 - x) * 5; return [v, v, v]; });
+  it("a deep seam is the same fabric in shadow: dyed, not left a dead grey line", () => {
+    const out = recolour(cover, all, "#4E1757", undefined, "velvet");
+    expect(sat(out, 10, 5)).toBeGreaterThan(0.4);
+    expect(at(out, 10, 5, 2)).toBeGreaterThan(at(out, 10, 5, 1));
+  });
+  it("the lit side is not more saturated than the chosen colour (no neon highlights), the shade side richer", () => {
+    const out = recolour(cover, all, "#A8461C", undefined, "velvet");
+    const tint = (0xa8 - 0x1c) / 0xa8;
+    expect(sat(out, 1, 5)).toBeLessThanOrEqual(tint + 0.02);
+    expect(at(out, 1, 5)).toBeGreaterThan(at(out, 18, 5) + 30); // its light kept
+  });
+  it("a painted door keeps its dark metal knob", () => {
+    const door = pic((x) => (x === 5 ? [40, 40, 40] : [200, 200, 200]));
+    expect(at(recolour(door, all, "#2F4F6F", undefined, "paint"), 5, 5)).toBe(40);
+  });
+});
+
 describe("scene configuration", () => {
   const m = { room: { w: 5, l: 5, h: 2.6 }, openings: [{ id: "w1", wall: "D", kind: "window", at: 4, width: 1.4, sill: 0.9, head: 2.3, arched: false }], pieces: [{ id: "s", name: "Sofa", category: "sofa", cx: 2.5, cz: 0.5, w: 2.3, d: 0.95, h: 0.8, rot: 0 }] } as never;
   it("records the room, camera and light every layer of a wall was made with", () => {

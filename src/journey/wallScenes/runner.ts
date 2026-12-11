@@ -489,7 +489,7 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
       const src = cleanPiece(await tex(a.pieceUrl));
       if (!src) continue;
       const placed = placePiece(src, exactBox(box as PctBox, W, H), W, H);
-      const colour = kind === "door" ? recolour(placed.colour, placed.alpha, m.surfaces.door) : placed.colour;
+      const colour = kind === "door" ? recolour(placed.colour, placed.alpha, m.surfaces.door, undefined, "paint") : placed.colour;
       const light = lightOn(lightRgba, placed.alpha);
       for (let p = 0; p < placed.alpha.length; p++) if (placed.alpha[p] >= 0.5) { const i = p * 4; for (let c = 0; c < 3; c++) room.data[i + c] = colour.data[i + c] * light[p]; }
     }
@@ -605,7 +605,7 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
       const kind = p.category === "rug" ? "flat" : "standing";
       // only upholstery and rugs take the person's colours; a table's stone or wood top stays itself
       const gi0 = guide.ids, mine = (q: number) => !!gi0 && gi0.keys[gi0.data[q] - 1] === it.id;
-      const coloured = o.product || !RECOLOURED.has(p.category) ? placed.colour : recolour(placed.colour, placed.alpha, o.colour, fabricOnly(surfaces, mine));
+      const coloured = o.product || !RECOLOURED.has(p.category) ? placed.colour : recolour(placed.colour, placed.alpha, o.colour, fabricOnly(surfaces, mine), p.fabric);
       // lit like where it stands in the 3D room (the window side brighter), as a whole, then the photo's look
       // and where the sun falls on it: a rug like the floor under it, a standing piece where the 3D room has it in the sun
       const shone = (img: Rgba) => (kind === "flat" ? (sunRoom ? inSun(img, sunRoom, [placed.alpha]) : img) : sunOnPieces ? inSun(img, sunOnPieces, [placed.alpha], PIECE_SUN) : img);
