@@ -39,23 +39,44 @@ export function lightOn(pass: Rgba, mask: Float32Array): Float32Array {
 }
 
 /**
- * A texture made seamless: tiled as it was made, its edges meet as a visible line every tile (a plaster wall showed a
- * step of some 4 levels across its whole width). Each pixel is blended with the texture shifted by half a tile, more
- * so towards the tile's edges (smoothstep from 30% out): the edges then all show the shifted copy's middle, which
- * runs on across the seam, and the middle stays the texture itself. Same size, opaque.
+ * A texture made seamless, without ghosting. Tiled as it was made, a texture whose edges don't match shows a line every
+ * tile (a plaster wall showed a step of some 4 levels across its whole width). Each axis is checked on its own: an
+ * axis whose edges already meet (the step across them no bigger than SEAM_OK × the texture's own bigger steps
+ * between neighbouring rows or columns, its joints included: a seamless library texture) is left exactly as it is. On an axis that doesn't, only a narrow band at the
+ * tile's edges (BAND of the tile each side) is blended with the texture shifted by half a tile, which runs on across
+ * the seam. (10 Dec 2026 this blended from 30% out, the whole tile but its middle: planks, herringbone and tiles came
+ * out doubled, their grain and joints crossing in a zigzag.) Same size, opaque.
  */
 export function seamless(tex: Rgba): Rgba {
   const { width: w, height: h, data: d } = tex;
-  const out: Rgba = { data: new Uint8ClampedArray(d.length), width: w, height: h };
-  const edge = (t: number) => { const e = Math.abs(t - 0.5) * 2; const k = Math.min(1, Math.max(0, (e - 0.3) / 0.7)); return k * k * (3 - 2 * k); };
+  const out: Rgba = { data: new Uint8ClampedArray(d), width: w, height: h };
+  for (let i = 3; i < out.data.length; i += 4) out.data[i] = 255;
+  if (w < 8 || h < 8) return out;
+  const diff = (p: number, q: number) => Math.abs(d[p * 4] - d[q * 4]) + Math.abs(d[p * 4 + 1] - d[q * 4 + 1]) + Math.abs(d[p * 4 + 2] - d[q * 4 + 2]);
+  // the step across each seam against the steps between neighbouring rows (columns) inside the texture: a seam that
+  // falls on a plank's joint is as big as the texture's other joints, so it is fine (its 95th percentile step)
+  const steps = (n: number, len: number, at: (k: number, t: number) => number) => {
+    const s: number[] = [];
+    for (let k = 0; k < n - 1; k++) { let t = 0; for (let u = 0; u < len; u++) t += diff(at(k, u), at(k + 1, u)); s.push(t / len); }
+    let seam = 0; for (let u = 0; u < len; u++) seam += diff(at(n - 1, u), at(0, u));
+    s.sort((p, q) => p - q);
+    return { seam: seam / len, usual: s[Math.floor(s.length * 0.95)] ?? 0 };
+  };
+  const cols = steps(w, h, (k, u) => u * w + k), rows = steps(h, w, (k, u) => k * w + u);
+  const fixX = cols.seam > SEAM_OK * Math.max(1, cols.usual), fixY = rows.seam > SEAM_OK * Math.max(1, rows.usual);
+  if (!fixX && !fixY) return out;
+  // 0 inside the tile, rising to 1 at its edge over BAND of the tile
+  const edge = (t: number) => { const e = Math.min(t, 1 - t); const k = Math.min(1, Math.max(0, 1 - e / BAND)); return k * k * (3 - 2 * k); };
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    const m = Math.max(edge((x + 0.5) / w), edge((y + 0.5) / h));
-    const i = (y * w + x) * 4, j = (((y + (h >> 1)) % h) * w + ((x + (w >> 1)) % w)) * 4;
+    const m = Math.max(fixX ? edge((x + 0.5) / w) : 0, fixY ? edge((y + 0.5) / h) : 0);
+    if (m <= 0) continue;
+    const i = (y * w + x) * 4, j = (((fixY ? y + (h >> 1) : y) % h) * w + ((fixX ? x + (w >> 1) : x) % w)) * 4;
     for (let c = 0; c < 3; c++) out.data[i + c] = d[i + c] * (1 - m) + d[j + c] * m;
-    out.data[i + 3] = 255;
   }
   return out;
 }
+/** An edge step up to this many times the texture's own steps is seamless already; the band blended otherwise. */
+const SEAM_OK = 1.5, BAND = 0.08;
 
 /**
  * A texture tiled across `mask` of a W × H picture: one texture picture covers `tilePx` × `tileHpx` pixels (the wall's

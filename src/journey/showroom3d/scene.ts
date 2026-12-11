@@ -8,6 +8,7 @@
 import * as THREE from "three";
 import type { Wall } from "../state";
 import { seenOn, type Extra, type Opening, type PieceModel, type ShowroomModel } from "./model";
+import { MATERIAL_KINDS, type MaterialKind, type SurfacePass } from "../library/materials";
 
 export type View = "room" | "A" | "B" | "C" | "D" | "doll" | "plan" | "walk";
 type G = THREE.Group;
@@ -153,19 +154,21 @@ function artTex(colors: string[], n: number) {
 
 /* ---------- materials ---------- */
 
-const std = (c: string, rough: number, metal = 0) => new THREE.MeshStandardMaterial({ color: col(c), roughness: rough, metalness: metal });
+/** A material tagged with what it is (`userData.kind`, MATERIAL_KINDS): the surface pass reads it (renderSurfacePass). */
+const kinded = <T extends THREE.Material>(m: T, kind: MaterialKind): T => { m.userData.kind = kind; return m; };
+const std = (c: string, rough: number, metal = 0) => kinded(new THREE.MeshStandardMaterial({ color: col(c), roughness: rough, metalness: metal }), metal ? "metal" : "paint");
 const paint = (c: string, rough = 0.5) => std(c, rough, 0);
 const metalM = (c: string) => std(c, 0.34, 1);
-const woodM = (c: string, rough = 0.42) => new THREE.MeshStandardMaterial({ map: woodTex(), color: tint(c), roughness: rough });
+const woodM = (c: string, rough = 0.42) => kinded(new THREE.MeshStandardMaterial({ map: woodTex(), color: tint(c), roughness: rough }), "wood");
 function velvet(c: string) {
   const k = col(c);
-  return new THREE.MeshPhysicalMaterial({ color: k, roughness: 0.92, sheen: 1, sheenRoughness: 0.42, sheenColor: k.clone().lerp(col("#ffffff"), 0.5), bumpMap: weaveTex(), bumpScale: 0.0015 });
+  return kinded(new THREE.MeshPhysicalMaterial({ color: k, roughness: 0.92, sheen: 1, sheenRoughness: 0.42, sheenColor: k.clone().lerp(col("#ffffff"), 0.5), bumpMap: weaveTex(), bumpScale: 0.0015 }), "velvet");
 }
-const leather = (c: string) => new THREE.MeshPhysicalMaterial({ color: col(c), roughness: 0.48, clearcoat: 0.3, clearcoatRoughness: 0.55, bumpMap: weaveTex(), bumpScale: 0.0008 });
-const linen = (c: string) => new THREE.MeshStandardMaterial({ color: col(c), roughness: 0.95, bumpMap: weaveTex(), bumpScale: 0.002 });
-const boucle = (c: string) => new THREE.MeshStandardMaterial({ color: col(c), roughness: 1, bumpMap: weaveTex(), bumpScale: 0.007 });
+const leather = (c: string) => kinded(new THREE.MeshPhysicalMaterial({ color: col(c), roughness: 0.48, clearcoat: 0.3, clearcoatRoughness: 0.55, bumpMap: weaveTex(), bumpScale: 0.0008 }), "leather");
+const linen = (c: string) => kinded(new THREE.MeshStandardMaterial({ color: col(c), roughness: 0.95, bumpMap: weaveTex(), bumpScale: 0.002 }), "fabric");
+const boucle = (c: string) => kinded(new THREE.MeshStandardMaterial({ color: col(c), roughness: 1, bumpMap: weaveTex(), bumpScale: 0.007 }), "fabric");
 const fab = (kind: string | undefined, c: string): Mat => (kind === "boucle" ? boucle(c) : kind === "leather" ? leather(c) : kind === "velvet" ? velvet(c) : linen(c));
-const glass = (c: string, op: number) => new THREE.MeshPhysicalMaterial({ color: col(c), roughness: 0.04, transparent: true, opacity: op, depthWrite: false });
+const glass = (c: string, op: number) => kinded(new THREE.MeshPhysicalMaterial({ color: col(c), roughness: 0.04, transparent: true, opacity: op, depthWrite: false }), "glass");
 function glow(eve: boolean, k = 1) {
   const v = (eve ? 2.4 : 1.25) * k, m = new THREE.MeshBasicMaterial();
   m.color.setRGB(v, v * 0.84, v * 0.58);
@@ -1714,6 +1717,96 @@ const SUN_ELEVATION = (22 * PI) / 180;
 
 /** How much brighter full sun makes a surface than the room's light alone (1 + SUN_GAIN). */
 export const SUN_GAIN = 1.5;
+
+/**
+ * The surface pass of one wall (library/materials.ts): every piece seen at the wall's camera, each pixel's surface
+ * direction (normal, in the camera's frame: x right, y up, z towards the viewer) and what it is made of (the 3D
+ * material's tag, MATERIAL_KINDS code; 0 = the room or an untagged part). The pieces only, the room hidden: a pixel
+ * is the front-most piece, as the id render has it. Two small renders, no light.
+ */
+export function renderSurfacePass(m: ShowroomModel, wall: Wall, width: number, height: number, floorM: number, pitch: number): SurfacePass {
+  const len = wall === "A" || wall === "C" ? m.room.w : m.room.l;
+  const onWall: ShowroomModel = { ...m, openings: m.openings.filter((o) => o.wall === wall), pieces: m.pieces.filter((p) => seenOn(p, wall) && p.category !== "rug"), extras: [] };
+  const canvas = document.createElement("canvas");
+  canvas.width = width; canvas.height = height;
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, preserveDrawingBuffer: true });
+  try {
+    renderer.setPixelRatio(1);
+    renderer.setSize(width, height, false);
+    renderer.toneMapping = THREE.NoToneMapping;
+    renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
+    const built = buildScene(onWall, false);
+    const camera = elevationCamera(m.room, wall, width / height, floorM, pitch);
+    keepInFrame(built.scene, camera, len / 2);
+    built.scene.background = new THREE.Color(0, 0, 0);
+    const ids = new Set(onWall.pieces.map((p) => p.id));
+    const inPiece = (o: THREE.Object3D) => { for (let q: THREE.Object3D | null = o; q; q = q.parent) if (ids.has(q.userData.id as string)) return true; return false; };
+    const meshes: { mesh: THREE.Mesh; was: THREE.Material | THREE.Material[] }[] = [];
+    built.scene.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      if (!inPiece(o)) { mesh.visible = false; return; }
+      meshes.push({ mesh, was: mesh.material });
+    });
+    const read = () => {
+      renderer.render(built.scene, camera);
+      const c2 = document.createElement("canvas"); c2.width = width; c2.height = height;
+      const g = c2.getContext("2d")!;
+      g.drawImage(canvas, 0, 0);
+      return g.getImageData(0, 0, width, height).data;
+    };
+    // normals (view space, MeshNormalMaterial: rgb = n · 0.5 + 0.5)
+    const nm = new THREE.MeshNormalMaterial();
+    for (const { mesh } of meshes) mesh.material = nm;
+    const nd = read();
+    // materials: each kind its own flat colour (its code in red)
+    const codes = new Map<number, THREE.MeshBasicMaterial>();
+    const kindOf = (mt: THREE.Material | THREE.Material[]) => { const one = Array.isArray(mt) ? mt[0] : mt; return Math.max(1, MATERIAL_KINDS.indexOf((one?.userData?.kind as MaterialKind) ?? "paint")); };
+    for (const { mesh, was } of meshes) {
+      const k = kindOf(was);
+      let mb = codes.get(k);
+      if (!mb) { mb = new THREE.MeshBasicMaterial({ color: new THREE.Color(k / 255, 0, 0) }); codes.set(k, mb); }
+      mesh.material = mb;
+    }
+    const md = read();
+    const normal = new Float32Array(width * height * 3), material = new Uint8Array(width * height);
+    for (let p = 0; p < width * height; p++) {
+      const i = p * 4;
+      if (md[i] === 0 && md[i + 1] === 0 && md[i + 2] === 0) continue;
+      material[p] = Math.min(MATERIAL_KINDS.length - 1, md[i]);
+      const n = [nd[i] / 127.5 - 1, nd[i + 1] / 127.5 - 1, nd[i + 2] / 127.5 - 1], l = Math.hypot(n[0], n[1], n[2]) || 1;
+      normal[p * 3] = n[0] / l; normal[p * 3 + 1] = n[1] / l; normal[p * 3 + 2] = n[2] / l;
+    }
+    nm.dispose(); codes.forEach((c) => c.dispose());
+    return { normal, material, width, height };
+  } finally {
+    renderer.dispose();
+    renderer.forceContextLoss?.();
+  }
+}
+
+/**
+ * The room's main light at a wall, as a direction in that wall's camera frame (x right, y up, z towards the viewer):
+ * the sun as renderSunPass aims it when the room has a window (or a door on another wall), else the soft key light
+ * from the upper left that renderPieceShadows uses. For the material light (library/materials.ts) and the scene
+ * configuration.
+ */
+export function roomLightDir(m: ShowroomModel, wall: Wall, floorM: number, pitch: number): { dir: [number, number, number]; from: "sun" | "key" } {
+  const camera = elevationCamera(m.room, wall, 16 / 9, floorM, pitch);
+  camera.updateMatrixWorld(true);
+  const toCam = (v: THREE.Vector3) => { const q = v.clone().transformDirection(camera.matrixWorldInverse); return [q.x, q.y, q.z] as [number, number, number]; };
+  const win = m.openings.find((o) => o.kind === "window") ?? m.openings.find((o) => o.kind === "door" && o.wall !== wall);
+  if (win) {
+    const at = frames(m.room.w, m.room.l)[win.wall].at(win.at, 0, 0), mid = new THREE.Vector3(m.room.w / 2, 0, m.room.l / 2);
+    const flat = new THREE.Vector3(at.x - mid.x, 0, at.z - mid.z).normalize();
+    // towards the sun: back out through the window, up at its elevation
+    return { dir: toCam(new THREE.Vector3(flat.x * Math.cos(SUN_ELEVATION), Math.sin(SUN_ELEVATION), flat.z * Math.cos(SUN_ELEVATION))), from: "sun" };
+  }
+  const right = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion), back = new THREE.Vector3(0, 0, 1).applyQuaternion(camera.quaternion);
+  right.y = 0; right.normalize(); back.y = 0; back.normalize();
+  // renderPieceShadows' key: 3.2 left, 3.4 towards the camera, 4.2 up of the room's middle
+  return { dir: toCam(new THREE.Vector3().addScaledVector(right, -3.2).addScaledVector(back, 3.4).add(new THREE.Vector3(0, 4.2, 0)).normalize()), from: "key" };
+}
 
 /** A box blur, radius r, twice (close to a Gaussian). */
 function blurBox(m: Float32Array, W: number, H: number, r: number): Float32Array {

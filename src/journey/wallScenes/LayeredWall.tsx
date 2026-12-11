@@ -18,6 +18,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useJourney, type JourneyState } from "../state";
 import { LINK_NOTE, diningChairs, linkOf, setLinked, type Link } from "./linkedChoices";
 import { photorealWall, storeDesignImage } from "../services";
+import { lightInWords, type SceneConfig } from "./sceneConfig";
 import { saveConfirmed } from "./composition";
 import type { Pic, WallScene } from "./runner";
 
@@ -35,7 +36,7 @@ type Layer = {
   /** Where each option comes from, in plain words (piece library, shop product, AI edit…): walls made from 7 Dec 2026. */
   sources?: string[];
 };
-type Manifest = { mode?: "pro"; method?: string; background: string; imageSize: { width: number; height: number }; layers: Record<string, Layer>; hotspots?: Record<string, Layer> };
+type Manifest = { mode?: "pro"; method?: string; scene?: SceneConfig; background: string; imageSize: { width: number; height: number }; layers: Record<string, Layer>; hotspots?: Record<string, Layer> };
 
 const cache = new Map<string, Promise<Manifest>>();
 function loadManifest(url: string) {
@@ -131,7 +132,7 @@ export function LayeredWall({ wall, scene }: { wall: Pic; scene: WallScene }) {
           <button type="button" className="lw-tab" aria-pressed={steps} onClick={() => setSteps(!steps)}>{steps ? "Hide step by step" : "Step by step"}</button>
           <ConfirmButton wall={wall} sceneUrl={scene.manifestUrl ?? ""} m={m} layers={shown} at={at} picks={picks} done={same} />
           {same && final
-            ? <PhotorealButton wall={wall} finalUrl={final.url} made={!!final.real} />
+            ? <PhotorealButton wall={wall} finalUrl={final.url} made={!!final.real} scene={m.scene} />
             : <button type="button" className="lw-tab" disabled title="Confirm options first">Make it photoreal (1 AI picture)</button>}
           {changed > 0 && <button type="button" className="lw-tab" onClick={backToPreview}>Back to my preview</button>}
         </div>
@@ -196,14 +197,15 @@ function ConfirmButton({ wall, sceneUrl, m, layers, at, picks, done }: { wall: P
 }
 
 /** One AI picture, only on this button: the confirmed wall turned into a real photograph, kept with the journey. */
-function PhotorealButton({ wall, finalUrl, made }: { wall: Pic; finalUrl: string; made: boolean }) {
+function PhotorealButton({ wall, finalUrl, made, scene }: { wall: Pic; finalUrl: string; made: boolean; scene?: SceneConfig }) {
   const { s, set } = useJourney();
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const go = async () => {
     setBusy(true); setErr("");
     try {
-      const real = await photorealWall(s, finalUrl);
+      // the wall's own light, from its scene configuration (walls made from 10 Dec 2026), so the AI keeps it
+      const real = await photorealWall(s, finalUrl, lightInWords(scene));
       set((p) => {
         const f = p.showroom?.final?.[wall];
         if (!f || f.url !== finalUrl) return {};

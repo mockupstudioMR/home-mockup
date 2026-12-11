@@ -13,6 +13,7 @@ import * as now from "@/journey/showroom3d/scene";
 import * as before from "./sceneBefore";
 import { castShadow, featherEdge, photoFinish, withRoomShadow } from "@/journey/library/compose";
 import { drawPro } from "@/journey/wallScenes/proLayers";
+import { floorReflection, shadeBySurface } from "@/journey/library/materials";
 import { PIECE_SUN, SUN_EXPOSURE, exposed, inSun } from "@/journey/wallScenes/roomFrom3D";
 import type { Rgba } from "@/journey/wallScenes/layers";
 import type { JourneyState } from "@/journey/state";
@@ -44,6 +45,8 @@ async function main() {
   const shA = now.renderPieceShadows(m, wall, W, H, floorM, pitch, standing);
   const t3 = performance.now();
   const sun = now.renderSunPass(m, wall, W, H, floorM, pitch, standing);
+  const surf = now.renderSurfacePass(m, wall, W, H, floorM, pitch), mainLight = now.roomLightDir(m, wall, floorM, pitch);
+  log(`main light ${mainLight.from} ${mainLight.dir.map((v) => v.toFixed(2)).join(",")}`);
   const t4 = performance.now();
   log(`${W}×${H} · guides ${Math.round(t1 - t0)} ms · shadows before ${Math.round(t2 - t1)} ms, after ${Math.round(t3 - t2)} ms · sun ${Math.round(t4 - t3)} ms · sun max ${Math.max(...sun.room.filter((_, i) => i % 97 === 0)).toFixed(2)} · in sun ${(100 * sun.room.filter((v) => v > 0.2).length / sun.room.length).toFixed(1)}%`);
   const ids = full.ids!, idOf = (p: number) => (ids.data[p] ? ids.keys[ids.data[p] - 1] : "");
@@ -65,9 +68,12 @@ async function main() {
       // its shadow never on another standing piece (keepOffOthers)
       for (let q = 0; q < W * H; q++) { const k = idOf(q); if (k && k !== p.id && standing.includes(k) && !alpha[q]) shadow.data[q * 4] = shadow.data[q * 4 + 1] = shadow.data[q * 4 + 2] = 255; }
       const sunny = after && sun.room.some((v) => v > 0.2);
-      const shone = !sunny ? colour : kind === "flat" ? inSun(colour, sun.room, [alpha]) : inSun(colour, sun.onPieces, [alpha], PIECE_SUN);
+      const mine = (q: number) => idOf(q) === p.id;
+      const bySurface = after && kind === "standing" && params.get("materials") !== "0" ? shadeBySurface(colour, alpha, surf, mine, mainLight.dir) : colour;
+      const shone = !sunny ? bySurface : kind === "flat" ? inSun(bySurface, sun.room, [alpha]) : inSun(bySurface, sun.onPieces, [alpha], PIECE_SUN);
       let layer = { alpha, colour: photoFinish(shone, alpha), shadow, soft: false };
       if (after) layer = { ...featherEdge(layer, (q) => { const k = idOf(q); return !!k && k !== p.id && standing.includes(k); }), soft: true };
+      if (after && kind === "standing") layer = { ...layer, colour: floorReflection(layer.colour, layer.alpha, (q) => idOf(q) === "floor", 0.1) };
       photo = drawPro(photo, layer);
     }
     return photo;

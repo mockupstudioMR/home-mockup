@@ -224,41 +224,66 @@ export function placePiece(piece: Rgba, target: PxBox, W: number, H: number, fli
 }
 
 /**
- * The piece's upholstery in a new colour, keeping its light and texture: the library pieces are photographed in
- * neutral light grey, so the near-grey pixels are the fabric (wood, metal and dark legs keep their own colour).
+ * The piece's upholstery in a new colour, keeping its light, folds and weave: the library pieces are photographed in
+ * neutral light grey, so the near-grey pixels are the fabric (wood, metal and coloured legs keep their own colour; where
+ * the 3D room says what a part is made of, only its fabric: materials.ts fabricOnly). Dark grey counts too: the deep
+ * folds and seams are the same fabric in shadow (left grey, they showed as dead grey lines in a coloured sofa).
+ *
+ * Done in linear light, like a real dye under real light (11 Dec 2026; it was the colour × a stretched shade in sRGB,
+ * which made highlights more saturated and the whole cover one flat, plastic colour):
+ *  - the fabric's albedo is the chosen colour; its light is the photographed light (blurred over the weave) against
+ *    the cover's middle, its weave what the blur leaves out, both multiplied in;
+ *  - each fabric its own response (FABRIC): velvet deeper in its folds and a pale sheen where the light catches it,
+ *    linen and bouclé matt with a more visible weave, leather a little gloss;
+ *  - shadows a touch richer in colour, highlights a touch paler, as dyed cloth looks in a photograph.
  */
-export function recolour(colour: Rgba, alpha: Float32Array, hex: string): Rgba {
+export function recolour(colour: Rgba, alpha: Float32Array, hex: string, isFabric?: (p: number) => boolean, fabricKind?: string): Rgba {
   const { width: W, height: H } = colour;
   const fabric = new Float32Array(alpha.length), d = colour.data;
   for (let p = 0; p < alpha.length; p++) {
     if (alpha[p] < 0.5) continue;
     const i = p * 4, r = d[i], g = d[i + 1], b = d[i + 2];
     const mx = Math.max(r, g, b), mn = Math.min(r, g, b);
-    if (mx > 70 && (mx - mn) / mx < 0.16) fabric[p] = 1;
+    // (a painted door's dark knob and hinges are metal, not its paint in shadow: only fabric takes the dark greys)
+    const neutral = mx > 70 ? (mx - mn) / mx < 0.16 : fabricKind !== "paint" && mx > 10 && mx - mn < 12;
+    if (neutral && (!isFabric || isFabric(p))) fabric[p] = 1;
   }
-  // the fabric in the new colour, keeping its light and its weave: the AI's grey pieces are evenly lit and low in
-  // contrast, and dyed as they were they came out flat, one plastic colour. The shading (the fabric's light, blurred
-  // over the weave) is spread a little (1.5×) and the weave (what the blur leaves out) laid back on top
+  const f = FABRIC[fabricKind ?? ""] ?? FABRIC.default;
+  const lin = (v: number) => Math.pow(v / 255, 2.2), srgb = (v: number) => 255 * Math.pow(Math.min(1, Math.max(0, v)), 1 / 2.2);
   const L = new Float32Array(alpha.length);
   const ls: number[] = [];
-  for (let p = 0; p < alpha.length; p++) if (fabric[p]) { const i = p * 4; L[p] = d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114; if (p % 3 === 0) ls.push(L[p]); }
+  for (let p = 0; p < alpha.length; p++) if (fabric[p]) { const i = p * 4; L[p] = Math.max(1e-4, lin(d[i]) * 0.2126 + lin(d[i + 1]) * 0.7152 + lin(d[i + 2]) * 0.0722); if (p % 3 === 0) ls.push(L[p]); }
   ls.sort((a, b) => a - b);
-  const ref = Math.max(1, ls.length ? ls[ls.length >> 1] : 128);
+  const ref = Math.max(1e-3, ls.length ? ls[ls.length >> 1] : 0.2);
   const r6 = Math.max(2, Math.round(Math.min(W, H) * 0.004));
   const num = blur(L.map((v, p) => (fabric[p] ? v : 0)), W, H, r6), den = blur(fabric, W, H, r6);
-  const hn = parseInt(hex.replace("#", "").slice(0, 6), 16), tint = [(hn >> 16) & 255, (hn >> 8) & 255, hn & 255];
-  const tl = Math.max(20, tint[0] * 0.299 + tint[1] * 0.587 + tint[2] * 0.114);
+  const hn = parseInt(hex.replace("#", "").slice(0, 6), 16), albedo = [lin((hn >> 16) & 255), lin((hn >> 8) & 255), lin(hn & 255)];
   const out: Rgba = { data: new Uint8ClampedArray(d), width: W, height: H };
   for (let p = 0; p < alpha.length; p++) {
     const i = p * 4;
     if (alpha[p] < 0.5) { out.data[i] = out.data[i + 1] = out.data[i + 2] = 0; out.data[i + 3] = 255; continue; }
     if (!fabric[p]) continue;
-    const mean = den[p] > 0.01 ? num[p] / den[p] : L[p];
-    const shade = Math.max(0.35, Math.min(1.45, 1 + (mean / ref - 1) * 1.5)), weave = (L[p] - mean) * (0.6 + tl / 255);
-    for (let c = 0; c < 3; c++) out.data[i + c] = tint[c] * shade + weave * (tint[c] / tl);
+    const mean = den[p] > 0.01 ? Math.max(1e-4, num[p] / den[p]) : L[p];
+    const light = Math.min(2.2, Math.max(0.06, Math.pow(mean / ref, f.contrast))), weave = Math.min(1.8, Math.max(0.4, Math.pow(L[p] / mean, f.weave)));
+    const c = albedo.map((a) => a * light * weave);
+    const y = c[0] * 0.2126 + c[1] * 0.7152 + c[2] * 0.0722;
+    // richer in the shadows, paler where the light catches it (velvet's sheen, leather's gloss)
+    const sat = light < 1 ? 1 + (1 - light) * 0.25 : 1 - Math.min(0.25, (light - 1) * f.sheen);
+    const shine = Math.max(0, light - 1) * f.sheen * 0.05;
+    for (let k = 0; k < 3; k++) out.data[i + k] = srgb(y + (c[k] - y) * sat + shine);
   }
   return out;
 }
+
+/** How each fabric takes the light: contrast of its folds, how much weave shows, how it sheens where lit. */
+const FABRIC: Record<string, { contrast: number; weave: number; sheen: number }> = {
+  velvet: { contrast: 1.3, weave: 0.7, sheen: 0.25 },
+  leather: { contrast: 1.15, weave: 0.5, sheen: 0.3 },
+  linen: { contrast: 1.05, weave: 1.15, sheen: 0.1 },
+  boucle: { contrast: 1.0, weave: 1.35, sheen: 0.05 },
+  paint: { contrast: 1.0, weave: 1.0, sheen: 0.1 },
+  default: { contrast: 1.15, weave: 1.0, sheen: 0.12 },
+};
 
 /** Whether a piece's fabric takes the person's colours: upholstered pieces and rugs. Wood, stone and metal pieces
  *  (tables, sideboards, shelves, lamps) keep their own materials: a grey stone top is not fabric. */

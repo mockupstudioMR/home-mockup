@@ -123,3 +123,27 @@ pictures, so it belongs in a browser test (Playwright against a seeded journey) 
 
 Still open from Phase 2: the scene configuration stored as data in the manifest; light falling on pieces by surface
 direction (needs normals, Phase 3); the window's own light spill on the wall next to it.
+
+## 7. Phase 2 completed and phase 3 (branch `rendering/phase3-materials`)
+
+- **Scene configuration as data** (`wallScenes/sceneConfig.ts`): every wall's manifest carries `scene`: the room,
+  openings and pieces (metres, rotation), the camera (wall, orthographic, pitch, floor depth, size, px/cm), the light
+  (main light direction, the sun and the opening it comes through, exposure, occlusion) and the rendering (sRGB, the
+  tone curve, the finish, soft or hard edges). "Make it photoreal" now describes the wall's own light from it
+  (`lightInWords`) instead of always "soft daylight from the upper left".
+- **Surface pass** (`scene.ts renderSurfacePass`): per wall, every piece's normals and materials at the wall's
+  camera. The 3D room's materials are tagged (velvet, leather, fabric, wood, metal, glass, paint).
+- **Light by surface** (`library/materials.ts shadeBySurface`): a library piece is lit by the room's main light on
+  each of its surfaces, as a ratio to the library's own photographed light (no double lighting, 0.75–1.3).
+- **Material response**: velvet sheens towards its grazing edges, leather and metal catch a highlight, wood keeps a
+  faint sheen and crisper grain, fabric a crisper weave.
+- **Material masks for recolour** (`fabricOnly`): a grey part the 3D room says is metal, wood, glass or paint is never
+  dyed the fabric's colour.
+- **Floor reflection** (`floorReflection`): standing pieces mirrored faintly in the polished floor, in their own
+  layer (it goes with the piece).
+- Checked in Chromium on the reference room: `quality/realism/materials-before-after.png` (main before phase 2 |
+  now | the light alone).
+
+Not done, and why: per-piece normal maps from the library pictures themselves (the AI's piece differs a little from
+its 3D sketch; the 3D room's normals are used, lined up by the same outline); real delighting of the library pictures
+(needs inverse rendering; the ratio method above stands in); glass transparency (no glass pieces in the library yet).
