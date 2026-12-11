@@ -482,7 +482,7 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
       if (!a || !box) continue;
       const src = cleanPiece(await tex(a.pieceUrl));
       if (!src) continue;
-      const placed = placePiece(src, exactBox(box as PctBox, W, H), W, H);
+      const placed = placePiece(src, exactBox(box as PctBox, W, H), W, H, false, undefined, false);
       const colour = kind === "door" ? recolour(placed.colour, placed.alpha, m.surfaces.door) : placed.colour;
       const light = lightOn(lightRgba, placed.alpha);
       for (let p = 0; p < placed.alpha.length; p++) if (placed.alpha[p] >= 0.5) { const i = p * 4; for (let c = 0; c < 3; c++) room.data[i + c] = colour.data[i + c] * light[p]; }
