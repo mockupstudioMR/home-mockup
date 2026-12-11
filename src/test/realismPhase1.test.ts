@@ -45,6 +45,24 @@ describe("textures tile without seams", () => {
   });
 });
 
+describe("seamless never doubles a pattern", () => {
+  // planks that already tile: grain along x (a whole number of waves per tile), a joint every 8 rows
+  const S = 48;
+  const planks = pic(S, S, (x, y) => { const v = y % 8 === 0 ? 90 : 160 + 30 * Math.sin((2 * Math.PI * x * 3) / S + (y >> 3)); return [v, v * 0.8, v * 0.6]; });
+  it("a texture that already tiles is left exactly as it is (no ghost of a shifted copy)", () => {
+    const out = seamless(planks);
+    expect(Array.from(out.data)).toEqual(Array.from(planks.data));
+  });
+  it("one that doesn't is blended only in a narrow band at its edges: its middle and most of the tile stay itself", () => {
+    const rough = pic(S, S, (x, y) => { const v = (y % 8 === 0 ? 90 : 160) + x * 1.5; return [v, v * 0.8, v * 0.6]; }); // a step across x
+    const out = seamless(rough);
+    for (const x of [6, 12, 24, 36, 41]) expect(out.data[(20 * S + x) * 4]).toBe(rough.data[(20 * S + x) * 4]);
+    expect(Math.abs(out.data[(20 * S + S - 1) * 4] - out.data[20 * S * 4])).toBeLessThan(Math.abs(rough.data[(20 * S + S - 1) * 4] - rough.data[20 * S * 4]) / 3);
+    // the joints (rows) are not blended: only the axis with a seam is
+    expect(out.data[(8 * S + 24) * 4]).toBe(rough.data[(8 * S + 24) * 4]);
+  });
+});
+
 describe("dark surfaces keep their grain", () => {
   const W = 60, H = 20;
   // planks: a light wood texture with grain lines
