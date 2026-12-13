@@ -126,7 +126,16 @@ def curtain(w_px, h_px, flip=False):
 
 # ---------------------------------------------------------------- placing pieces (cm on the wall -> px)
 def stand(w, piece, x_cm, w_cm, h_cm, depth_cm, shadow=0.42):
-  """Standing piece against the wall; x_cm is its left edge along the wall."""
+  """Fit a standing piece proportionally, retaining target centre and floor anchor."""
+  bounds = piece.getchannel("A").getbbox()
+  if bounds is None:
+    raise ValueError("Standing piece has no visible pixels")
+  piece = piece.crop(bounds)
+  ratio = piece.width / piece.height
+  fitted_w = min(w_cm, h_cm * ratio)
+  fitted_h = fitted_w / ratio
+  x_cm += (w_cm - fitted_w) / 2
+  w_cm, h_cm = fitted_w, fitted_h
   dx = DX[w.light]
   base_y = w.y1 + depth_cm * 0.42 * PX / 2
   s = (base_y - w.yh) / (w.y1 - w.yh)
