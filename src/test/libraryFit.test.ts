@@ -28,8 +28,9 @@ const wrongIn = (alpha: Float32Array) => {
 
 describe("a library piece lined up with its shape in the 3D room", () => {
   it("its top and legs land where the 3D room has them", () => {
-    const even = placePiece(sample, target, W, H);
-    const fitted = placePiece(sample, target, W, H, false, shape);
+    // filling the place (proportions not kept: 1.5× wider than the sample, past MAX_STRETCH)
+    const even = placePiece(sample, target, W, H, false, undefined, false);
+    const fitted = placePiece(sample, target, W, H, false, shape, false);
     expect(wrongIn(fitted.alpha)).toBeLessThan(wrongIn(even.alpha) / 4);
     expect(fitted.alpha[25 * W + 40]).toBe(0); // under the thin top: floor, not the sample's thick top
     expect(fitted.alpha[30 * W + 17]).toBe(1); // the left leg, inset
@@ -37,7 +38,7 @@ describe("a library piece lined up with its shape in the 3D room", () => {
     expect(Array.from(fitted.colour.data.slice((14 * W + 40) * 4, (14 * W + 40) * 4 + 3))).toEqual([200, 60, 60]);
   });
   it("mirrored, the legs still land on the 3D room's legs", () => {
-    const fitted = placePiece(sample, target, W, H, true, shape);
+    const fitted = placePiece(sample, target, W, H, true, shape, false);
     expect(fitted.alpha[30 * W + 62]).toBe(1);
     expect(fitted.alpha[30 * W + 68]).toBe(0);
   });
