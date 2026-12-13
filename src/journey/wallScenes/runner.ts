@@ -26,6 +26,7 @@ import { editMaskFrom, segmentPhoto } from "./segment";
 import { dyeSurface, paintWall, wallMask, wallSeeds } from "./wallPaint";
 import { alphaBox, altMask, keepOff, limitAlpha, centreOf, composite, cutAlt, cutLayer, driftOutside, matchTone, morph, pxBox, unionAlpha, type AltCut, type PctBox, type Rgba } from "./layers";
 import { wallItems, type WallItem } from "./items";
+import { layerFacts } from "./layerFacts";
 import { strayThings, type Stray } from "./strays";
 import { floorLineOf, moveFloorLine } from "./align";
 import { openingOption } from "./openingOptions";
@@ -957,7 +958,10 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
         for (const [sh, c, th] of files) { shadows.push(sh); colours.push(c); thumbs.push(th); }
         if (variants.length < 2 && !item.note) skipped.push(item.title);
         // soft-edged pieces (library walls) are added over their shadow; a layer is soft only if every option is
-        layers[name] = { title: item.title, group: item.group, order, visible: true, blend: variants.every((v) => v.piece.soft) ? "pro-soft" : "pro", variations: colours, shadows, shadow: shadows[0], thumbnails: thumbs, variationNames: variants.map((v) => v.name), sources: variants.map((v) => v.from), ...(variants.length < 2 ? { note: item.note ?? NOTE } : {}), hotspot };
+        // step 3: what the piece is (size, depth, shape, material), saved with its layer
+        const pm3 = m.pieces.find((p) => p.id === item.id);
+        const facts = layerFacts(pm3, at, (guide.outlines?.[item.id] ?? guide.boxes[item.id]) as [number, number, number, number] | undefined, !!pm3 && RECOLOURED.has(pm3.category));
+        layers[name] = { title: item.title, group: item.group, order, visible: true, ...(facts ? { facts } : {}), blend: variants.every((v) => v.piece.soft) ? "pro-soft" : "pro", variations: colours, shadows, shadow: shadows[0], thumbnails: thumbs, variationNames: variants.map((v) => v.name), sources: variants.map((v) => v.from), ...(variants.length < 2 ? { note: item.note ?? NOTE } : {}), hotspot };
         assets[item.id] = { variations: colours, thumbnails: thumbs, names: variants.map((v) => v.name) };
         saved.push({ id: item.id, title: item.title, names: variants.map((v) => v.name) });
         continue;
