@@ -29,3 +29,4 @@ qa/floorplan/.real-plans/
 HomeMockUp-TestData/
 batch-*-seed*/
 quality/realism/sceneBefore.ts
+quality/algorithm/out/

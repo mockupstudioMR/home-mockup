@@ -48,7 +48,7 @@ export type BenchMethod = "taken-apart" | "built" | "library" | "realistic";
 export type WallResult = { room: string; wall: Wall; pieces: number; metrics: Metrics; score: number; worst: string[]; image?: Rgba };
 
 const WIDTH = 240;
-const ROOM_OLD = { wall: [214, 204, 190], floor: [150, 110, 80] }, ROOM_NEW = { wall: [120, 138, 150], floor: [92, 64, 46] };
+export const ROOM_OLD = { wall: [214, 204, 190], floor: [150, 110, 80] }, ROOM_NEW = { wall: [120, 138, 150], floor: [92, 64, 46] };
 
 /** Deterministic colour noise, so fabric and wood have texture (like a photo) and runs repeat exactly. */
 const noise = (x: number, y: number) => { const n = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453; return n - Math.floor(n) - 0.5; };
@@ -61,7 +61,7 @@ const hue = (id: string) => {
 };
 const pieceColour = (id: string): number[] => { const h = hue(id); return [70 + (h % 120), 60 + ((h >> 7) % 110), 55 + ((h >> 14) % 100)]; };
 
-type Trace = { id: Int16Array; ids: string[]; light: Float32Array; pos: Float32Array; normal: Float32Array };
+export type Trace = { id: Int16Array; ids: string[]; light: Float32Array; pos: Float32Array; normal: Float32Array };
 /** The light every trace used until the realistic method: one fixed direction in the world, the same on every wall. */
 const FIXED_LIGHT = new THREE.Vector3(0.35, 0.8, 0.5).normalize();
 
@@ -72,7 +72,7 @@ function idOf(o: THREE.Object3D | null): string {
 const shown = (o: THREE.Object3D) => { for (let p: THREE.Object3D | null = o; p; p = p.parent) if (!p.visible) return false; return true; };
 
 /** Which item every pixel shows (ray-traced), how it's lit, and where it is in the room. */
-function trace(scene: THREE.Scene, camera: THREE.Camera, W: number, H: number, L: THREE.Vector3 = FIXED_LIGHT): Trace {
+export function trace(scene: THREE.Scene, camera: THREE.Camera, W: number, H: number, L: THREE.Vector3 = FIXED_LIGHT): Trace {
   scene.updateMatrixWorld(true);
   const meshes: THREE.Object3D[] = [];
   scene.traverse((o) => { if ((o as THREE.Mesh).isMesh && shown(o)) meshes.push(o); });
@@ -99,7 +99,7 @@ function trace(scene: THREE.Scene, camera: THREE.Camera, W: number, H: number, L
 }
 
 /** The picture of a trace: room colours given, pieces in their own colours, contact shadows if `shade`. */
-function paint(t: Trace, W: number, H: number, room: typeof ROOM_OLD, shade: ((p: number) => number) | null): Rgba {
+export function paint(t: Trace, W: number, H: number, room: typeof ROOM_OLD, shade: ((p: number) => number) | null): Rgba {
   const img = { data: new Uint8ClampedArray(W * H * 4), width: W, height: H };
   for (let p = 0; p < W * H; p++) {
     const i = t.id[p], id = i >= 0 ? t.ids[i] : "sky", x = p % W, y = (p - x) / W;
@@ -116,14 +116,14 @@ function paint(t: Trace, W: number, H: number, room: typeof ROOM_OLD, shade: ((p
 }
 
 /** make-library-piece's light, in the library camera's space (x right, y up, z towards the camera): upper left. */
-const STUDIO_LIGHT = new THREE.Vector3(-0.45, 0.6, 0.66).normalize();
+export const STUDIO_LIGHT = new THREE.Vector3(-0.45, 0.6, 0.66).normalize();
 
 /**
  * A ready-made piece as the AI really makes it, not the ideal sketch (deterministic per piece): its colour a little
  * off (±4% a channel), its edge rough (about a fifth of the edge pixels gained or lost), and a soft shadow pool left
  * under it on the transparent background (cleanPiece has to take it away).
  */
-function aiDrift(a: Rgba, id: string) {
+export function aiDrift(a: Rgba, id: string) {
   const { width: w, height: h, data: d } = a, seed = hue(id) % 997;
   const drift = [0, 1, 2].map((c) => 1 + 0.08 * (((hue(id + c) % 1000) / 1000) - 0.5));
   for (let p = 0; p < w * h; p++) if (d[p * 4 + 3]) for (let c = 0; c < 3; c++) d[p * 4 + c] = d[p * 4 + c] * drift[c];

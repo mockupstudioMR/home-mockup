@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { LAYER_ALGORITHM, pieceLayer } from "@/journey/wallScenes/layerAlgorithm";
-import { fromDegrees, isCustomLight, lightInWords, lightVector, resolveLight, sunColour } from "@/journey/showroom3d/roomLight";
+import { fromDegrees, isCustomLight, lightInWords, lightLevel, lightTint, lightVector, resolveLight, sunColour } from "@/journey/showroom3d/roomLight";
+import { relightBySurface } from "@/journey/library/compose";
 import { LIB_LIGHT } from "@/journey/library/pieceLibrary";
 import type { Rgba } from "@/journey/wallScenes/layers";
 
@@ -33,6 +34,17 @@ describe("step 1: the room's light, configurable", () => {
     const v = lightVector(resolveLight({ preset: "custom", fromDeg: 90, heightDeg: 30 }, null));
     expect(v[0]).toBeCloseTo(Math.cos(Math.PI / 6), 5);
     expect(v[1]).toBeCloseTo(0.5, 5);
+  });
+  it("brings its colour and brightness: an evening sun is warm and dimmer, the usual daylight is level 1", () => {
+    const e = resolveLight({ preset: "evening" }, null), t = lightTint(e);
+    expect(0.299 * t[0] + 0.587 * t[1] + 0.114 * t[2]).toBeCloseTo(1, 5);
+    expect(t[0]).toBeGreaterThan(t[2]);
+    expect(lightLevel(resolveLight(undefined, null))).toBeCloseTo(1, 5);
+    expect(lightLevel(e)).toBeLessThan(1);
+    // a grey surface facing the evening sun turns warm
+    const grey: Rgba = { data: new Uint8ClampedArray([128, 128, 128, 255]), width: 1, height: 1 };
+    const warm = relightBySurface(grey, new Float32Array([1]), [0, 0, 1], [0, 0, 1], [0, 0, 1], 0.6, t).data;
+    expect(warm[0]).toBeGreaterThan(warm[2]);
   });
   it("is put in words for the AI finish (step 7), as the wall's camera sees it", () => {
     expect(lightInWords(resolveLight({ preset: "evening" }, null), [-0.8, 0.2, 0.5])).toBe("very low orange evening sun from the left");

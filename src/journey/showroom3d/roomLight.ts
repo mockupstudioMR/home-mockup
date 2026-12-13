@@ -72,6 +72,18 @@ export function resolveLight(choice: RoomLightChoice | undefined, towardWindow: 
   }
 }
 
+/** The light's colour as a multiplier, its brightness kept (luminance 1): what a surface in the sun takes on. */
+export function lightTint(l: ResolvedLight): [number, number, number] {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(l.colour.slice(i, i + 2), 16) / 255);
+  const y = 0.299 * r + 0.587 * g + 0.114 * b || 1;
+  return [r / y, g / y, b / y];
+}
+/**
+ * How bright the room is overall against the usual daylight (1): the sky's fill reaches every surface, the sun's
+ * strength only what it falls on (the 3D room's share: 0.62 and 0.38). A piece follows it, as the empty room does.
+ */
+export const lightLevel = (l: ResolvedLight) => 0.62 * l.fill + 0.38 * l.strength;
+
 /** Whether the person changed the light from the default (walls made with the default keep their key). */
 export const isCustomLight = (c: RoomLightChoice | undefined) => !!c && c.preset !== "window";
 

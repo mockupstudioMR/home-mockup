@@ -297,16 +297,18 @@ export const RECOLOURED = new Set(["sofa", "chair", "bed", "bench", "dchair", "r
  * they are its own. The ratio of the two shadings (soft daylight: a share `ambient` reaches every surface) is kept
  * within 0.7–1.4: a piece is never relit into black or white. Pixels with no normal keep their colour.
  */
-export function relightBySurface(colour: Rgba, alpha: Float32Array, normals: ArrayLike<number>, from: readonly [number, number, number], to: readonly [number, number, number], ambient = 0.6): Rgba {
+export function relightBySurface(colour: Rgba, alpha: Float32Array, normals: ArrayLike<number>, from: readonly [number, number, number], to: readonly [number, number, number], ambient = 0.6, tint?: readonly [number, number, number]): Rgba {
   if (normals.length !== alpha.length * 3) return colour;
   const out: Rgba = { data: new Uint8ClampedArray(colour.data), width: colour.width, height: colour.height };
-  const shade = (l: readonly number[], x: number, y: number, z: number) => ambient + (1 - ambient) * Math.max(0, x * l[0] + y * l[1] + z * l[2]);
+  const dot = (l: readonly number[], x: number, y: number, z: number) => Math.max(0, x * l[0] + y * l[1] + z * l[2]);
+  // the room's light colour (`tint`, a configured sun: warm when low), as much as the light falls on the surface
+  const t = tint ?? [1, 1, 1];
   for (let p = 0; p < alpha.length; p++) {
     if (alpha[p] < 0.5) continue;
     const x = normals[p * 3], y = normals[p * 3 + 1], z = normals[p * 3 + 2], n = Math.hypot(x, y, z);
     if (n < 0.5) continue;
-    const k = Math.min(1.4, Math.max(0.7, shade(to, x / n, y / n, z / n) / shade(from, x / n, y / n, z / n)));
-    for (let c = 0; c < 3; c++) out.data[p * 4 + c] = colour.data[p * 4 + c] * k;
+    const studio = ambient + (1 - ambient) * dot(from, x / n, y / n, z / n), direct = (1 - ambient) * dot(to, x / n, y / n, z / n);
+    for (let c = 0; c < 3; c++) out.data[p * 4 + c] = colour.data[p * 4 + c] * Math.min(1.4, Math.max(0.7, (ambient + direct * t[c]) / studio));
   }
   return out;
 }

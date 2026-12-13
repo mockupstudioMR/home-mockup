@@ -46,6 +46,8 @@ export type LightInput = {
   normals?: ArrayLike<number>; light?: V3;
   /** The light the piece's picture was made in (LIB_LIGHT; mirrored for a mirrored piece). */
   studio?: V3;
+  /** The room's light colour (a configured sun; roomLight.ts lightTint), luminance 1. */
+  tint?: V3;
   /** How bright the room is where the piece stands, against the room's middle (and the exposure): a factor, or
    * worked out from where the piece is. */
   level?: number | ((alpha: Float32Array) => number);
@@ -56,7 +58,7 @@ export type LightInput = {
 };
 /** Step 6: the piece lit as if by the room's own light. */
 export function step6Light(colour: Rgba, alpha: Float32Array, l: LightInput): Rgba {
-  let c = l.normals && l.light && l.studio ? relightBySurface(colour, alpha, l.normals, l.studio, l.light) : colour;
+  let c = l.normals && l.light && l.studio ? relightBySurface(colour, alpha, l.normals, l.studio, l.light, undefined, l.tint) : colour;
   if (l.level !== undefined) c = relit(c, alpha, typeof l.level === "number" ? l.level : l.level(alpha));
   if (l.sun) c = l.flat ? inSun(c, l.sun, [alpha]) : inSun(c, l.sun, [alpha], PIECE_SUN);
   return l.finish ? photoFinish(c, alpha) : c;

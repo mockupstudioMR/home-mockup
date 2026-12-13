@@ -8,7 +8,7 @@
 import * as THREE from "three";
 import type { Wall } from "../state";
 import { seenOn, type Extra, type Opening, type PieceModel, type ShowroomModel } from "./model";
-import { isCustomLight, lightInWords, lightVector, resolveLight, type ResolvedLight } from "./roomLight";
+import { isCustomLight, lightInWords, lightLevel, lightTint, lightVector, resolveLight, type ResolvedLight } from "./roomLight";
 
 export type View = "room" | "A" | "B" | "C" | "D" | "doll" | "plan" | "walk";
 type G = THREE.Group;
@@ -916,6 +916,8 @@ export type Guide = {
   normals?: Float32Array;
   /** The room's main light (its daylight, the sun through the first window) as this camera sees it: unit x, y, z. */
   light?: [number, number, number];
+  /** A light the person configured (step 1): its colour (luminance 1) and overall brightness against the usual. */
+  lightTint?: [number, number, number]; lightLevel?: number;
 };
 
 /** A camera looking straight at a wall from inside the room, framing exactly the wall: its length and its height. */
@@ -1304,6 +1306,7 @@ export function renderGuide(m: ShowroomModel, wall: Wall, width = 1536, canvasHe
     pm.dispose();
     const normals = normalPass(renderer, built.scene, camera, width, height);
     const light = lightInCamera(built, camera);
+    const custom = isCustomLight(m.light) ? { lightTint: lightTint(lightOf(m)), lightLevel: lightLevel(lightOf(m)) } : {};
     const ids = idPass(renderer, built.scene, camera, width, height);
     const alone = alonePass(renderer, built.scene, camera, width, height, onWall.pieces.filter((p) => p.category !== "rug").map((p) => p.id));
     built.scene.traverse((o) => {
@@ -1312,7 +1315,7 @@ export function renderGuide(m: ShowroomModel, wall: Wall, width = 1536, canvasHe
       const mt = [mesh.material, mesh.userData.orig] as (Mat | Mat[] | undefined)[];
       mt.flatMap((x) => (Array.isArray(x) ? x : x ? [x] : [])).forEach((x) => x.dispose());
     });
-    return { image, width, height, boxes, ids, outlines, alone, normals, light };
+    return { image, width, height, boxes, ids, outlines, alone, normals, light, ...custom };
   } finally {
     renderer.dispose();
     renderer.forceContextLoss?.();
