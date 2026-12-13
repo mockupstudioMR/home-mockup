@@ -190,13 +190,22 @@ const MAX_SHIFT = 0.12;
  * box (the piece's 3D box seen by the same camera: only its size changes). Bilinear, so edges stay smooth; a pixel
  * is the piece from half alpha on. Returns the piece on black and where it is (0–1).
  */
-/** Uniform fit, bottom-centred for floor contact. Legacy fitting remains available. */
-export function proportionateBox(src: PxBox, target: PxBox): PxBox {
+/**
+ * How much a piece's photo may be stretched off its own proportions (per axis) to fill its place in the 3D room.
+ * The photo's proportions are kept (bottom-centred) only for the rest of a larger mismatch: a little stretch can't
+ * be seen, while a piece much smaller than its 3D place leaves the place empty and its shadow, hotspot and the
+ * pieces it hides no longer line up with it.
+ */
+export const MAX_STRETCH = 0.25;
+
+/** Fit keeping the photo's proportions within MAX_STRETCH, bottom-centred for floor contact. */
+export function proportionateBox(src: PxBox, target: PxBox, maxStretch = MAX_STRETCH): PxBox {
   const sw = src.x1 - src.x0, sh = src.y1 - src.y0;
   const tw = target.x1 - target.x0, th = target.y1 - target.y0;
   if (sw <= 0 || sh <= 0 || tw <= 0 || th <= 0) return target;
   const k = Math.min(tw / sw, th / sh);
-  const w = Math.max(1, Math.round(sw * k)), h = Math.max(1, Math.round(sh * k));
+  const kx = Math.min(tw / sw, k * (1 + maxStretch)), ky = Math.min(th / sh, k * (1 + maxStretch));
+  const w = Math.max(1, Math.round(sw * kx)), h = Math.max(1, Math.round(sh * ky));
   const x0 = target.x0 + Math.floor((tw - w) / 2);
   return { x0, x1: x0 + w, y0: target.y1 - h, y1: target.y1 };
 }
@@ -207,14 +216,17 @@ export function placePiece(piece: Rgba, target: PxBox, W: number, H: number, fli
   for (let i = 3; i < colour.data.length; i += 4) colour.data[i] = 255;
   const src = opaqueBox(piece);
   if (!src) return { colour, alpha };
+  const place = target;
   if (preserveProportions) target = proportionateBox(src, target);
+  // the shape fit reads the 3D outline inside the piece's whole place: only when the piece fills it
+  const fills = target.x0 === place.x0 && target.x1 === place.x1 && target.y0 === place.y0 && target.y1 === place.y1;
   const tw = Math.max(1, target.x1 - target.x0), th = Math.max(1, target.y1 - target.y0);
   const d = piece.data, pw = piece.width;
   const at = (x: number, y: number, c: number) => d[(Math.min(piece.height - 1, Math.max(0, y)) * pw + Math.min(pw - 1, Math.max(0, x))) * 4 + c];
   // where each target row / column reads the piece from (0–1 of its opaque box): straight across, or matched to the
   // piece's shape in the 3D room (its top, legs, seat where the 3D room has them)
   let gx = (t: number) => t, gy = (t: number) => t;
-  if (shape && !preserveProportions) {
+  if (shape && fills) {
     const fit = fitToShape(piece, src, shape, target, W, H, flip);
     // never far from the even stretch: a real piece differs from its sketch, and a fit that wanders smears rows
     // and columns (a seat stretched into the legs). Up to 12% of the box is enough to put a top or legs in place
