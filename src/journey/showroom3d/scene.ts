@@ -884,6 +884,13 @@ export type Guide = {
   outlines?: Record<string, [number, number, number, number]>;
   /** Each standing piece's whole outline (1/0 per pixel, same size as the image), even where another stands in front. */
   alone?: Record<string, Uint8Array>;
+  /**
+   * The surface direction each pixel shows (front-most; x right, y up, z towards the camera, three numbers a pixel,
+   * 0 0 0 where nothing is): what a piece is relit by (compose.ts relightBySurface).
+   */
+  normals?: Float32Array;
+  /** The room's main light (its daylight, the sun through the first window) as this camera sees it: unit x, y, z. */
+  light?: [number, number, number];
 };
 
 /** A camera looking straight at a wall from inside the room, framing exactly the wall: its length and its height. */
@@ -1079,6 +1086,45 @@ function idPass(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE
   }
 }
 
+/** Every pixel's surface direction in the camera's space (see Guide.normals). Run before idPass swaps materials. */
+function normalPass(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, width: number, height: number): Float32Array | undefined {
+  const swapped: [THREE.Mesh, THREE.Mesh["material"]][] = [];
+  const bg = scene.background, env = scene.environment, tm = renderer.toneMapping;
+  try {
+    const mat = new THREE.MeshNormalMaterial({ side: THREE.DoubleSide });
+    scene.traverse((o) => { const mesh = o as THREE.Mesh; if (mesh.isMesh) { swapped.push([mesh, mesh.material]); mesh.material = mat; } });
+    scene.background = null; scene.environment = null;
+    const rt = new THREE.WebGLRenderTarget(width, height);
+    renderer.toneMapping = THREE.NoToneMapping;
+    renderer.setClearColor(0x000000, 0);
+    renderer.setRenderTarget(rt);
+    renderer.render(scene, camera);
+    const buf = new Uint8Array(width * height * 4);
+    renderer.readRenderTargetPixels(rt, 0, 0, width, height, buf);
+    renderer.setRenderTarget(null);
+    rt.dispose(); mat.dispose();
+    const out = new Float32Array(width * height * 3);
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const i = ((height - 1 - y) * width + x) * 4; // the target's rows run bottom-up
+      if (!buf[i + 3]) continue;
+      out.set([buf[i] / 127.5 - 1, buf[i + 1] / 127.5 - 1, buf[i + 2] / 127.5 - 1], (y * width + x) * 3);
+    }
+    return out;
+  } catch {
+    return undefined;
+  } finally {
+    for (const [mesh, m] of swapped) mesh.material = m;
+    scene.background = bg; scene.environment = env; renderer.toneMapping = tm;
+  }
+}
+
+/** The room's main light (its sun) as `camera` sees it: unit x right, y up, z towards the camera. */
+export function lightInCamera(built: Built, camera: THREE.Camera): [number, number, number] {
+  camera.updateMatrixWorld(true);
+  const v = new THREE.Vector3().subVectors(built.sun.position, built.sun.target.position).normalize().transformDirection(camera.matrixWorldInverse);
+  return [v.x, v.y, v.z];
+}
+
 /**
  * Each piece's whole outline, every other item hidden (1 where it is, 0 elsewhere): what the id render can't say
  * where something stands in front of it. Run after idPass (the meshes carry its flat id materials then).
@@ -1231,6 +1277,8 @@ export function renderGuide(m: ShowroomModel, wall: Wall, width = 1536, canvasHe
       }
     }
     pm.dispose();
+    const normals = normalPass(renderer, built.scene, camera, width, height);
+    const light = lightInCamera(built, camera);
     const ids = idPass(renderer, built.scene, camera, width, height);
     const alone = alonePass(renderer, built.scene, camera, width, height, onWall.pieces.filter((p) => p.category !== "rug").map((p) => p.id));
     built.scene.traverse((o) => {
@@ -1239,7 +1287,7 @@ export function renderGuide(m: ShowroomModel, wall: Wall, width = 1536, canvasHe
       const mt = [mesh.material, mesh.userData.orig] as (Mat | Mat[] | undefined)[];
       mt.flatMap((x) => (Array.isArray(x) ? x : x ? [x] : [])).forEach((x) => x.dispose());
     });
-    return { image, width, height, boxes, ids, outlines, alone };
+    return { image, width, height, boxes, ids, outlines, alone, normals, light };
   } finally {
     renderer.dispose();
     renderer.forceContextLoss?.();

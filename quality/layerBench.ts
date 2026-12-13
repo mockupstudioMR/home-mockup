@@ -32,8 +32,8 @@ import { buildModel, seenOn, type ShowroomModel } from "@/journey/showroom3d/mod
 import { buildScene, elevationCamera, floorDepthFor, keepInFrame, outlineBox, pitchFor, screenBox, wallViewExtent } from "@/journey/showroom3d/scene";
 import { canvasFor, composeWall, wallLength } from "@/journey/wallScenes/composition";
 import { addedByEdit, drawPro, notPieceMask, pasteRegion, proPiece } from "@/journey/wallScenes/proLayers";
-import { castShadow, cleanPiece, exactBox, keepOffOthers, opaqueBox, placePiece } from "@/journey/library/compose";
-import { LIB_CAMERA, keyFor } from "@/journey/library/pieceLibrary";
+import { castShadow, cleanPiece, exactBox, keepOffOthers, opaqueBox, placePiece, relightBySurface } from "@/journey/library/compose";
+import { LIB_CAMERA, LIB_LIGHT, keyFor } from "@/journey/library/pieceLibrary";
 import { sampleRoom } from "@/journey/library/reference";
 import { morph, pxBox, type PctBox, type Rgba } from "@/journey/wallScenes/layers";
 import type { JourneyState } from "@/journey/state";
@@ -180,6 +180,7 @@ export function benchWall(s: JourneyState, roomName: string, wall: Wall, keepIma
   // the room's light: realistic, the 3D room's own daylight (its sun, in through the first window); else the fixed one
   const roomL = real ? new THREE.Vector3().subVectors(full.sun.position, full.sun.target.position).normalize() : FIXED_LIGHT;
   const tPhoto = trace(full.scene, camera, W, H, roomL), tPlate = trace(empty.scene, camera, W, H, roomL);
+  const rc = roomL.clone().transformDirection(camera.matrixWorldInverse), roomCam = [rc.x, rc.y, rc.z] as const;
   const camPos = new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld), dir = new THREE.Vector3();
   camera.getWorldDirection(dir);
 
@@ -282,7 +283,10 @@ export function benchWall(s: JourneyState, roomName: string, wall: Wall, keepIma
       const obj = full.scene.children.find((c) => c.userData.id === q.id);
       const within = aloneOf(q.id);
       // runner.ts: lined up with that whole outline (Guide.alone)
-      const placed = placePiece(asset, exactBox((obj && outlineBox(obj, camera)) || q.box, W, H), W, H, false, within);
+      const placed0 = placePiece(asset, exactBox((obj && outlineBox(obj, camera)) || q.box, W, H), W, H, false, within);
+      // runner.ts: relit from the library's studio light to the room's own (relightBySurface, the guide's normal
+      // pass and light). Only on realistic: the ideal pieces are lit by the room's own light already
+      const placed = real ? { ...placed0, colour: relightBySurface(placed0.colour, placed0.alpha, tPhoto.normal, LIB_LIGHT, roomCam) } : placed0;
       const kept = keepOffOthers({ ...placed, shadow: castShadow(placed.alpha, W, H, "standing") }, idsOf, q.id, (id) => standing.some((p) => p.id === id), within);
       layers.push(asLayer(q, kept));
     }

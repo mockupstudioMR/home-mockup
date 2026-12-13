@@ -15,9 +15,9 @@ import { storeDesignImage } from "../services";
 import type { JourneyState, Wall } from "../state";
 import { buildModel, seenOn, type ShowroomModel } from "../showroom3d/model";
 import { addedByEdit, blackOut, drawPro, flatIntrusion, growByColours, layerOnBlack, notPieceMask, onBlack, pasteRegion, proPiece, type ProPiece } from "./proLayers";
-import { LIB_CAMERA, keyFor, keyOf, type LibKey } from "../library/pieceLibrary";
+import { LIB_CAMERA, LIB_LIGHT, keyFor, keyOf, type LibKey } from "../library/pieceLibrary";
 import { loadLibrary } from "../library/loadLibrary";
-import { RECOLOURED, castShadow, cleanPiece, exactBox, featherEdge, keepOffOthers, photoFinish, placePiece, recolour, relit, withRoomShadow } from "../library/compose";
+import { RECOLOURED, castShadow, cleanPiece, exactBox, featherEdge, keepOffOthers, photoFinish, placePiece, recolour, relightBySurface, relit, withRoomShadow } from "../library/compose";
 import { referenceBox } from "../library/reference";
 import { libraryChoices, type LibOption } from "../library/choose";
 import { pickedProducts, productPiecesFor } from "../library/productPieces";
@@ -596,7 +596,10 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
       // lit like where it stands in the 3D room (the window side brighter), as a whole, then the photo's look
       // and where the sun falls on it: a rug like the floor under it, a standing piece where the 3D room has it in the sun
       const shone = (img: Rgba) => (kind === "flat" ? (sunRoom ? inSun(img, sunRoom, [placed.alpha]) : img) : sunOnPieces ? inSun(img, sunOnPieces, [placed.alpha], PIECE_SUN) : img);
-      const finished = photoFinish(shone(relit(coloured, placed.alpha, lightAt(placed.alpha))), placed.alpha);
+      // its studio light (upper left; upper right when mirrored) swapped for the room's own light, surface by surface
+      const studio = o.flip ? ([-LIB_LIGHT[0], LIB_LIGHT[1], LIB_LIGHT[2]] as const) : LIB_LIGHT;
+      const harmonised = guide.normals && guide.light ? relightBySurface(coloured, placed.alpha, guide.normals, studio, guide.light) : coloured;
+      const finished = photoFinish(shone(relit(harmonised, placed.alpha, lightAt(placed.alpha))), placed.alpha);
       // its shadow: the contact shadow drawn from its outline, and the 3D room's real shadow of it on floor and wall
       // (and the sun it keeps off the room, where a patch of sun falls)
       const whole = { alpha: placed.alpha, colour: finished, shadow: withRoomShadow(withRoomShadow(castShadow(placed.alpha, W, H, kind), shadows3d.get(it.id), guide.alone?.[it.id]), sunShadows?.get(it.id), guide.alone?.[it.id]) };

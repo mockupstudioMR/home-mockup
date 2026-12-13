@@ -289,6 +289,28 @@ export function recolour(colour: Rgba, alpha: Float32Array, hex: string, upholst
  *  (tables, sideboards, shelves, lamps) keep their own materials: a grey stone top is not fabric. */
 export const RECOLOURED = new Set(["sofa", "chair", "bed", "bench", "dchair", "rug"]);
 
+/**
+ * Step 6 of the layer algorithm (every piece lit by the room's one light): a ready-made piece comes lit by the
+ * library's studio light (`from`); each of its pixels is shaded as the room's main light (`to`) shades a surface
+ * facing that way, instead. `normals`: the 3D room's surface direction at each pixel (x right, y up, z towards the
+ * camera; three numbers a pixel, as renderGuide's normal pass gives them), the piece lined up with its 3D outline so
+ * they are its own. The ratio of the two shadings (soft daylight: a share `ambient` reaches every surface) is kept
+ * within 0.7–1.4: a piece is never relit into black or white. Pixels with no normal keep their colour.
+ */
+export function relightBySurface(colour: Rgba, alpha: Float32Array, normals: ArrayLike<number>, from: readonly [number, number, number], to: readonly [number, number, number], ambient = 0.6): Rgba {
+  if (normals.length !== alpha.length * 3) return colour;
+  const out: Rgba = { data: new Uint8ClampedArray(colour.data), width: colour.width, height: colour.height };
+  const shade = (l: readonly number[], x: number, y: number, z: number) => ambient + (1 - ambient) * Math.max(0, x * l[0] + y * l[1] + z * l[2]);
+  for (let p = 0; p < alpha.length; p++) {
+    if (alpha[p] < 0.5) continue;
+    const x = normals[p * 3], y = normals[p * 3 + 1], z = normals[p * 3 + 2], n = Math.hypot(x, y, z);
+    if (n < 0.5) continue;
+    const k = Math.min(1.4, Math.max(0.7, shade(to, x / n, y / n, z / n) / shade(from, x / n, y / n, z / n)));
+    for (let c = 0; c < 3; c++) out.data[p * 4 + c] = colour.data[p * 4 + c] * k;
+  }
+  return out;
+}
+
 /** A piece brightened or shaded as a whole to the light where it stands (the 3D room's light there). */
 export type DirectionalLight = { normals: Float32Array; direction: [number, number, number]; strength: number; response?: Float32Array };
 /** Normals are signed XYZ triples in image-aligned camera coordinates; direction points toward light. */

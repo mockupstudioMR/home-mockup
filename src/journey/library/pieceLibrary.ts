@@ -17,6 +17,11 @@ import type { PieceModel, ShowroomModel } from "../showroom3d/model";
 import type { Wall } from "../state";
 
 export const LIB_CAMERA = { key: "ortho-p20", pitchDeg: 20, floorM: 2.4 } as const;
+/**
+ * The light a library piece is photographed in, as make-library-piece asks for it ("soft even daylight from the upper
+ * left"): its direction in the library camera's space (x right, y up, z towards the camera), unit length.
+ */
+export const LIB_LIGHT: readonly [number, number, number] = (() => { const v = [-0.45, 0.6, 0.66], n = Math.hypot(...v); return [v[0] / n, v[1] / n, v[2] / n] as const; })();
 export const LIB_BUCKET = "showroom-scene-assets";
 export type View = 0 | 90 | 180 | 270;
 export type LibKey = { category: Category; shape: string; view: View };
