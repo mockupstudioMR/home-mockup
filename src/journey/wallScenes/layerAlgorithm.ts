@@ -20,6 +20,7 @@
  */
 import { castShadow, featherEdge, keepOffOthers, photoFinish, placePiece, recolour, relightBySurface, relit, withRoomShadow } from "../library/compose";
 import { inSun, PIECE_SUN } from "./roomFrom3D";
+import { materialLook, upholsteryMask } from "../library/materials";
 import type { PxBox, Rgba } from "./layers";
 
 export const LAYER_ALGORITHM = [
@@ -38,8 +39,11 @@ type V3 = readonly [number, number, number];
 /** Step 4 (scale): the piece's picture on its place in the room, lined up with its 3D outline. */
 export const step4Scale = (src: Rgba, target: PxBox, W: number, H: number, flip = false, shape?: ArrayLike<number>) => placePiece(src, target, W, H, flip, shape);
 
-/** Step 2 (material): upholstery and rugs in the person's colour (`hex`), or the piece as it is. */
-export const step2Material = (colour: Rgba, alpha: Float32Array, hex?: string | null) => (hex ? recolour(colour, alpha, hex) : colour);
+/**
+ * Step 2 (material): upholstery and rugs in the person's colour (`hex`), or the piece as it is. With the 3D room's
+ * materials, only the upholstery is dyed: never a part it says is wood, metal, paint or glass.
+ */
+export const step2Material = (colour: Rgba, alpha: Float32Array, hex?: string | null, materials?: ArrayLike<number>) => (hex ? recolour(colour, alpha, hex, materials ? upholsteryMask(colour, alpha, materials) : undefined) : colour);
 
 export type LightInput = {
   /** The room's surface directions (Guide.normals) and its light as the camera sees it (Guide.light). */
@@ -48,6 +52,10 @@ export type LightInput = {
   studio?: V3;
   /** The room's light colour (a configured sun; roomLight.ts lightTint), luminance 1. */
   tint?: V3;
+  /** The 3D room's material at each pixel (Guide.materials): each part answers the light as its material does. */
+  materials?: ArrayLike<number>;
+  /** The floor's colour, bounced onto the parts facing down. */
+  floor?: V3;
   /** How bright the room is where the piece stands, against the room's middle (and the exposure): a factor, or
    * worked out from where the piece is. */
   level?: number | ((alpha: Float32Array) => number);
@@ -59,6 +67,7 @@ export type LightInput = {
 /** Step 6: the piece lit as if by the room's own light. */
 export function step6Light(colour: Rgba, alpha: Float32Array, l: LightInput): Rgba {
   let c = l.normals && l.light && l.studio ? relightBySurface(colour, alpha, l.normals, l.studio, l.light, undefined, l.tint) : colour;
+  if (l.materials) c = materialLook(c, alpha, l.materials, { normals: l.normals, light: l.light, floor: l.floor });
   if (l.level !== undefined) c = relit(c, alpha, typeof l.level === "number" ? l.level : l.level(alpha));
   if (l.sun) c = l.flat ? inSun(c, l.sun, [alpha]) : inSun(c, l.sun, [alpha], PIECE_SUN);
   return l.finish ? photoFinish(c, alpha) : c;
@@ -78,6 +87,22 @@ export const step4Order = (layer: Layer, o: OrderInput) => keepOffOthers(layer, 
 /** Step 4 (edges): soft edges against the room, never against another piece. */
 export const step4Edges = (layer: Layer, others?: (p: number) => boolean) => featherEdge(layer, others);
 
+/** Step 5: the other pieces' shadows where this piece's 3D outline is but its picture isn't (see othersShadows). */
+export function shadeOwnGaps(layer: Layer, o: OrderInput, others: (Uint8Array | undefined)[]): Rgba {
+  const sh: Rgba = { ...layer.shadow, data: new Uint8ClampedArray(layer.shadow.data) };
+  const me = o.ids.keys.indexOf(o.id) + 1;
+  if (!me) return sh;
+  for (let p = 0; p < layer.alpha.length; p++) {
+    if (o.ids.data[p] !== me || layer.alpha[p] >= 0.5) continue;
+    let k = 1;
+    for (const s of others) if (s) k *= s[p] / 255;
+    if (k >= 1) continue;
+    const i = p * 4, v = Math.round(sh.data[i] * k);
+    sh.data[i] = sh.data[i + 1] = sh.data[i + 2] = v;
+  }
+  return sh;
+}
+
 export type PieceInput = {
   src: Rgba; target: PxBox; W: number; H: number; flip?: boolean;
   /** The piece's whole outline in the 3D room (Guide.alone): its shape for step 4, and where its own shadow is. */
@@ -86,6 +111,13 @@ export type PieceInput = {
   colourTo?: string | null;
   light?: LightInput;
   roomShadows?: (Uint8Array | undefined)[];
+  /**
+   * The other pieces' shadows from the room's light (their 3D shadows): each keeps its shadow off this piece's whole
+   * 3D outline, so where this piece's real picture leaves that outline open (a photo's own shape, its proportions
+   * kept, gaps between legs) the room would show unshadowed, a pale ghost of the 3D shape. This piece's shadow image
+   * puts them back there.
+   */
+  othersShadows?: (Uint8Array | undefined)[];
   order?: OrderInput;
   edges?: boolean | ((p: number) => boolean);
   /** Keep a picture after each step (the step-by-step view). */
@@ -100,14 +132,18 @@ export function pieceLayer(p: PieceInput): Layer & { stages: PieceStage[] } {
   const blank = (): Rgba => ({ data: new Uint8ClampedArray(p.W * p.H * 4).fill(255), width: p.W, height: p.H });
   const placed = step4Scale(p.src, p.target, p.W, p.H, !!p.flip, p.outline);
   keep(4, "placed at its size and perspective", { ...placed, shadow: blank() });
-  const coloured = step2Material(placed.colour, placed.alpha, p.colourTo);
+  const coloured = step2Material(placed.colour, placed.alpha, p.colourTo, p.light?.materials);
   keep(2, "its material", { colour: coloured, alpha: placed.alpha, shadow: blank() });
   const lit = p.light ? step6Light(coloured, placed.alpha, p.light) : coloured;
   keep(6, "lit by the room's light", { colour: lit, alpha: placed.alpha, shadow: blank() });
   const shadow = step5Shadows(placed.alpha, p.W, p.H, !!p.flat, p.roomShadows, p.outline);
   let layer: Layer = { colour: lit, alpha: placed.alpha, shadow };
   keep(5, "its shadows", layer);
-  if (p.order && !p.flat) { layer = step4Order(layer, p.order); keep(4, "kept off the pieces in front", layer); }
+  if (p.order && !p.flat) {
+    layer = step4Order(layer, p.order);
+    if (p.othersShadows?.length) layer = { ...layer, shadow: shadeOwnGaps(layer, p.order, p.othersShadows) };
+    keep(4, "kept off the pieces in front", layer);
+  }
   if (p.edges) { layer = step4Edges(layer, typeof p.edges === "function" ? p.edges : undefined); keep(4, "soft edges", layer); }
   return { ...layer, stages };
 }

@@ -8,6 +8,7 @@
 import * as THREE from "three";
 import type { Wall } from "../state";
 import { seenOn, type Extra, type Opening, type PieceModel, type ShowroomModel } from "./model";
+import { MATERIAL_KINDS, type MaterialKind } from "../library/materials";
 import { isCustomLight, lightInWords, lightLevel, lightTint, lightVector, resolveLight, type ResolvedLight } from "./roomLight";
 
 export type View = "room" | "A" | "B" | "C" | "D" | "doll" | "plan" | "walk";
@@ -154,19 +155,21 @@ function artTex(colors: string[], n: number) {
 
 /* ---------- materials ---------- */
 
-const std = (c: string, rough: number, metal = 0) => new THREE.MeshStandardMaterial({ color: col(c), roughness: rough, metalness: metal });
+/** Each material says what it is (Guide.materials: the material pass), so a library piece can respond like it. */
+const tagged = <M extends THREE.Material>(m: M, kind: MaterialKind): M => { m.userData.material = kind; return m; };
+const std = (c: string, rough: number, metal = 0) => tagged(new THREE.MeshStandardMaterial({ color: col(c), roughness: rough, metalness: metal }), metal ? "metal" : "paint");
 const paint = (c: string, rough = 0.5) => std(c, rough, 0);
 const metalM = (c: string) => std(c, 0.34, 1);
-const woodM = (c: string, rough = 0.42) => new THREE.MeshStandardMaterial({ map: woodTex(), color: tint(c), roughness: rough });
+const woodM = (c: string, rough = 0.42) => tagged(new THREE.MeshStandardMaterial({ map: woodTex(), color: tint(c), roughness: rough }), "wood");
 function velvet(c: string) {
   const k = col(c);
-  return new THREE.MeshPhysicalMaterial({ color: k, roughness: 0.92, sheen: 1, sheenRoughness: 0.42, sheenColor: k.clone().lerp(col("#ffffff"), 0.5), bumpMap: weaveTex(), bumpScale: 0.0015 });
+  return tagged(new THREE.MeshPhysicalMaterial({ color: k, roughness: 0.92, sheen: 1, sheenRoughness: 0.42, sheenColor: k.clone().lerp(col("#ffffff"), 0.5), bumpMap: weaveTex(), bumpScale: 0.0015 }), "velvet");
 }
-const leather = (c: string) => new THREE.MeshPhysicalMaterial({ color: col(c), roughness: 0.48, clearcoat: 0.3, clearcoatRoughness: 0.55, bumpMap: weaveTex(), bumpScale: 0.0008 });
-const linen = (c: string) => new THREE.MeshStandardMaterial({ color: col(c), roughness: 0.95, bumpMap: weaveTex(), bumpScale: 0.002 });
-const boucle = (c: string) => new THREE.MeshStandardMaterial({ color: col(c), roughness: 1, bumpMap: weaveTex(), bumpScale: 0.007 });
+const leather = (c: string) => tagged(new THREE.MeshPhysicalMaterial({ color: col(c), roughness: 0.48, clearcoat: 0.3, clearcoatRoughness: 0.55, bumpMap: weaveTex(), bumpScale: 0.0008 }), "leather");
+const linen = (c: string) => tagged(new THREE.MeshStandardMaterial({ color: col(c), roughness: 0.95, bumpMap: weaveTex(), bumpScale: 0.002 }), "linen");
+const boucle = (c: string) => tagged(new THREE.MeshStandardMaterial({ color: col(c), roughness: 1, bumpMap: weaveTex(), bumpScale: 0.007 }), "boucle");
 const fab = (kind: string | undefined, c: string): Mat => (kind === "boucle" ? boucle(c) : kind === "leather" ? leather(c) : kind === "velvet" ? velvet(c) : linen(c));
-const glass = (c: string, op: number) => new THREE.MeshPhysicalMaterial({ color: col(c), roughness: 0.04, transparent: true, opacity: op, depthWrite: false });
+const glass = (c: string, op: number) => tagged(new THREE.MeshPhysicalMaterial({ color: col(c), roughness: 0.04, transparent: true, opacity: op, depthWrite: false }), "glass");
 function glow(eve: boolean, k = 1) {
   const v = (eve ? 2.4 : 1.25) * k, m = new THREE.MeshBasicMaterial();
   m.color.setRGB(v, v * 0.84, v * 0.58);
@@ -914,6 +917,8 @@ export type Guide = {
    * 0 0 0 where nothing is): what a piece is relit by (compose.ts relightBySurface).
    */
   normals?: Float32Array;
+  /** Every pixel's material (front-most): an index into MATERIAL_KINDS (library/materials.ts), 255 where nothing is. */
+  materials?: Uint8Array;
   /** The room's main light (its daylight, the sun through the first window) as this camera sees it: unit x, y, z. */
   light?: [number, number, number];
   /** A light the person configured (step 1): its colour (luminance 1) and overall brightness against the usual. */
@@ -1145,6 +1150,43 @@ function normalPass(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: T
   }
 }
 
+/** Every pixel's material (see Guide.materials), front-most. Run before idPass swaps materials. */
+function materialPass(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, width: number, height: number): Uint8Array | undefined {
+  const swapped: [THREE.Mesh, THREE.Mesh["material"]][] = [];
+  const bg = scene.background, env = scene.environment, tm = renderer.toneMapping;
+  const flat = new Map<number, THREE.MeshBasicMaterial>();
+  try {
+    scene.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      const m0 = (Array.isArray(mesh.material) ? mesh.material[0] : mesh.material) as THREE.Material | undefined;
+      const k = Math.max(0, MATERIAL_KINDS.indexOf((m0?.userData?.material as MaterialKind) ?? "other"));
+      let f = flat.get(k);
+      if (!f) { f = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }); f.color.setRGB((k + 1) / 255, 0, 0, THREE.LinearSRGBColorSpace); flat.set(k, f); }
+      swapped.push([mesh, mesh.material]); mesh.material = f;
+    });
+    scene.background = null; scene.environment = null;
+    const rt = new THREE.WebGLRenderTarget(width, height);
+    renderer.toneMapping = THREE.NoToneMapping;
+    renderer.setClearColor(0x000000, 1);
+    renderer.setRenderTarget(rt);
+    renderer.render(scene, camera);
+    const buf = new Uint8Array(width * height * 4);
+    renderer.readRenderTargetPixels(rt, 0, 0, width, height, buf);
+    renderer.setRenderTarget(null);
+    rt.dispose();
+    const out = new Uint8Array(width * height);
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) { const v = buf[((height - 1 - y) * width + x) * 4]; out[y * width + x] = v > 0 && v <= MATERIAL_KINDS.length ? v - 1 : 255; }
+    return out;
+  } catch {
+    return undefined;
+  } finally {
+    for (const [mesh, m] of swapped) mesh.material = m;
+    flat.forEach((f) => f.dispose());
+    scene.background = bg; scene.environment = env; renderer.toneMapping = tm;
+  }
+}
+
 /** The room's main light (its sun) as `camera` sees it: unit x right, y up, z towards the camera. */
 export function lightInCamera(built: Built, camera: THREE.Camera): [number, number, number] {
   camera.updateMatrixWorld(true);
@@ -1305,6 +1347,7 @@ export function renderGuide(m: ShowroomModel, wall: Wall, width = 1536, canvasHe
     }
     pm.dispose();
     const normals = normalPass(renderer, built.scene, camera, width, height);
+    const materials = materialPass(renderer, built.scene, camera, width, height);
     const light = lightInCamera(built, camera);
     const custom = isCustomLight(m.light) ? { lightTint: lightTint(lightOf(m)), lightLevel: lightLevel(lightOf(m)) } : {};
     const ids = idPass(renderer, built.scene, camera, width, height);
@@ -1315,7 +1358,7 @@ export function renderGuide(m: ShowroomModel, wall: Wall, width = 1536, canvasHe
       const mt = [mesh.material, mesh.userData.orig] as (Mat | Mat[] | undefined)[];
       mt.flatMap((x) => (Array.isArray(x) ? x : x ? [x] : [])).forEach((x) => x.dispose());
     });
-    return { image, width, height, boxes, ids, outlines, alone, normals, light, ...custom };
+    return { image, width, height, boxes, ids, outlines, alone, normals, materials, light, ...custom };
   } finally {
     renderer.dispose();
     renderer.forceContextLoss?.();

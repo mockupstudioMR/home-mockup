@@ -340,10 +340,42 @@ export function relit(colour: Rgba, alpha: Float32Array, k: number, light?: Dire
 /** A shadow image with the 3D room's own shadow of the piece laid in (multiplied): `cast` 255 = none. */
 export function withRoomShadow(shadow: Rgba, cast: Uint8Array | undefined, own?: ArrayLike<number>): Rgba {
   if (!cast) return shadow;
-  const out: Rgba = { data: new Uint8ClampedArray(shadow.data), width: shadow.width, height: shadow.height };
-  // not inside the 3D piece's own outline (`own`): there the piece itself stands, and a real piece a little smaller
-  // than the 3D one would show a dark ghost of the 3D shape round it
-  for (let p = 0; p < cast.length; p++) { if (own && own[p]) continue; const i = p * 4, v = Math.round((out.data[i] * cast[p]) / 255); out.data[i] = out.data[i + 1] = out.data[i + 2] = v; }
+  const { width: W, height: H } = shadow;
+  const out: Rgba = { data: new Uint8ClampedArray(shadow.data), width: W, height: H };
+  // inside the 3D piece's own outline (`own`) the 3D render has the piece itself, not the room's shade. A real piece
+  // seldom fills that outline exactly (a photo's own shape, its proportions kept): where the room shows through
+  // there, the shade round the outline is carried in (each ring from the one outside it), a little lighter, so no
+  // pale ghost of the 3D shape stands round the piece, and no dark one either
+  const v = own ? fillInward(cast, own, W, H) : cast;
+  for (let p = 0; p < v.length; p++) { const i = p * 4, x = Math.round((out.data[i] * v[p]) / 255); out.data[i] = out.data[i + 1] = out.data[i + 2] = x; }
+  return out;
+}
+
+/** `cast` with the pixels inside `own` filled from outside it, ring by ring (mean of the known 8 neighbours), 15% lighter. */
+export function fillInward(cast: Uint8Array, own: ArrayLike<number>, W: number, H: number): Uint8Array {
+  const v = Float32Array.from(cast), known = new Uint8Array(cast.length);
+  // the outline widened by 2 px: the 3D render's own edge pixels (anti-aliased, the piece's) aren't the room's shade
+  const hole = new Uint8Array(cast.length);
+  for (let p = 0; p < cast.length; p++) if (own[p]) { const x = p % W, y = (p - x) / W; for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) { const u = x + dx, w = y + dy; if (u >= 0 && w >= 0 && u < W && w < H) hole[w * W + u] = 1; } }
+  let todo: number[] = [];
+  for (let p = 0; p < cast.length; p++) { if (hole[p]) todo.push(p); else known[p] = 1; }
+  while (todo.length) {
+    const next: number[] = [], set: [number, number][] = [];
+    for (const p of todo) {
+      const x = p % W, y = (p - x) / W;
+      let s = 0, n = 0;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const u = x + dx, w = y + dy;
+        if ((dx || dy) && u >= 0 && w >= 0 && u < W && w < H && known[w * W + u]) { s += v[w * W + u]; n++; }
+      }
+      if (n) set.push([p, s / n]); else next.push(p);
+    }
+    if (!set.length) { for (const p of next) v[p] = 255; break; }
+    for (const [p, val] of set) { v[p] = val; known[p] = 1; }
+    todo = next;
+  }
+  const out = new Uint8Array(cast.length);
+  for (let p = 0; p < cast.length; p++) out[p] = own[p] ? Math.round(255 - (255 - v[p]) * 0.85) : hole[p] ? Math.round(v[p]) : cast[p];
   return out;
 }
 

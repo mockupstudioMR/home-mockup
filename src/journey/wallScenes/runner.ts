@@ -604,8 +604,9 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
       const { alpha, colour, shadow } = pieceLayer({
         src, target, W, H, flip: !!o.flip, outline, flat,
         colourTo: o.product || !RECOLOURED.has(p.category) ? null : o.colour,
-        light: { normals: guide.normals, light: guide.light, tint: guide.lightTint, studio: o.flip ? [-LIB_LIGHT[0], LIB_LIGHT[1], LIB_LIGHT[2]] : LIB_LIGHT, level: (a) => lightAt(a) * (guide.lightLevel ?? 1), sun: flat ? sunRoom ?? undefined : sunOnPieces ?? undefined, flat, finish: true },
+        light: { normals: guide.normals, light: guide.light, tint: guide.lightTint, materials: guide.materials, floor: [1, 3, 5].map((i) => parseInt(m.surfaces.floor.slice(i, i + 2), 16)) as [number, number, number], studio: o.flip ? [-LIB_LIGHT[0], LIB_LIGHT[1], LIB_LIGHT[2]] : LIB_LIGHT, level: (a) => lightAt(a) * (guide.lightLevel ?? 1), sun: flat ? sunRoom ?? undefined : sunOnPieces ?? undefined, flat, finish: true },
         roomShadows: [shadows3d.get(it.id), sunShadows?.get(it.id)],
+        othersShadows: [...shadows3d.entries(), ...(sunShadows ? [...sunShadows.entries()] : [])].filter(([id]) => id !== it.id).map(([, v]) => v),
         order: gi && !flat ? { ids: gi, id: it.id, isStanding, own: outline } : undefined,
         edges: gi ? (q) => { const k = gi.data[q]; return !!k && gi.keys[k - 1] !== it.id && isStanding(gi.keys[k - 1]); } : true,
       });
