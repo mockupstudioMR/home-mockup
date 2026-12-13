@@ -10,6 +10,7 @@ import { facingOf } from "../plan/facing";
 import type { JourneyState, Swatch, Wall } from "../state";
 import { alongWall, freeStanding, homeWalls, keepClear, layoutBoxes, nearestWall } from "../wallOutline";
 import { categoryOf, fabricIn, LIBRARY, matchShape, shapeById, wordsNear, type Category, type Fabric } from "./library";
+import type { RoomLightChoice } from "./roomLight";
 
 export type Edit = { color?: string; shape?: string };
 export type Edits = Record<string, Edit>;
@@ -66,6 +67,8 @@ export type ShowroomModel = {
   palette: PaletteEntry[];
   /** True when the moodboard has no colours yet, so neutral defaults are shown. */
   noPalette: boolean;
+  /** How the room's light falls (step 1, configurable); unset = daylight from the first window. */
+  light?: RoomLightChoice;
 };
 
 const EXAMPLE = { width: 3.75, length: 4.9, ceiling: 2.7 };
@@ -327,6 +330,7 @@ export function buildModel(s: JourneyState, edits: Edits = {}): ShowroomModel {
     openings, radiators, pieces, extras, surfaces: surf, surfaceList,
     palette: swatches.map((x) => ({ name: x.name, hex: x.hex.toUpperCase(), use: x.use ?? "", role: ROLE_LABEL[roleName(x)] ?? "" })),
     noPalette: swatches.length === 0,
+    ...(s.roomLight ? { light: s.roomLight } : {}),
   };
 }
 

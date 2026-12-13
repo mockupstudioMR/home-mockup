@@ -203,7 +203,9 @@ function PhotorealButton({ wall, finalUrl, made }: { wall: Pic; finalUrl: string
   const go = async () => {
     setBusy(true); setErr("");
     try {
-      const real = await photorealWall(s, finalUrl);
+      // step 7 is told the room's light (step 1) as this wall's camera sees it
+      const { buildModel } = await import("../showroom3d/model"), { lightWordsFor } = await import("../showroom3d/scene");
+      const real = await photorealWall(s, finalUrl, wall === "room" ? undefined : lightWordsFor(buildModel(s), wall));
       set((p) => {
         const f = p.showroom?.final?.[wall];
         if (!f || f.url !== finalUrl) return {};

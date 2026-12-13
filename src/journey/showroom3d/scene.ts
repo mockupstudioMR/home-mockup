@@ -8,6 +8,7 @@
 import * as THREE from "three";
 import type { Wall } from "../state";
 import { seenOn, type Extra, type Opening, type PieceModel, type ShowroomModel } from "./model";
+import { isCustomLight, lightInWords, lightVector, resolveLight, type ResolvedLight } from "./roomLight";
 
 export type View = "room" | "A" | "B" | "C" | "D" | "doll" | "plan" | "walk";
 type G = THREE.Group;
@@ -671,6 +672,24 @@ function buildExtras(scene: THREE.Scene, m: ShowroomModel, F: Record<Wall, Frame
   }
 }
 
+/** From the room's middle towards its first window, on the plan (unit x, z), or null when it has none. */
+export function towardWindow(m: ShowroomModel): [number, number] | null {
+  const win = m.openings.find((o) => o.kind === "window");
+  if (!win) return null;
+  const at = frames(m.room.w, m.room.l)[win.wall].at(win.at, 0, 0);
+  const x = at.x - m.room.w / 2, z = at.z - m.room.l / 2, n = Math.hypot(x, z) || 1;
+  return [x / n, z / n];
+}
+/** Step 1: the room's light as the person configured it (see roomLight.ts). */
+export const lightOf = (m: ShowroomModel): ResolvedLight => resolveLight(m.light, towardWindow(m));
+/** Step 7: the room's light in words, as a wall's camera sees it (for the AI finish). */
+export function lightWordsFor(m: ShowroomModel, wall: Wall): string {
+  const l = lightOf(m), camera = elevationCamera(m.room, wall);
+  camera.updateMatrixWorld(true);
+  const v = new THREE.Vector3(...lightVector(l)).transformDirection(camera.matrixWorldInverse);
+  return lightInWords(l, [v.x, v.y, v.z]);
+}
+
 export type Built = { scene: THREE.Scene; envScene: THREE.Scene; sun: THREE.DirectionalLight; hemi: THREE.HemisphereLight; points: THREE.PointLight[] };
 
 /** The whole room for a model. Needs no renderer, so it can be checked without a screen. */
@@ -688,6 +707,12 @@ export function buildScene(m: ShowroomModel, eve: boolean): Built {
   const win = m.openings.find((o) => o.kind === "window"), wf = F[win?.wall ?? "C"], out = wf.at(win?.at ?? wf.len / 2, 0, -3.2), inn = wf.at(win?.at ?? wf.len / 2, 0, Math.min(W, L) * 0.7);
   const sun = new THREE.DirectionalLight(col("#FFF1DC"), eve ? 0 : 1.55);
   sun.position.set(out.x, H + 1.7, out.z); sun.target.position.set(inn.x, 0, inn.z); scene.add(sun); scene.add(sun.target);
+  // step 1: a light the person configured (the default stays as above: walls made before keep their look)
+  if (isCustomLight(m.light)) {
+    const l = lightOf(m), v = lightVector(l), dist = Math.max(W, L) * 2.2, mid = new THREE.Vector3(W / 2, 0, L / 2);
+    sun.position.set(mid.x + v[0] * dist, v[1] * dist, mid.z + v[2] * dist); sun.target.position.copy(mid);
+    sun.color = col(l.colour); sun.intensity *= l.strength; hemi.intensity *= l.fill;
+  }
   sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
   const span = Math.max(W, L) * 0.85 + 1;
   Object.assign(sun.shadow.camera, { left: -span, right: span, top: span, bottom: -span, near: 0.5, far: span * 3 + 8 });
@@ -1564,7 +1589,12 @@ export function renderPieceShadows(m: ShowroomModel, wall: Wall, width: number, 
     right.y = 0; right.normalize(); back.y = 0; back.normalize();
     const centre = new THREE.Vector3(m.room.w / 2, 0.6, m.room.l / 2);
     const key = new THREE.DirectionalLight(0xffffff, 1.2);
-    key.position.copy(centre).addScaledVector(right, -3.2).addScaledVector(back, 3.4).add(new THREE.Vector3(0, 4.2, 0));
+    // step 5 follows step 1: a configured light casts the pieces' shadows from its own side (kept at least 40° high,
+    // so a low sun's shadow doesn't streak across the room: its long shadow is the sun pass's)
+    if (isCustomLight(m.light)) {
+      const l = lightOf(m), h = Math.max(40, l.heightDeg) * (Math.PI / 180);
+      key.position.copy(centre).add(new THREE.Vector3(l.from[0] * Math.cos(h) * 6, Math.sin(h) * 6, l.from[1] * Math.cos(h) * 6));
+    } else key.position.copy(centre).addScaledVector(right, -3.2).addScaledVector(back, 3.4).add(new THREE.Vector3(0, 4.2, 0));
     key.target.position.copy(centre);
     key.castShadow = true; key.shadow.mapSize.set(2048, 2048);
     const span = Math.max(m.room.w, m.room.l) * 0.85 + 1;
@@ -1674,7 +1704,17 @@ export function renderSunPass(m: ShowroomModel, wall: Wall, width: number, heigh
     // one sun for the whole room: in through the first window (or from the wall C side, as buildScene), low in the
     // sky (22°: late afternoon) and towards the middle of the room, so its patch reaches across the floor and up the walls
     const win = m.openings.find((o) => o.kind === "window") ?? m.openings.find((o) => o.kind === "door" && o.wall !== wall);
-    if (win) {
+    if (isCustomLight(m.light)) {
+      // step 1: the configured sun (it still only comes in where an opening lets it)
+      const l = lightOf(m), v = lightVector(l), mid = new THREE.Vector3(m.room.w / 2, 0, m.room.l / 2), dist = Math.max(m.room.w, m.room.l) * 2;
+      built.sun.position.set(mid.x + v[0] * dist, v[1] * dist, mid.z + v[2] * dist);
+      built.sun.target.position.copy(mid);
+      const span = Math.max(m.room.w, m.room.l) * 1.5 + 2;
+      Object.assign(built.sun.shadow.camera, { left: -span, right: span, top: span, bottom: -span, near: 0.5, far: dist * 3 });
+      built.sun.shadow.camera.updateProjectionMatrix();
+      built.sun.target.updateMatrixWorld();
+      built.sun.shadow.mapSize.set(4096, 4096); built.sun.shadow.bias = -0.0002; built.sun.shadow.normalBias = 0.004;
+    } else if (win) {
       const F = frames(m.room.w, m.room.l)[win.wall], at = F.at(win.at, 0, 0), mid = new THREE.Vector3(m.room.w / 2, 0, m.room.l / 2);
       const dir = new THREE.Vector3(at.x - mid.x, 0, at.z - mid.z).normalize();
       const dist = Math.max(m.room.w, m.room.l) * 2;

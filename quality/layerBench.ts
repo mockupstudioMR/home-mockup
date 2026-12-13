@@ -32,7 +32,8 @@ import { buildModel, seenOn, type ShowroomModel } from "@/journey/showroom3d/mod
 import { buildScene, elevationCamera, floorDepthFor, keepInFrame, outlineBox, pitchFor, screenBox, wallViewExtent } from "@/journey/showroom3d/scene";
 import { canvasFor, composeWall, wallLength } from "@/journey/wallScenes/composition";
 import { addedByEdit, drawPro, notPieceMask, pasteRegion, proPiece } from "@/journey/wallScenes/proLayers";
-import { castShadow, cleanPiece, exactBox, keepOffOthers, opaqueBox, placePiece, relightBySurface } from "@/journey/library/compose";
+import { cleanPiece, exactBox, keepOffOthers, opaqueBox } from "@/journey/library/compose";
+import { pieceLayer } from "@/journey/wallScenes/layerAlgorithm";
 import { LIB_CAMERA, LIB_LIGHT, keyFor } from "@/journey/library/pieceLibrary";
 import { sampleRoom } from "@/journey/library/reference";
 import { morph, pxBox, type PctBox, type Rgba } from "@/journey/wallScenes/layers";
@@ -283,11 +284,16 @@ export function benchWall(s: JourneyState, roomName: string, wall: Wall, keepIma
       const obj = full.scene.children.find((c) => c.userData.id === q.id);
       const within = aloneOf(q.id);
       // runner.ts: lined up with that whole outline (Guide.alone)
-      const placed0 = placePiece(asset, exactBox((obj && outlineBox(obj, camera)) || q.box, W, H), W, H, false, within);
-      // runner.ts: relit from the library's studio light to the room's own (relightBySurface, the guide's normal
-      // pass and light). Only on realistic: the ideal pieces are lit by the room's own light already
-      const placed = real ? { ...placed0, colour: relightBySurface(placed0.colour, placed0.alpha, tPhoto.normal, LIB_LIGHT, roomCam) } : placed0;
-      const kept = keepOffOthers({ ...placed, shadow: castShadow(placed.alpha, W, H, "standing") }, idsOf, q.id, (id) => standing.some((p) => p.id === id), within);
+      // runner.ts: the layer algorithm's own pieceLayer (layerAlgorithm.ts): placed on its outline box, lined up with
+      // that whole outline (step 4), relit from the library's studio light to the room's own (step 6; only on
+      // realistic: the ideal pieces are lit by the room's own light already), its contact shadow (step 5), kept off
+      // the pieces in front (step 4). Recolour, the room's light level, sun, finish, 3D shadows and soft edges need
+      // WebGL or are colour-only, as before
+      const kept = pieceLayer({
+        src: asset, target: exactBox((obj && outlineBox(obj, camera)) || q.box, W, H), W, H, outline: within,
+        light: real ? { normals: tPhoto.normal, light: roomCam, studio: LIB_LIGHT } : undefined,
+        order: { ids: idsOf, id: q.id, isStanding: (id) => standing.some((p) => p.id === id), own: within },
+      });
       layers.push(asLayer(q, kept));
     }
   } else if (method === "built") {

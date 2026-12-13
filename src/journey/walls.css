@@ -164,3 +164,14 @@
 .mu .lw-steps img{display:inline-block;width:180px;max-width:31%;margin:6px 6px 0 0;border:1px solid rgba(0,0,0,.12);border-radius:6px;background:repeating-conic-gradient(#ddd 0 25%,#fff 0 50%) 0 0/16px 16px;vertical-align:top}
 .mu .lw-step-pics{display:block}
 .mu .lw-warn{margin:4px 0 0;padding-left:16px;color:#8a2c1c}
+
+/* Step 1 of the layer algorithm: the room's light (wallScenes/LightControl) */
+.mu.b-S5-Walls .wo-light{margin:0;padding:10px 12px;border:1px solid var(--line,#EEE1D9);border-radius:14px;background:var(--cream,#FBF4EF);display:flex;flex-direction:column;gap:8px}
+.mu.b-S5-Walls .wo-light legend{padding:0 4px;display:flex;flex-wrap:wrap;gap:6px;align-items:baseline}
+.mu.b-S5-Walls .wo-light-chips{display:flex;flex-wrap:wrap;gap:6px}
+.mu.b-S5-Walls .wo-light-chips button{min-height:44px;padding:0 14px;border-radius:22px;border:1.5px solid var(--line2,#E2D2CA);background:#fff;font:600 13px var(--body);color:var(--ink);cursor:pointer}
+.mu.b-S5-Walls .wo-light-chips button.on{background:var(--plum);border-color:var(--plum);color:#fff}
+.mu.b-S5-Walls .wo-light-own{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.mu.b-S5-Walls .wo-light-own label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--ink2)}
+.mu.b-S5-Walls .wo-light-own input{min-height:44px;accent-color:var(--plum)}
+@media (max-width:700px){.mu.b-S5-Walls .wo-light-own{grid-template-columns:1fr}}

@@ -26,6 +26,7 @@ import { WallElevation } from "./WallElevation";
 import { useRoomPictures, type WallStatus } from "../wallScenes/useRoomPictures";
 import { LayeredWall } from "../wallScenes/LayeredWall";
 import { downloadWallLayers } from "../wallScenes/downloadLayers";
+import { LightControl } from "../wallScenes/LightControl";
 import "../walls.css";
 import { asset } from "@/lib/asset";
 import { lazy, Suspense } from "react";
@@ -111,6 +112,7 @@ function RoomPictures() {
         ) : null}
       </div>
       {ready !== true && <p className="small" role="note">{ready}</p>}
+      <LightControl disabled={running} />
       <ul className="wo-pics-l">
         {all.map((w) => {
           const st = status(w);

@@ -218,6 +218,8 @@ export type JourneyState = {
     blind: boolean;
     stripImage?: string;
   };
+  /** Step 1 of the layer algorithm: how the room's light falls (walls screen, "Light"). Unset = from the window. */
+  roomLight?: import("./showroom3d/roomLight").RoomLightChoice;
   // Step 8 — wall by wall
   walls: Partial<Record<Wall, WallPlan>>;
   /** This room is designed wall by wall (step 5 "Your walls"): every choice lives on the walls, not in steps 5–8. */

@@ -17,7 +17,7 @@ import { buildModel, seenOn, type ShowroomModel } from "../showroom3d/model";
 import { addedByEdit, blackOut, drawPro, flatIntrusion, growByColours, layerOnBlack, notPieceMask, onBlack, pasteRegion, proPiece, type ProPiece } from "./proLayers";
 import { LIB_CAMERA, LIB_LIGHT, keyFor, keyOf, type LibKey } from "../library/pieceLibrary";
 import { loadLibrary } from "../library/loadLibrary";
-import { RECOLOURED, castShadow, cleanPiece, exactBox, featherEdge, keepOffOthers, photoFinish, placePiece, recolour, relightBySurface, relit, withRoomShadow } from "../library/compose";
+import { RECOLOURED, cleanPiece, exactBox, keepOffOthers, photoFinish, placePiece, recolour } from "../library/compose";
 import { referenceBox } from "../library/reference";
 import { libraryChoices, type LibOption } from "../library/choose";
 import { pickedProducts, productPiecesFor } from "../library/productPieces";
@@ -27,10 +27,12 @@ import { dyeSurface, paintWall, wallMask, wallSeeds } from "./wallPaint";
 import { alphaBox, altMask, keepOff, limitAlpha, centreOf, composite, cutAlt, cutLayer, driftOutside, matchTone, morph, pxBox, unionAlpha, type AltCut, type PctBox, type Rgba } from "./layers";
 import { wallItems, type WallItem } from "./items";
 import { layerFacts } from "./layerFacts";
+import { LAYER_ALGORITHM, pieceLayer } from "./layerAlgorithm";
+import { isCustomLight } from "../showroom3d/roomLight";
 import { strayThings, type Stray } from "./strays";
 import { floorLineOf, moveFloorLine } from "./align";
 import { openingOption } from "./openingOptions";
-import { PIECE_SUN, SUN_EXPOSURE, exposed, floorStyleFor, floorStyleOf, inColour, inSun, isTextureUsable, laid, lightOn, lit, seamless, tiled } from "./roomFrom3D";
+import { SUN_EXPOSURE, exposed, floorStyleFor, floorStyleOf, inColour, inSun, isTextureUsable, laid, lightOn, lit, seamless, tiled } from "./roomFrom3D";
 import { SURFACES, loadSurfaces, pickSurface } from "../library/surfaceLibrary";
 import { floorFromPattern, floorOptionFor } from "./floorOptions";
 import { canvasFor, composeWall, loadRules, saveComposition, wallLength, type ItemAssets } from "./composition";
@@ -98,6 +100,8 @@ export function wallKey(s: JourneyState, m: ShowroomModel, wall: Pic) {
   const seen = new Set(m.pieces.filter((p) => seenOn(p, wall)).map((p) => p.id));
   const picks = WALLS.flatMap((w) => s.walls?.[w]?.items ?? []).filter((it) => it.ref && seen.has(it.ref) && it.choice?.productId && it.choice.image).map((it) => [it.ref, it.choice!.productId, it.choice!.sizeCm?.h ?? null]);
   if (picks.length) parts.push(picks);
+  // the light the person configured (step 1; only when changed, so walls made with the default keep their key)
+  if (isCustomLight(m.light)) parts.push(["light", m.light]);
   const raw = JSON.stringify(parts);
   let h = 2166136261;
   for (let i = 0; i < raw.length; i++) h = Math.imul(h ^ raw.charCodeAt(i), 16777619);
@@ -287,7 +291,7 @@ export const DEFAULT_METHOD: Method = "library";
 
 async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p: Progress) => void, stopped: () => boolean, method: Method = DEFAULT_METHOD): Promise<WallScene> {
   const key = wallKey(s, m, wall);
-  const { renderGuide, renderRoomGuide, floorDepthFor, pitchFor, wallViewExtent } = await import("../showroom3d/scene");
+  const { renderGuide, renderRoomGuide, floorDepthFor, pitchFor, wallViewExtent, lightOf } = await import("../showroom3d/scene");
   report({ wall, step: wall === "room" ? "Drawing your whole room" : "Drawing your wall from its outline", done: 0, total: 1 });
   // the wall on its stored canvas preset, at one scale, so every picture and layer of it shares one size
   const rules = await loadRules();
@@ -586,29 +590,25 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
         src = clean;
         piecePx.set(url, src);
       }
-      // stretched to the piece's own outline box (its 3D box is larger for a rounded piece), its rows and columns
-      // lined up with the piece's whole outline in the 3D room (a table's top and legs where the room has them)
+      // the layer algorithm (layerAlgorithm.ts), steps 2, 4, 5 and 6 for this piece: placed on its own outline box
+      // (its 3D box is larger for a rounded piece), lined up with its whole 3D outline (4); only upholstery and rugs
+      // take the person's colours, a table's stone or wood top stays itself (2); its studio light (upper left; upper
+      // right when mirrored) swapped for the room's own surface by surface, the light where it stands, the sun, the
+      // photo's look (6); its contact shadow and the 3D room's real shadow of it (5); off the pieces in front of it, as
+      // the 3D room shows them, and soft edges against the room, never against another piece (4)
       const target = exactBox((guide.outlines?.[it.id] ?? guide.boxes[it.id]) as PctBox, W, H);
-      const placed = placePiece(src, target, W, H, !!o.flip, guide.alone?.[it.id]);
       const p = pieceModels.get(it.id)!;
-      const kind = p.category === "rug" ? "flat" : "standing";
-      // only upholstery and rugs take the person's colours; a table's stone or wood top stays itself
-      const coloured = o.product || !RECOLOURED.has(p.category) ? placed.colour : recolour(placed.colour, placed.alpha, o.colour);
-      // lit like where it stands in the 3D room (the window side brighter), as a whole, then the photo's look
-      // and where the sun falls on it: a rug like the floor under it, a standing piece where the 3D room has it in the sun
-      const shone = (img: Rgba) => (kind === "flat" ? (sunRoom ? inSun(img, sunRoom, [placed.alpha]) : img) : sunOnPieces ? inSun(img, sunOnPieces, [placed.alpha], PIECE_SUN) : img);
-      // its studio light (upper left; upper right when mirrored) swapped for the room's own light, surface by surface
-      const studio = o.flip ? ([-LIB_LIGHT[0], LIB_LIGHT[1], LIB_LIGHT[2]] as const) : LIB_LIGHT;
-      const harmonised = guide.normals && guide.light ? relightBySurface(coloured, placed.alpha, guide.normals, studio, guide.light) : coloured;
-      const finished = photoFinish(shone(relit(harmonised, placed.alpha, lightAt(placed.alpha))), placed.alpha);
-      // its shadow: the contact shadow drawn from its outline, and the 3D room's real shadow of it on floor and wall
-      // (and the sun it keeps off the room, where a patch of sun falls)
-      const whole = { alpha: placed.alpha, colour: finished, shadow: withRoomShadow(withRoomShadow(castShadow(placed.alpha, W, H, kind), shadows3d.get(it.id), guide.alone?.[it.id]), sunShadows?.get(it.id), guide.alone?.[it.id]) };
-      // off the pieces in front of it (a desk's top before the chair tucked under it), as the 3D room shows them
-      const kept = guide.ids && kind === "standing" ? keepOffOthers(whole, guide.ids, it.id, isStanding, guide.alone?.[it.id]) : whole;
-      // soft, anti-aliased edges against the room (never against another piece: no seam shows between two)
+      const flat = p.category === "rug";
       const gi = guide.ids;
-      const { alpha, colour, shadow } = featherEdge(kept, gi ? (q) => { const k = gi.data[q]; return !!k && gi.keys[k - 1] !== it.id && isStanding(gi.keys[k - 1]); } : undefined);
+      const outline = guide.alone?.[it.id];
+      const { alpha, colour, shadow } = pieceLayer({
+        src, target, W, H, flip: !!o.flip, outline, flat,
+        colourTo: o.product || !RECOLOURED.has(p.category) ? null : o.colour,
+        light: { normals: guide.normals, light: guide.light, studio: o.flip ? [-LIB_LIGHT[0], LIB_LIGHT[1], LIB_LIGHT[2]] : LIB_LIGHT, level: lightAt, sun: flat ? sunRoom ?? undefined : sunOnPieces ?? undefined, flat, finish: true },
+        roomShadows: [shadows3d.get(it.id), sunShadows?.get(it.id)],
+        order: gi && !flat ? { ids: gi, id: it.id, isStanding, own: outline } : undefined,
+        edges: gi ? (q) => { const k = gi.data[q]; return !!k && gi.keys[k - 1] !== it.id && isStanding(gi.keys[k - 1]); } : true,
+      });
       let n = 0, x0 = W, y0 = H, x1 = 0, y1 = 0, black = 0;
       for (let q = 0; q < alpha.length; q++) if (alpha[q]) {
         n++; const x = q % W, y = (q - x) / W; x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x + 1); y1 = Math.max(y1, y + 1);
@@ -1004,7 +1004,9 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
     }
     if (!Object.keys(layers).length) return giveUp("nothing on this wall could be made into a layer");
     const composition = { preset: canvas.preset, pxPerCm: canvas.pxPerCm, wall: { lengthCm: canvas.lengthCm, heightCm: canvas.heightCm, x: canvas.wallX, y: canvas.wallY }, items: comp.items };
-    const manifest = { mode: "pro", timings: timings(), method: fromLibrary ? "library" : built ? "built" : "taken-apart", background: emptyUrl, photo: background, imageSize: { width: W, height: H }, layers, hotspots: spots, composition, enhancements: { brightness: 100, contrast: 100, saturation: 100 } };
+    // the layer algorithm's steps this wall went through, and the light it was made in (step 1)
+    const algorithm = fromLibrary ? { steps: LAYER_ALGORITHM.filter((st) => st.step <= 6).map((st) => st.name), light: lightOf(m), onClick: LAYER_ALGORITHM[6].name } : undefined;
+    const manifest = { mode: "pro", timings: timings(), method: fromLibrary ? "library" : built ? "built" : "taken-apart", ...(algorithm ? { algorithm } : {}), background: emptyUrl, photo: background, imageSize: { width: W, height: H }, layers, hotspots: spots, composition, enhancements: { brightness: 100, contrast: 100, saturation: 100 } };
     const manifestUrl = await up.put("manifest.json", new Blob([JSON.stringify(manifest)], { type: "application/json" }), "application/json");
     if (wall !== "room") void saveComposition(s, comp, { sceneKey: key, guideUrl, background: plateUrl, manifestUrl, assets });
     tick("Done");

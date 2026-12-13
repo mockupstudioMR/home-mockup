@@ -4503,5 +4503,15 @@
   "Make the photograph again (1 AI picture)": "اصنع الصورة من جديد (صورة واحدة بالذكاء الاصطناعي)",
   "Making the photograph…": "جارٍ صنع الصورة…",
   "Made photoreal by the image AI from your confirmed picture. Small details can differ from the pieces you chose.": "صنعها الذكاء الاصطناعي كصورة حقيقية من صورتك المؤكدة. قد تختلف تفاصيل صغيرة عن القطع التي اخترتها.",
-  "Remake all walls with the newest look (no AI)": "أعد صنع كل الجدران بأحدث مظهر (بدون ذكاء اصطناعي)"
+  "Remake all walls with the newest look (no AI)": "أعد صنع كل الجدران بأحدث مظهر (بدون ذكاء اصطناعي)",
+  "How the daylight falls on every wall. Changing it remakes the walls from the piece library, with no AI.": "إزاي نور النهار بيقع على كل حيطة. لو غيّرته، الحيطان هتتعمل تاني من مكتبة القطع، من غير ذكاء اصطناعي.",
+  "From the window": "من الشباك",
+  "Morning sun": "شمس الصبح",
+  "Midday": "الضهر",
+  "Evening sun": "شمس المغرب",
+  "My own": "على مزاجي",
+  "Comes from the side of wall A": "جاية من ناحية حيطة A",
+  "Comes from the side of wall B": "جاية من ناحية حيطة B",
+  "Comes from the side of wall C": "جاية من ناحية حيطة C",
+  "Comes from the side of wall D": "جاية من ناحية حيطة D"
 }
