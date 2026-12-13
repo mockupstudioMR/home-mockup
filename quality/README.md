@@ -41,6 +41,14 @@ Pictures in `results/images/library/`. The `shop` room has four picked products 
 plan's. Its losses are honest: a typical-size library desk or table stretched to another size distorts its top and
 legs (bedroom C, dining B).
 
+The **"realistic" score** (since 13 Dec 2026, the headline score) is the library method under real conditions, because
+the ideal pieces above flatter it (99.7 while real walls look composited): twice the size (480 px wide), the room lit
+by the 3D room's own daylight (its sun, in through the first window) instead of one fixed light, and every ready-made
+piece as the AI really makes it: lit by the library's studio light (make-library-piece asks for "soft even daylight
+from the upper left"), its colour a little off (±4% a channel), its edge rough (about a fifth of the edge pixels
+gained or lost) and a soft shadow pool left under it. Pictures in `results/images/realistic/`, its own baseline. A
+kept change must not drop it (more than 0.3) or any of its walls (more than 2 points) either.
+
 Score = 100 − weighted sum (weights in `layerBench.ts`); 100 is perfect. Results go to `quality/results/`
 (`latest.md`, `latest.json`, a picture per wall: truth | rebuilt | problems in red/yellow). A recorded run
 (`QUALITY_RECORD=1`) adds a line to `history.jsonl`. `baseline.json` holds the best score; the benchmark fails

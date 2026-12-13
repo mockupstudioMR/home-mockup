@@ -49,5 +49,22 @@
    "shop-A": 99.71,
    "reference-A": 99.53
   }
+ },
+ "realistic": {
+  "score": 93.65,
+  "walls": {
+   "living-A": 98.77,
+   "living-C": 98.72,
+   "dining-A": 98.28,
+   "dining-B": 86.55,
+   "bedroom-A": 99.07,
+   "bedroom-C": 96.96,
+   "bedroom-D": 76.93,
+   "living-dining-A": 98.79,
+   "living-dining-B": 73.51,
+   "living-dining-C": 98.55,
+   "shop-A": 98.88,
+   "reference-A": 98.77
+  }
  }
 }

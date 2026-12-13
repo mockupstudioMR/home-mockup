@@ -43,7 +43,7 @@ export const WALLS: Wall[] = ["A", "B", "C", "D"];
 export const WEIGHTS = { wrongOwner: 0.25, orderInversion: 0.15, overlapPieces: 0.15, overlapRoom: 0.1, missing: 0.15, doubleCover: 0.05, shadowOnFront: 0.05, compositeError: 0.1 } as const;
 export type Metrics = Record<keyof typeof WEIGHTS, number>;
 /** How the layers are made (runner.ts's Method): cut out of one photo, or built up from the empty room piece by piece. */
-export type BenchMethod = "taken-apart" | "built" | "library";
+export type BenchMethod = "taken-apart" | "built" | "library" | "realistic";
 export type WallResult = { room: string; wall: Wall; pieces: number; metrics: Metrics; score: number; worst: string[]; image?: Rgba };
 
 const WIDTH = 240;
@@ -60,7 +60,9 @@ const hue = (id: string) => {
 };
 const pieceColour = (id: string): number[] => { const h = hue(id); return [70 + (h % 120), 60 + ((h >> 7) % 110), 55 + ((h >> 14) % 100)]; };
 
-type Trace = { id: Int16Array; ids: string[]; light: Float32Array; pos: Float32Array };
+type Trace = { id: Int16Array; ids: string[]; light: Float32Array; pos: Float32Array; normal: Float32Array };
+/** The light every trace used until the realistic method: one fixed direction in the world, the same on every wall. */
+const FIXED_LIGHT = new THREE.Vector3(0.35, 0.8, 0.5).normalize();
 
 function idOf(o: THREE.Object3D | null): string {
   for (; o; o = o.parent) if (o.userData.id) return o.userData.id as string;
@@ -69,13 +71,14 @@ function idOf(o: THREE.Object3D | null): string {
 const shown = (o: THREE.Object3D) => { for (let p: THREE.Object3D | null = o; p; p = p.parent) if (!p.visible) return false; return true; };
 
 /** Which item every pixel shows (ray-traced), how it's lit, and where it is in the room. */
-function trace(scene: THREE.Scene, camera: THREE.Camera, W: number, H: number): Trace {
+function trace(scene: THREE.Scene, camera: THREE.Camera, W: number, H: number, L: THREE.Vector3 = FIXED_LIGHT): Trace {
   scene.updateMatrixWorld(true);
   const meshes: THREE.Object3D[] = [];
   scene.traverse((o) => { if ((o as THREE.Mesh).isMesh && shown(o)) meshes.push(o); });
-  const rc = new THREE.Raycaster(), ndc = new THREE.Vector2(), L = new THREE.Vector3(0.35, 0.8, 0.5).normalize(), n = new THREE.Vector3();
+  const rc = new THREE.Raycaster(), ndc = new THREE.Vector2(), n = new THREE.Vector3(), nc = new THREE.Vector3();
+  camera.updateMatrixWorld(true);
   const ids: string[] = [], index = new Map<string, number>();
-  const out: Trace = { id: new Int16Array(W * H).fill(-1), ids, light: new Float32Array(W * H), pos: new Float32Array(W * H * 3) };
+  const out: Trace = { id: new Int16Array(W * H).fill(-1), ids, light: new Float32Array(W * H), pos: new Float32Array(W * H * 3), normal: new Float32Array(W * H * 3) };
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     ndc.set(((x + 0.5) / W) * 2 - 1, -(((y + 0.5) / H) * 2 - 1));
     rc.setFromCamera(ndc, camera);
@@ -86,6 +89,9 @@ function trace(scene: THREE.Scene, camera: THREE.Camera, W: number, H: number): 
     out.id[p] = index.get(id)!;
     n.copy(hit.face?.normal ?? new THREE.Vector3(0, 0, 1)).transformDirection(hit.object.matrixWorld);
     out.light[p] = 0.62 + 0.38 * Math.max(0, n.dot(L));
+    // the surface's direction as the camera sees it (x right, y up, z towards the camera): the 3D room's normal pass
+    nc.copy(n).transformDirection(camera.matrixWorldInverse);
+    out.normal.set([nc.x, nc.y, nc.z], p * 3);
     out.pos.set([hit.point.x, hit.point.y, hit.point.z], p * 3);
   }
   return out;
@@ -108,16 +114,56 @@ function paint(t: Trace, W: number, H: number, room: typeof ROOM_OLD, shade: ((p
   return img;
 }
 
+/** make-library-piece's light, in the library camera's space (x right, y up, z towards the camera): upper left. */
+const STUDIO_LIGHT = new THREE.Vector3(-0.45, 0.6, 0.66).normalize();
+
+/**
+ * A ready-made piece as the AI really makes it, not the ideal sketch (deterministic per piece): its colour a little
+ * off (±4% a channel), its edge rough (about a fifth of the edge pixels gained or lost), and a soft shadow pool left
+ * under it on the transparent background (cleanPiece has to take it away).
+ */
+function aiDrift(a: Rgba, id: string) {
+  const { width: w, height: h, data: d } = a, seed = hue(id) % 997;
+  const drift = [0, 1, 2].map((c) => 1 + 0.08 * (((hue(id + c) % 1000) / 1000) - 0.5));
+  for (let p = 0; p < w * h; p++) if (d[p * 4 + 3]) for (let c = 0; c < 3; c++) d[p * 4 + c] = d[p * 4 + c] * drift[c];
+  const on = (x: number, y: number) => x >= 0 && y >= 0 && x < w && y < h && d[(y * w + x) * 4 + 3] > 0;
+  const flips: [number, number, boolean][] = [];
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const me = on(x, y), edge = [on(x - 1, y), on(x + 1, y), on(x, y - 1), on(x, y + 1)].some((v) => v !== me);
+    if (edge && noise(x + seed, y * 3 + seed) > 0.3) flips.push([x, y, !me]);
+  }
+  // gained pixels first (they take a neighbour's colour), then the lost ones
+  for (const [x, y, add] of flips) {
+    if (!add) continue;
+    const from = [[x - 1, y], [x + 1, y], [x, y - 1], [x, y + 1]].find(([u, v]) => on(u, v));
+    if (!from) continue;
+    const j = (from[1] * w + from[0]) * 4;
+    d.set([d[j], d[j + 1], d[j + 2], 255], (y * w + x) * 4);
+  }
+  for (const [x, y, add] of flips) if (!add) d[(y * w + x) * 4 + 3] = 0;
+  const b = opaqueBox(a);
+  if (!b) return;
+  const cx = (b.x0 + b.x1) / 2, rx = (b.x1 - b.x0) * 0.55, ry = Math.max(2, (b.y1 - b.y0) * 0.04), cy = b.y1 - 1;
+  for (let y = Math.floor(cy - ry); y <= Math.ceil(cy + ry) && y < h; y++) for (let x = Math.floor(cx - rx); x <= Math.ceil(cx + rx); x++) {
+    if (x < 0 || x >= w || y < 0 || on(x, y)) continue;
+    const r = ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2;
+    if (r <= 1) d.set([38, 34, 30, Math.round(170 * (1 - r * 0.6))], (y * w + x) * 4);
+  }
+}
+
 type Piece = { id: string; category: string; box: PctBox; depth: number; vis: Float32Array; blob: Float32Array; foot: { x0: number; x1: number; z0: number; z1: number } };
 
 /** One wall of one room through the pipeline, measured. */
 export function benchWall(s: JourneyState, roomName: string, wall: Wall, keepImage = false, method: BenchMethod = "taken-apart"): WallResult | null {
   const m: ShowroomModel = buildModel(s);
   // the library's pictures all use its one fixed camera (runner.ts: fromLibrary)
-  const lib = method === "library";
+  // realistic: the library method under real conditions (see README): twice the size, the room lit by its own sun,
+  // every ready-made piece as the AI makes it (studio light, colour drift, a rough edge, a shadow pool left under it)
+  const real = method === "realistic";
+  const lib = method === "library" || real;
   const floorM = lib ? Math.max(1.2, floorDepthFor(m, wall)) : floorDepthFor(m, wall), pitch = lib ? (LIB_CAMERA.pitchDeg * Math.PI) / 180 : pitchFor(m, wall);
   const ext = wallViewExtent(m.room, wall, floorM, pitch);
-  const W = WIDTH, H = Math.max(96, Math.min(200, Math.round((W * ext.h) / ext.w)));
+  const k2 = real ? 2 : 1, W = WIDTH * k2, H = Math.max(96 * k2, Math.min(200 * k2, Math.round((W * ext.h) / ext.w)));
   const onWall: ShowroomModel = { ...m, openings: m.openings.filter((o) => o.wall === wall), pieces: m.pieces.filter((p) => seenOn(p, wall) && (p.category !== "rug" || floorM > 0)), extras: [] };
   const standing = onWall.pieces.filter((p) => p.category !== "rug");
   if (!standing.length) return null;
@@ -131,7 +177,9 @@ export function benchWall(s: JourneyState, roomName: string, wall: Wall, keepIma
   const empty = buildScene({ ...onWall, pieces: onWall.pieces.filter((p) => p.category === "rug") }, false);
   if (floorM > 0) empty.scene.traverse((o) => { if (o.userData.id === "walls" && o.userData.wall && o.userData.wall !== wall) o.visible = false; });
 
-  const tPhoto = trace(full.scene, camera, W, H), tPlate = trace(empty.scene, camera, W, H);
+  // the room's light: realistic, the 3D room's own daylight (its sun, in through the first window); else the fixed one
+  const roomL = real ? new THREE.Vector3().subVectors(full.sun.position, full.sun.target.position).normalize() : FIXED_LIGHT;
+  const tPhoto = trace(full.scene, camera, W, H, roomL), tPlate = trace(empty.scene, camera, W, H, roomL);
   const camPos = new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld), dir = new THREE.Vector3();
   camera.getWorldDirection(dir);
 
@@ -206,7 +254,7 @@ export function benchWall(s: JourneyState, roomName: string, wall: Wall, keepIma
     for (let p = 0; p < W * H; p++) if (ka >= 0 && ta.id[p] === ka) within[p] = 1;
     return within;
   };
-  if (method === "library") {
+  if (lib) {
     // runner.ts's fromTheLibrary: every piece a ready-made piece (here the piece rendered alone at this camera, whole),
     // its opaque box stretched to the piece's 3D box (placePiece), its shadow from its outline (castShadow)
     const picked = new Set(WALLS.flatMap((w) => s.walls?.[w]?.items ?? []).filter((it) => it.ref && it.choice?.productId).map((it) => it.ref!));
@@ -219,11 +267,15 @@ export function benchWall(s: JourneyState, roomName: string, wall: Wall, keepIma
       const sCam = elevationCamera(sample.m.room, "A", 1.5, LIB_CAMERA.floorM, (LIB_CAMERA.pitchDeg * Math.PI) / 180);
       const sScene = buildScene(sample.m, false).scene;
       sScene.traverse((o) => { if (o.userData.id === "walls" && o.userData.wall && o.userData.wall !== "A") o.visible = false; });
-      const AW = 360, AH = 240, t = trace(sScene, sCam, AW, AH), k = t.ids.indexOf(sample.id);
+      // realistic: lit as make-library-piece asks the AI ("soft even daylight from the upper left", camera space)
+      sCam.updateMatrixWorld(true);
+      const studio = STUDIO_LIGHT.clone().transformDirection(sCam.matrixWorld);
+      const AW = 360 * (real ? 1.5 : 1), AH = 240 * (real ? 1.5 : 1), t = trace(sScene, sCam, AW, AH, real ? studio : FIXED_LIGHT), k = t.ids.indexOf(sample.id);
       if (k >= 0) t.ids[k] = q.id; // painted in this piece's own colour
       const look = paint(t, AW, AH, ROOM_OLD, null);
       const asset: Rgba = { data: new Uint8ClampedArray(AW * AH * 4), width: AW, height: AH };
       for (let p = 0; p < AW * AH; p++) if (k >= 0 && t.id[p] === k) asset.data.set([look.data[p * 4], look.data[p * 4 + 1], look.data[p * 4 + 2], 255], p * 4);
+      if (real) aiDrift(asset, q.id);
       // runner.ts: cleaned before it is placed (cleanPiece), to where its sketch has the piece
       const ob = opaqueBox(asset), clean = ob ? cleanPiece(asset, { x0: ob.x0 / AW, y0: ob.y0 / AH, x1: ob.x1 / AW, y1: ob.y1 / AH }) : null;
       if (clean) asset.data.set(clean.data);
