@@ -146,6 +146,22 @@ function resample(p: ArrayLike<number>, n: number): Float32Array {
  * each row or column the piece covers): a dynamic time warp kept close to the straight stretch, so a table's top
  * lands on the 3D room's top and its legs on its legs, while a profile with no clear match stays stretched evenly.
  */
+/**
+ * The warp made smooth and steady: a time warp's path runs flat (the same source row read for several target rows)
+ * then jumps (rows skipped), which drew a piece in stair-steps, blocks of it repeated and shifted (a tub chair's back
+ * in slabs). Smoothed over 3 bins, then kept rising at 0.4–2.5 times the even stretch's pace, its ends where they were.
+ */
+export function smoothWarp(g: number[], n: number): number[] {
+  const R = 1, s = g.map((_, i) => { let t = 0, c = 0; for (let k = Math.max(0, i - R); k <= Math.min(n - 1, i + R); k++) { t += g[k]; c++; } return t / c; });
+  const lo = 0.4 / n, hi = 2.5 / n;
+  s[0] = g[0];
+  for (let i = 1; i < n; i++) s[i] = Math.min(s[i - 1] + hi, Math.max(s[i - 1] + lo, s[i]));
+  // pulled back so the last bin is where the warp had it, the steps kept within their bounds
+  const end = g[n - 1];
+  for (let i = n - 1; i > 0 && s[i] > end - (n - 1 - i) * lo; i--) s[i] = Math.max(s[i - 1] + lo, end - (n - 1 - i) * lo);
+  return s;
+}
+
 export function alignProfiles(target: ArrayLike<number>, source: ArrayLike<number>, n = 160): (t: number) => number {
   const T = resample(target, n), S = resample(source, n);
   const LEAN = 0.6, STEP = 0.01; // cost per bin off the diagonal (as a share of the axis) and per non-diagonal step
@@ -167,7 +183,8 @@ export function alignProfiles(target: ArrayLike<number>, source: ArrayLike<numbe
     const f = from[i * n + j];
     if (f === 0) { i--; j--; } else if (f === 1) i--; else j--;
   }
-  const g = Array.from(sum, (s, i) => (s / cnt[i] + 0.5) / n);
+  const g0 = Array.from(sum, (s, i) => (s / cnt[i] + 0.5) / n);
+  const g = smoothWarp(g0, n);
   return (t: number) => {
     const f = t * n - 0.5;
     if (f <= 0) return Math.max(0, g[0] + f / n);
@@ -366,8 +383,22 @@ export function withRoomShadow(shadow: Rgba, cast: Uint8Array | undefined, own?:
   // there, the shade round the outline is carried in (each ring from the one outside it), a little lighter, so no
   // pale ghost of the 3D shape stands round the piece, and no dark one either
   const v = own ? fillInward(cast, own, W, H) : cast;
-  for (let p = 0; p < v.length; p++) { const i = p * 4, x = Math.round((out.data[i] * v[p]) / 255); out.data[i] = out.data[i + 1] = out.data[i + 2] = x; }
+  for (let p = 0; p < v.length; p++) { const i = p * 4, x = combineShade(out.data[i], v[p]); out.data[i] = out.data[i + 1] = out.data[i + 2] = x; }
   return out;
+}
+
+/** The darkest a floor or wall gets from shadows together (the piece itself stays black: its own pixels are 0). */
+export const SHADOW_FLOOR = 0.22;
+/**
+ * Two shadow values (255 = none) together, as a photograph shows them: the darker one, and only a share (35%) of the
+ * other on top, never darker than SHADOW_FLOOR. Multiplied, five shadow terms (contact line, pool, the key light's
+ * shadow, occlusion, the sun's) took the floor under a table to near black, a slab rather than a shadow.
+ */
+export function combineShade(a: number, b: number): number {
+  if (a === 0) return 0;
+  const da = 1 - a / 255, db = 1 - b / 255;
+  const d = Math.min(1 - SHADOW_FLOOR, Math.max(da, db) + 0.35 * Math.min(da, db));
+  return Math.round(255 * (1 - Math.max(0, d)));
 }
 
 /** `cast` with the pixels inside `own` filled from outside it, ring by ring (mean of the known 8 neighbours), 15% lighter. */
@@ -427,6 +458,57 @@ export function photoFinish(img: Rgba, onlyWhere?: Float32Array): Rgba {
     const n = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453, grain = (n - Math.floor(n) - 0.5) * 5;
     const wb = [1.02, 1, 0.965];
     for (let c = 0; c < 3; c++) out.data[i + c] = curve[Math.min(255, Math.max(0, Math.round(img.data[i + c] * wb[c] * v + grain)))];
+  }
+  return out;
+}
+
+/** Distance (px, 3-4 chamfer) from every pixel to the nearest pixel where `on` is `want`. */
+function chamfer(on: ArrayLike<number>, W: number, H: number, want: boolean): Float32Array {
+  const d = new Float32Array(W * H);
+  for (let p = 0; p < d.length; p++) d[p] = !!on[p] === want ? 0 : 1e9;
+  const at = (x: number, y: number) => (x < 0 || y < 0 || x >= W || y >= H ? 1e9 : d[y * W + x]);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const p = y * W + x; d[p] = Math.min(d[p], at(x - 1, y) + 3, at(x, y - 1) + 3, at(x - 1, y - 1) + 4, at(x + 1, y - 1) + 4); }
+  for (let y = H - 1; y >= 0; y--) for (let x = W - 1; x >= 0; x--) { const p = y * W + x; d[p] = Math.min(d[p], at(x + 1, y) + 3, at(x, y + 1) + 3, at(x + 1, y + 1) + 4, at(x - 1, y + 1) + 4); }
+  for (let p = 0; p < d.length; p++) d[p] /= 3;
+  return d;
+}
+
+/**
+ * The AI's piece cut out against the sketch it was made from (`sketch`: its silhouette, any size, 1 = piece, in the
+ * same square framing as the picture). The AI is asked for the piece alone on a transparent background, but often
+ * leaves an opaque studio floor, a haze or a shadow pool round it; cleanPiece removes a backdrop only when it reaches
+ * the picture's border, and otherwise only trims to a box, so on a wall it showed as a grey box round the piece.
+ *   · far outside the silhouette (more than 6% of the piece's size): never the piece;
+ *   · the background's colour is learnt from what the AI left there;
+ *   · in a band round the silhouette's edge (2% in, 6% out) a pixel close to that colour is background, fading out
+ *     between 18 and 40 levels apart (a soft, true edge); a transparent background leaves the band as the AI drew it.
+ */
+export function matteToSketch(piece: Rgba, sketch: { mask: ArrayLike<number>; width: number; height: number }): Rgba {
+  const { width: w, height: h } = piece;
+  const out: Rgba = { data: new Uint8ClampedArray(piece.data), width: w, height: h };
+  const d = out.data, s = new Uint8Array(w * h);
+  let x0 = w, y0 = h, x1 = 0, y1 = 0;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    if (!sketch.mask[Math.min(sketch.height - 1, Math.floor((y / h) * sketch.height)) * sketch.width + Math.min(sketch.width - 1, Math.floor((x / w) * sketch.width))]) continue;
+    s[y * w + x] = 1; x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);
+  }
+  if (x1 <= x0 || y1 <= y0) return out;
+  const size = Math.max(x1 - x0, y1 - y0), inner = Math.max(1, size * 0.02), outer = Math.max(3, size * 0.06);
+  const dOut = chamfer(s, w, h, true), dIn = chamfer(s, w, h, false);
+  // what the AI left far outside: the background's colour (median), if it left enough to tell
+  const rs: number[] = [], gs: number[] = [], bs: number[] = [];
+  for (let p = 0; p < w * h; p++) if (d[p * 4 + 3] >= 128 && dOut[p] > outer) { rs.push(d[p * 4]); gs.push(d[p * 4 + 1]); bs.push(d[p * 4 + 2]); }
+  const med = (v: number[]) => v.sort((a, b) => a - b)[v.length >> 1];
+  const bg = rs.length > 50 ? [med(rs), med(gs), med(bs)] : null;
+  for (let p = 0; p < w * h; p++) {
+    const i = p * 4;
+    if (!d[i + 3]) continue;
+    if (dOut[p] > outer) { d[i + 3] = 0; continue; }
+    const band = s[p] ? dIn[p] <= inner : true;
+    if (!band || !bg) continue;
+    const dist = Math.max(Math.abs(d[i] - bg[0]), Math.abs(d[i + 1] - bg[1]), Math.abs(d[i + 2] - bg[2]));
+    if (dist < 18) d[i + 3] = 0;
+    else if (dist < 40) d[i + 3] = Math.round(d[i + 3] * ((dist - 18) / 22));
   }
   return out;
 }

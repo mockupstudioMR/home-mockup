@@ -32,7 +32,7 @@ import { buildModel, seenOn, type ShowroomModel } from "@/journey/showroom3d/mod
 import { buildScene, elevationCamera, floorDepthFor, keepInFrame, outlineBox, pitchFor, screenBox, wallViewExtent } from "@/journey/showroom3d/scene";
 import { canvasFor, composeWall, wallLength } from "@/journey/wallScenes/composition";
 import { addedByEdit, drawPro, notPieceMask, pasteRegion, proPiece } from "@/journey/wallScenes/proLayers";
-import { cleanPiece, exactBox, keepOffOthers, opaqueBox } from "@/journey/library/compose";
+import { cleanPiece, exactBox, keepOffOthers, matteToSketch, opaqueBox } from "@/journey/library/compose";
 import { pieceLayer } from "@/journey/wallScenes/layerAlgorithm";
 import { LIB_CAMERA, LIB_LIGHT, keyFor } from "@/journey/library/pieceLibrary";
 import { sampleRoom } from "@/journey/library/reference";
@@ -277,7 +277,10 @@ export function benchWall(s: JourneyState, roomName: string, wall: Wall, keepIma
       const look = paint(t, AW, AH, ROOM_OLD, null);
       const asset: Rgba = { data: new Uint8ClampedArray(AW * AH * 4), width: AW, height: AH };
       for (let p = 0; p < AW * AH; p++) if (k >= 0 && t.id[p] === k) asset.data.set([look.data[p * 4], look.data[p * 4 + 1], look.data[p * 4 + 2], 255], p * 4);
+      // the sketch's own silhouette (what the AI was given), before the AI's drift: runner.ts cuts the piece out against it
+      const sketch = { mask: Uint8Array.from(t.id, (v) => (k >= 0 && v === k ? 1 : 0)), width: AW, height: AH };
       if (real) aiDrift(asset, q.id);
+      asset.data.set(matteToSketch(asset, sketch).data);
       // runner.ts: cleaned before it is placed (cleanPiece), to where its sketch has the piece
       const ob = opaqueBox(asset), clean = ob ? cleanPiece(asset, { x0: ob.x0 / AW, y0: ob.y0 / AH, x1: ob.x1 / AW, y1: ob.y1 / AH }) : null;
       if (clean) asset.data.set(clean.data);

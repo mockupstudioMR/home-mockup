@@ -31,7 +31,9 @@ describe("a library piece lined up with its shape in the 3D room", () => {
     // filling the place (proportions not kept: 1.5× wider than the sample, past MAX_STRETCH)
     const even = placePiece(sample, target, W, H, false, undefined, false);
     const fitted = placePiece(sample, target, W, H, false, shape, false);
-    expect(wrongIn(fitted.alpha)).toBeLessThan(wrongIn(even.alpha) / 4);
+    // a third of the even stretch's misses (a quarter before 14 Dec: the warp is now kept smooth, 0.4–2.5× the even
+    // pace, so it no longer repeats and skips rows: no stair-steps on real pieces)
+    expect(wrongIn(fitted.alpha)).toBeLessThan(wrongIn(even.alpha) / 2.5);
     expect(fitted.alpha[25 * W + 40]).toBe(0); // under the thin top: floor, not the sample's thick top
     expect(fitted.alpha[30 * W + 17]).toBe(1); // the left leg, inset
     expect(fitted.alpha[30 * W + 11]).toBe(0); // not at the box's edge, where the even stretch put it

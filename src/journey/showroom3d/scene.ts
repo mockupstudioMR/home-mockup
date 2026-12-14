@@ -1604,7 +1604,8 @@ export function guideBoxes(m: ShowroomModel, wall: Wall, width: number, height: 
 /** The ambient occlusion dome: directions (azimuth from the camera's back, elevation, radians) of its soft lights. */
 const AO_DIRS: [number, number][] = [0, 1, 2, 3, 4, 5, 6, 7].map((k) => [(k * PI) / 4 + (k % 2 ? 0.2 : 0), k % 2 ? 0.5 : 0.95]);
 /** The dome's light in all (the key light is 1.2), and how much of what a piece hides of it darkens the room. */
-const AO_TOTAL = 1, AO_STRENGTH = 0.8;
+// occlusion: a soft darkening near pieces, not a second shadow (0.8 stacked with the key shadow went near black)
+const AO_TOTAL = 1, AO_STRENGTH = 0.45;
 
 export function renderPieceShadows(m: ShowroomModel, wall: Wall, width: number, height: number, floorM: number, pitch: number, ids: string[]): Map<string, Uint8Array> {
   const out = new Map<string, Uint8Array>();
@@ -1850,7 +1851,7 @@ const SUN_ELEVATION = (22 * PI) / 180;
 export const SUN_GAIN = 1.5;
 
 /** A box blur, radius r, twice (close to a Gaussian). */
-function blurBox(m: Float32Array, W: number, H: number, r: number): Float32Array {
+export function blurBox(m: Float32Array, W: number, H: number, r: number): Float32Array {
   let a = m;
   for (let pass = 0; pass < 2; pass++) {
     const t = new Float32Array(a.length), o = new Float32Array(a.length);

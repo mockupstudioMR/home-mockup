@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { RECOLOURED, photoFinish, recolour, relit, withRoomShadow } from "@/journey/library/compose";
+import { RECOLOURED, combineShade, photoFinish, recolour, relit, withRoomShadow } from "@/journey/library/compose";
 import { libraryChoices } from "@/journey/library/choose";
 import type { Rgba } from "@/journey/wallScenes/layers";
 import type { WallItem } from "@/journey/wallScenes/items";
@@ -32,7 +32,9 @@ describe("realism without AI", () => {
     const c = img(() => [100, 100, 100]);
     expect(relit(c, all, 1.1).data[0]).toBe(110);
     const sh = img(() => [200, 200, 200]), cast = new Uint8Array(W * H).fill(128);
-    expect(withRoomShadow(sh, cast).data[0]).toBe(100);
+    // the darker of the two, a third of the other on top (combineShade), never multiplied to near black
+    expect(withRoomShadow(sh, cast).data[0]).toBe(combineShade(200, 128));
+    expect(withRoomShadow(sh, cast).data[0]).toBeGreaterThan(100);
     const a = photoFinish(img((x) => [x * 6, 120, 200])), b = photoFinish(img((x) => [x * 6, 120, 200]));
     expect(Array.from(a.data)).toEqual(Array.from(b.data)); // pointwise and repeatable: background and layers match
     const mid = photoFinish(img(() => [128, 128, 128])), cx = (10 * W + 20) * 4, corner = 0;

@@ -17,8 +17,8 @@ import { buildModel, seenOn, type ShowroomModel } from "../showroom3d/model";
 import { addedByEdit, blackOut, drawPro, flatIntrusion, growByColours, layerOnBlack, notPieceMask, onBlack, pasteRegion, proPiece, type ProPiece } from "./proLayers";
 import { LIB_CAMERA, LIB_LIGHT, keyFor, keyOf, type LibKey } from "../library/pieceLibrary";
 import { loadLibrary } from "../library/loadLibrary";
-import { RECOLOURED, cleanPiece, exactBox, keepOffOthers, photoFinish, placePiece, recolour } from "../library/compose";
-import { referenceBox } from "../library/reference";
+import { RECOLOURED, cleanPiece, matteToSketch, exactBox, keepOffOthers, photoFinish, placePiece, recolour } from "../library/compose";
+import { referenceBox, referenceSilhouette } from "../library/reference";
 import { libraryChoices, type LibOption } from "../library/choose";
 import { pickedProducts, productPiecesFor } from "../library/productPieces";
 import { LIBRARY } from "../showroom3d/library";
@@ -28,7 +28,7 @@ import { alphaBox, altMask, keepOff, limitAlpha, centreOf, composite, cutAlt, cu
 import { wallItems, type WallItem } from "./items";
 import { layerFacts } from "./layerFacts";
 import { LAYER_ALGORITHM, pieceLayer } from "./layerAlgorithm";
-import { isCustomLight } from "../showroom3d/roomLight";
+import { isCustomLight, softSun } from "../showroom3d/roomLight";
 import { strayThings, type Stray } from "./strays";
 import { floorLineOf, moveFloorLine } from "./align";
 import { openingOption } from "./openingOptions";
@@ -379,7 +379,7 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
     const g = surfacesFromGuide(emptyGuide, ["walls"], img.width, img.height).walls;
     if (!g) return f;
     const fb = emptyGuide.boxes.floor, floorTop = fb ? Math.round((fb[1] / 100) * img.height) : img.height;
-    return wallInLight(img, f, g, floorTop - Math.round(canvas.pxPerCm * 10));
+    return onlyWall(wallInLight(img, f, g, floorTop - Math.round(canvas.pxPerCm * 10)), g, img.width);
   };
   async function paintLayers(img: Rgba, item: WallItem, given?: Float32Array) {
     const seeds = seedsFor(img);
@@ -494,11 +494,16 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
     }
     // sunlight through the windows and doors, where the 3D room casts it on the wall and floor (scene.ts
     // renderSunPass); each piece's shadow inside that patch goes into its own shadow image, so it goes with the piece
-    const { renderSunPass } = await import("../showroom3d/scene");
-    const sun = (() => { try { return renderSunPass(m, wall as Wall, W, H, floorM, pitch, pieceIds); } catch { return null; } })();
+    const { renderSunPass, blurBox, lightOf: lightOf3 } = await import("../showroom3d/scene");
+    const sun0 = (() => { try { return renderSunPass(m, wall as Wall, W, H, floorM, pitch, pieceIds); } catch { return null; } })();
+    // as the chosen light shows it: soft window light (the default) a gentle glow with a soft edge, a sunny day the
+    // full patch; on pieces softer and weaker still (it is cast on the 3D stand-ins, not on the real pieces)
+    const L1 = lightOf3(m);
+    const shadeBy = (v: Uint8Array) => { const f = new Float32Array(v.length); for (let q = 0; q < v.length; q++) f[q] = 1 - v[q] / 255; const s2 = softSun(f, W, H, L1, false, blurBox); return Uint8Array.from(s2, (x) => Math.round(255 * (1 - x))); };
+    const sun = sun0 && { ...sun0, room: softSun(sun0.room, W, H, L1, false, blurBox), onPieces: softSun(sun0.onPieces, W, H, L1, true, blurBox), pieces: new Map([...sun0.pieces].map(([id, v]) => [id, shadeBy(v)] as const)) };
     // a room with sun in it is exposed for the sun, like a photograph: everything a little darker (the pieces too,
     // see lightAt), so a sunlit white wall still shows its patch instead of clipping to white
-    if (sun && sun.room.some((v) => v > 0.2)) { exposure = SUN_EXPOSURE; room = exposed(room, exposure); room = inSun(room, sun.room, [masks.walls, masks.floor]); sunRoom = sun.room; sunOnPieces = sun.onPieces; }
+    if (sun && sun.room.some((v) => v > 0.1)) { exposure = 1 - (1 - SUN_EXPOSURE) * L1.sun; room = exposed(room, exposure); room = inSun(room, sun.room, [masks.walls, masks.floor]); sunRoom = sun.room; sunOnPieces = sun.onPieces; }
     // the look of a photograph (pointwise: the layers drawn over it get the same, compose.ts photoFinish)
     room = photoFinish(room);
     const plate = room;
@@ -585,7 +590,10 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
       if (!src) {
         const pm = pieceModels.get(it.id);
         const expect = await referenceBox(o.key, o.product && pm ? { w: pm.w, d: pm.d, h: pm.h } : undefined);
-        const clean = cleanPiece(await pixels(url), expect);
+        // cut out against the sketch it was made from first (no studio floor, haze or shadow pool round it), then cleaned
+        const sil = await referenceSilhouette(o.key, o.product && pm ? { w: pm.w, d: pm.d, h: pm.h } : undefined);
+        const raw = await pixels(url);
+        const clean = cleanPiece(sil ? matteToSketch(raw, sil) : raw, expect);
         if (!clean) throw new Error(`${it.title}: its library picture has no piece in it (remake it in Admin › Piece library)`);
         src = clean;
         piecePx.set(url, src);
@@ -1246,6 +1254,22 @@ export function surfacesFromGuide(g: { width: number; height: number; boxes: Rec
  * row `top` (the skirting), whose colour is the wall's own in any light: the same chromaticity as the filled wall
  * (brightness aside). So a streak of sun or a dark corner the fill stopped at is the wall too.
  */
+/**
+ * The wall paint never leaves the wall: a pale door, its glass and a window are "wall-coloured" to the colour fill
+ * (a white wall is matched on low saturation alone), and were painted with it, the door's top half in the wall's new
+ * colour and its glass mottled. Kept to where the empty 3D view has the wall itself (1 px of slack for its edge).
+ */
+export function onlyWall(fill: Float32Array, guideWall: ArrayLike<number>, W: number): Float32Array {
+  const out = new Float32Array(fill.length);
+  const at = (q: number) => q >= 0 && q < guideWall.length && guideWall[q] >= 0.5;
+  for (let p = 0; p < fill.length; p++) {
+    if (fill[p] < 0.5) continue;
+    const x = p % W;
+    if (at(p) || (x > 0 && at(p - 1)) || (x < W - 1 && at(p + 1)) || at(p - W) || at(p + W)) out[p] = fill[p];
+  }
+  return out;
+}
+
 export function wallInLight(img: Rgba, fill: Float32Array, guideWall: Float32Array, top: number): Float32Array {
   const ch = (p: number) => { const i = p * 4, t = img.data[i] + img.data[i + 1] + img.data[i + 2] + 1; return [img.data[i] / t, img.data[i + 1] / t]; };
   const rs: number[] = [], gs: number[] = [];

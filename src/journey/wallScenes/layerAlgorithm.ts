@@ -18,7 +18,7 @@
  * kept off the pieces in front (4: order: the shadows too) and its edges softened (4). The layer quality benchmark
  * runs the same function (quality/layerBench.ts), so what is measured is what the app does.
  */
-import { castShadow, featherEdge, keepOffOthers, mendNotches, photoFinish, placePiece, recolour, relightBySurface, relit, withRoomShadow } from "../library/compose";
+import { castShadow, combineShade, featherEdge, keepOffOthers, mendNotches, photoFinish, placePiece, recolour, relightBySurface, relit, withRoomShadow } from "../library/compose";
 import { inSun, PIECE_SUN } from "./roomFrom3D";
 import { materialLook, upholsteryMask } from "../library/materials";
 import type { PxBox, Rgba } from "./layers";
@@ -101,7 +101,7 @@ export function shadeOwnGaps(layer: Layer, o: OrderInput, others: (Uint8Array | 
     let k = 1;
     for (const s of others) if (s) k *= s[p] / 255;
     if (k >= 1) continue;
-    const i = p * 4, v = Math.round(sh.data[i] * k);
+    const i = p * 4, v = combineShade(sh.data[i], Math.round(255 * k));
     sh.data[i] = sh.data[i + 1] = sh.data[i + 2] = v;
   }
   return sh;

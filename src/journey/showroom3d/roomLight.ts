@@ -11,7 +11,7 @@
  * Every later step follows it: the empty room's light and sun patch (step 1), each piece's shadow (step 5), each
  * piece relit surface by surface (step 6) and the words the AI finish is given (step 7).
  */
-export type LightPreset = "window" | "morning" | "midday" | "evening" | "custom";
+export type LightPreset = "window" | "sunny" | "morning" | "midday" | "evening" | "custom";
 export type RoomLightChoice = { preset: LightPreset; fromDeg?: number; heightDeg?: number; strength?: number };
 export type ResolvedLight = {
   preset: LightPreset;
@@ -25,10 +25,16 @@ export type ResolvedLight = {
   colour: string;
   /** The sky's fill, 1 = usual. */
   fill: number;
+  /**
+   * How much of the sun's patch shows (0–1) and how soft its edge is (share of the picture's width): soft window
+   * light (the default since 14 Dec 2026) keeps a gentle glow where the light falls, a sunny day a bright patch.
+   */
+  sun: number; softness: number;
 };
 
 export const LIGHT_PRESETS: { preset: LightPreset; label: string }[] = [
-  { preset: "window", label: "From the window" },
+  { preset: "window", label: "Soft window light" },
+  { preset: "sunny", label: "Sunny" },
   { preset: "morning", label: "Morning sun" },
   { preset: "midday", label: "Midday" },
   { preset: "evening", label: "Evening sun" },
@@ -61,14 +67,15 @@ export function resolveLight(choice: RoomLightChoice | undefined, towardWindow: 
   const win = towardWindow ?? [0, 1];
   const p = choice?.preset ?? "window";
   switch (p) {
-    case "morning": return { preset: p, from: win, heightDeg: 14, strength: 1.1, colour: sunColour(14), fill: 0.95 };
-    case "midday": return { preset: p, from: win, heightDeg: 58, strength: 1.35, colour: sunColour(58), fill: 1.1 };
-    case "evening": return { preset: p, from: win, heightDeg: 7, strength: 0.85, colour: sunColour(7), fill: 0.7 };
+    case "sunny": return { preset: p, from: win, heightDeg: DEFAULT_SUN_HEIGHT, strength: 1.15, colour: "#FFF1DC", fill: 1, sun: 1, softness: 0.004 };
+    case "morning": return { preset: p, from: win, heightDeg: 14, strength: 1.1, colour: sunColour(14), fill: 0.95, sun: 0.8, softness: 0.008 };
+    case "midday": return { preset: p, from: win, heightDeg: 58, strength: 1.35, colour: sunColour(58), fill: 1.1, sun: 0.7, softness: 0.006 };
+    case "evening": return { preset: p, from: win, heightDeg: 7, strength: 0.85, colour: sunColour(7), fill: 0.7, sun: 0.8, softness: 0.008 };
     case "custom": {
       const h = clamp(choice?.heightDeg ?? 30, 3, 80);
-      return { preset: p, from: fromDegrees(((choice?.fromDeg ?? 0) % 360 + 360) % 360), heightDeg: h, strength: clamp(choice?.strength ?? 1, 0.4, 1.8), colour: sunColour(h), fill: 1 };
+      return { preset: p, from: fromDegrees(((choice?.fromDeg ?? 0) % 360 + 360) % 360), heightDeg: h, strength: clamp(choice?.strength ?? 1, 0.4, 1.8), colour: sunColour(h), fill: 1, sun: 0.8, softness: 0.006 };
     }
-    default: return { preset: "window", from: win, heightDeg: DEFAULT_SUN_HEIGHT, strength: 1, colour: "#FFF1DC", fill: 1 };
+    default: return { preset: "window", from: win, heightDeg: DEFAULT_SUN_HEIGHT, strength: 1, colour: "#FFF1DC", fill: 1, sun: 0.4, softness: 0.02 };
   }
 }
 
@@ -94,12 +101,26 @@ export function lightVector(l: ResolvedLight): [number, number, number] {
 }
 
 /**
+ * The sun patch as the chosen light shows it: scaled (`sun`) and its edge softened (`softness`, a blur of that share of
+ * the picture's width). On pieces it is softer still and weaker (×0.6, twice the blur): the patch is cast on the 3D
+ * room's simple stand-in, not on the real piece, and as it was (sharp, full) its window-pane rectangles landed on a
+ * real chair as hard bright blocks.
+ */
+export function softSun(patch: Float32Array, W: number, H: number, l: ResolvedLight, onPiece = false, blur: (m: Float32Array, W: number, H: number, r: number) => Float32Array): Float32Array {
+  const r = Math.max(1, Math.round(W * l.softness * (onPiece ? 2 : 1))), k = l.sun * (onPiece ? 0.6 : 1);
+  const b = blur(patch, W, H, r);
+  const out = new Float32Array(b.length);
+  for (let p = 0; p < b.length; p++) out[p] = b[p] * k;
+  return out;
+}
+
+/**
  * The light in words for the AI finish (step 7), as a wall's camera sees it: `inCamera` is the light's direction
  * there (x right, y up, z towards the camera).
  */
 export function lightInWords(l: ResolvedLight, inCamera: readonly [number, number, number]): string {
   const [x, , z] = inCamera;
   const side = Math.abs(x) < 0.25 ? (z > 0 ? "from in front" : "from behind, against the wall") : x < 0 ? "from the left" : "from the right";
-  const when = l.preset === "morning" ? "low warm morning sun" : l.preset === "midday" ? "bright high midday daylight" : l.preset === "evening" ? "very low orange evening sun" : l.heightDeg < 15 ? "low warm sunlight" : l.heightDeg > 50 ? "high daylight" : "soft daylight";
+  const when = l.preset === "window" ? "soft diffused window light" : l.preset === "morning" ? "low warm morning sun" : l.preset === "midday" ? "bright high midday daylight" : l.preset === "evening" ? "very low orange evening sun" : l.heightDeg < 15 ? "low warm sunlight" : l.heightDeg > 50 ? "high daylight" : "soft daylight";
   return `${when} ${side}`;
 }

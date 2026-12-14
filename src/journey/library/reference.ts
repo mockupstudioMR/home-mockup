@@ -76,6 +76,38 @@ export async function renderReference(k: LibKey, size = 1024, piece?: PieceSize)
   return { image: c.toDataURL("image/png"), box: { x0: Math.round(box.x0 * size), y0: Math.round(box.y0 * size), x1: Math.round(box.x1 * size), y1: Math.round(box.y1 * size) } };
 }
 
+const silhouettes = new Map<string, Promise<{ mask: Uint8Array; width: number; height: number } | null>>();
+/**
+ * The sketch's own silhouette in the library picture's square (`size` × `size`, 1 = the piece): what the AI was asked
+ * to make real, pixel for pixel. The piece is cut out against it (compose.ts matteToSketch). Null without WebGL.
+ */
+export function referenceSilhouette(k: LibKey, piece?: PieceSize, size = 512) {
+  const key = JSON.stringify([k, piece ?? null, size]);
+  let p = silhouettes.get(key) as Promise<{ mask: Uint8Array; width: number; height: number } | null> | undefined;
+  if (!p) {
+    p = (async () => {
+      try {
+        const { renderGuide } = await import("../showroom3d/scene");
+        const { m, id } = sampleRoom(k, piece);
+        const g = renderGuide(m, "A", REF_W, REF_H, LIB_CAMERA.floorM, (LIB_CAMERA.pitchDeg * Math.PI) / 180);
+        const b = g.boxes[id], alone = g.alone?.[id];
+        if (!b || !alone) return null;
+        const { side, sx, sy } = cropOf(b, REF_W, REF_H);
+        const mask = new Uint8Array(size * size);
+        for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+          const gx = Math.floor(sx + ((x + 0.5) / size) * side), gy = Math.floor(sy + ((y + 0.5) / size) * side);
+          if (gx >= 0 && gy >= 0 && gx < REF_W && gy < REF_H && alone[gy * REF_W + gx]) mask[y * size + x] = 1;
+        }
+        return { mask, width: size, height: size };
+      } catch {
+        return null;
+      }
+    })();
+    silhouettes.set(key, p);
+  }
+  return p;
+}
+
 const boxes = new Map<string, Promise<{ x0: number; y0: number; x1: number; y1: number } | null>>();
 /**
  * Where the piece stands in its sketch (0–1 of the square picture), so where the AI's piece must be: the picture

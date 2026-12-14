@@ -48,7 +48,7 @@ describe("step 1: the room's light, configurable", () => {
   });
   it("is put in words for the AI finish (step 7), as the wall's camera sees it", () => {
     expect(lightInWords(resolveLight({ preset: "evening" }, null), [-0.8, 0.2, 0.5])).toBe("very low orange evening sun from the left");
-    expect(lightInWords(resolveLight(undefined, null), [0.1, 0.4, 0.9])).toBe("soft daylight from in front");
+    expect(lightInWords(resolveLight(undefined, null), [0.1, 0.4, 0.9])).toBe("soft diffused window light from in front");
   });
 });
 
