@@ -102,4 +102,22 @@ export const CASES = [
     { name: "Burnt orange", hex: "#A8461C", use: "Armchair accent" },
     { name: "Beige jute", hex: "#D6C39E", use: "Rug" },
   ]),
+  // Monica's live wall (14 Dec 2026, /journey/5/wall/A, rebuilt from her screenshot): an emerald curved sofa against
+  // a terracotta wall, two mustard tub chairs in front of its ends, a two-drum coffee table on a blush rug, a
+  // half-glass garden door on the same wall. Hard for layers: the tub chairs over the sofa's curve, the drum pair in
+  // front of the seat, a white door next to the wall paint
+  room("terracotta", 5.0, 5.0, [
+    { label: "Curved sofa", kind: "sofa", x: 25, y: 1, w: 48, h: 20, group: "living-lounge" },
+    { label: "Tub armchair", kind: "chair", x: 3, y: 14, w: 17, h: 17, group: "living-lounge" },
+    { label: "Tub armchair", kind: "chair", x: 70, y: 14, w: 17, h: 17, group: "living-lounge" },
+    { label: "Drum coffee table", kind: "table", x: 34, y: 27, w: 24, h: 12, group: "living-lounge" },
+    { label: "Rug", kind: "rug", x: 17, y: 20, w: 50, h: 30, group: "living-lounge" },
+  ], [{ id: "d1", kind: "doors", n: 1, wall: "A", pos: 84 }], [], [
+    { name: "Terracotta", hex: "#B44B3A", use: "Walls" },
+    { name: "Walnut", hex: "#5A3A26", use: "Floor" },
+    { name: "Emerald velvet", hex: "#1F4A3A", use: "Sofa" },
+    { name: "Mustard", hex: "#D9B43C", use: "Armchair accent" },
+    { name: "Blush", hex: "#B97C7C", use: "Rug" },
+    { name: "Travertine", hex: "#E8E2D6", use: "Coffee table" },
+  ]),
 ];

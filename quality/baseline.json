@@ -1,7 +1,7 @@
 {
  "date": "2026-12-10",
  "commit": "dacb1a5",
- "score": 99.67,
+ "score": 99.68,
  "walls": {
   "living-A": 99.7,
   "living-C": 99.95,
@@ -14,7 +14,8 @@
   "living-dining-B": 99.5,
   "living-dining-C": 99.67,
   "shop-A": 99.9,
-  "reference-A": 99.74
+  "reference-A": 99.74,
+  "terracotta-A": 99.87
  },
  "built": {
   "score": 99.74,
@@ -30,7 +31,8 @@
    "living-dining-B": 99.26,
    "living-dining-C": 99.76,
    "shop-A": 99.85,
-   "reference-A": 99.71
+   "reference-A": 99.71,
+   "terracotta-A": 99.84
   }
  },
  "library": {
@@ -47,24 +49,26 @@
    "living-dining-B": 99.24,
    "living-dining-C": 99.58,
    "shop-A": 99.71,
-   "reference-A": 99.53
+   "reference-A": 99.53,
+   "terracotta-A": 99.38
   }
  },
  "realistic": {
-  "score": 94.27,
+  "score": 94.68,
   "walls": {
-   "living-A": 99.19,
-   "living-C": 99.46,
-   "dining-A": 98.93,
-   "dining-B": 87.26,
+   "living-A": 99.26,
+   "living-C": 99.48,
+   "dining-A": 98.96,
+   "dining-B": 87.35,
    "bedroom-A": 99.41,
-   "bedroom-C": 98.28,
-   "bedroom-D": 77.0,
-   "living-dining-A": 99.33,
-   "living-dining-B": 73.83,
-   "living-dining-C": 99.52,
-   "shop-A": 99.57,
-   "reference-A": 99.47
+   "bedroom-C": 98.19,
+   "bedroom-D": 77,
+   "living-dining-A": 99.47,
+   "living-dining-B": 73.82,
+   "living-dining-C": 99.53,
+   "shop-A": 99.59,
+   "reference-A": 99.49,
+   "terracotta-A": 99.34
   }
  }
 }
