@@ -24,8 +24,13 @@ jobs:
           node-version: 20
           cache: npm
       - run: npm ci || npm install --no-audit --no-fund
-      # served from /home-mockup/; .env holds the public Supabase address and key
-      - run: npx vite build --base=/home-mockup/
+      # served from /home-mockup/; .env holds the public Supabase project and key. Its VITE_SUPABASE_URL is Lovable's
+      # own proxy (…lovable.cloud, set by Lovable on 11 Dec 2026), which serves the Lovable site only: from github.io
+      # sign-in and data must go to the Supabase project itself, so this build uses the project's own address
+      - run: |
+          export VITE_SUPABASE_URL="https://$(grep '^VITE_SUPABASE_PROJECT_ID=' .env | cut -d'"' -f2).supabase.co"
+          echo "Supabase for GitHub Pages: $VITE_SUPABASE_URL"
+          npx vite build --base=/home-mockup/
       # any deep link (e.g. /home-mockup/project) opens the app, which then shows the right screen
       - run: cp dist/index.html dist/404.html && touch dist/.nojekyll
       - uses: peaceiris/actions-gh-pages@v4
