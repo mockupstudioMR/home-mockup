@@ -20,7 +20,7 @@
  */
 import { castShadow, combineShade, featherEdge, keepOffOthers, mendNotches, photoFinish, placePiece, recolour, relightBySurface, relit, withRoomShadow } from "../library/compose";
 import { inSun, PIECE_SUN } from "./roomFrom3D";
-import { materialLook, upholsteryMask } from "../library/materials";
+import { dyeMaterial, materialDetail, materialLook, type DetailMap, type MaterialKind } from "../library/materials";
 import type { PxBox, Rgba } from "./layers";
 
 export const LAYER_ALGORITHM = [
@@ -45,9 +45,9 @@ export const step4Scale = (src: Rgba, target: PxBox, W: number, H: number, flip 
 
 /**
  * Step 2 (material): upholstery and rugs in the person's colour (`hex`), or the piece as it is. With the 3D room's
- * materials, only the upholstery is dyed: never a part it says is wood, metal, paint or glass.
+ * materials, only the upholstery is dyed: never a part it says is wood, metal, stone or glass.
  */
-export const step2Material = (colour: Rgba, alpha: Float32Array, hex?: string | null, materials?: ArrayLike<number>) => (hex ? recolour(colour, alpha, hex, materials ? upholsteryMask(colour, alpha, materials) : undefined) : colour);
+export const step2Material = (colour: Rgba, alpha: Float32Array, hex?: string | null, materials?: ArrayLike<number>) => (hex ? (materials ? dyeMaterial(colour, alpha, hex, materials) : recolour(colour, alpha, hex)) : colour);
 
 export type LightInput = {
   /** The room's surface directions (Guide.normals) and its light as the camera sees it (Guide.light). */
@@ -60,6 +60,8 @@ export type LightInput = {
   materials?: ArrayLike<number>;
   /** The floor's colour, bounced onto the parts facing down. */
   floor?: V3;
+  /** Every pixel's place in the room (Guide.positions) and the materials' real textures (loadDetailMaps). */
+  positions?: ArrayLike<number>; detail?: Partial<Record<MaterialKind, DetailMap>>;
   /** How bright the room is where the piece stands, against the room's middle (and the exposure): a factor, or
    * worked out from where the piece is. */
   level?: number | ((alpha: Float32Array) => number);
@@ -71,6 +73,7 @@ export type LightInput = {
 /** Step 6: the piece lit as if by the room's own light. */
 export function step6Light(colour: Rgba, alpha: Float32Array, l: LightInput): Rgba {
   let c = l.normals && l.light && l.studio ? relightBySurface(colour, alpha, l.normals, l.studio, l.light, undefined, l.tint) : colour;
+  if (l.materials && l.positions && l.detail) c = materialDetail(c, alpha, l.materials, l.positions, l.detail, l.light);
   if (l.materials) c = materialLook(c, alpha, l.materials, { normals: l.normals, light: l.light, floor: l.floor });
   if (l.level !== undefined) c = relit(c, alpha, typeof l.level === "number" ? l.level : l.level(alpha));
   if (l.sun) c = l.flat ? inSun(c, l.sun, [alpha]) : inSun(c, l.sun, [alpha], PIECE_SUN);

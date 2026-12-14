@@ -47,8 +47,9 @@ Only the door or window itself, with its frame, on a fully transparent backgroun
 
 const prompt = (b: Body) => b.kind === "texture" ? texturePrompt(b) : b.kind === "opening" ? openingPrompt(b) : `This image is a simple grey 3D sketch of one piece of furniture: ${b.piece}, its ${b.side ?? "front"} towards the camera, seen from slightly above by a fixed orthographic camera.
 Make it the real piece, as a professional studio product photograph: EXACTLY the same pose, angle, proportions, size and position in the frame as the sketch (it must line up with the sketch when laid over it), only real materials, real stitching and real form.
-Upholstery and any fabric: plain, even, light warm grey fabric (about #D9D7D2), no pattern, no colour, so it can be recoloured. Legs, base and frame: ${b.frame ?? "light natural oak"}.
-Only the piece itself on a fully transparent background: no floor, no wall, no rug, no shadow, no reflection, no other objects, nothing cut off by the frame. Soft even daylight from the upper left. No text, no watermark.${b.note ? `\n${b.note}` : ""}`;
+Upholstery and any fabric: light warm grey (about #D9D7D2), no pattern, no colour, so it can be recoloured, but a real fabric, not a smooth plastic surface: its fine natural weave visible up close, real seams, piping and stitching, soft folds and creases where cushions meet and where it is sat on, a little fullness and slump in the cushions. Legs, base and frame: ${b.frame ?? "light natural oak"}, with their real grain or finish.
+Light: soft directional daylight from the upper left with natural falloff across the piece, gentle shade in folds, seams and under cushions, deeper shade where parts meet; no hard highlights, nothing clipped to white or black.
+Only the piece itself on a fully transparent background: no floor, no studio backdrop, no wall, no rug, no shadow on the ground, no reflection, no other objects, nothing cut off by the frame. No text, no watermark.${b.note ? `\n${b.note}` : ""}`;
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });

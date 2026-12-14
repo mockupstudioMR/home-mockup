@@ -27,6 +27,8 @@ import { dyeSurface, paintWall, wallMask, wallSeeds } from "./wallPaint";
 import { alphaBox, altMask, keepOff, limitAlpha, centreOf, composite, cutAlt, cutLayer, driftOutside, matchTone, morph, pxBox, unionAlpha, type AltCut, type PctBox, type Rgba } from "./layers";
 import { wallItems, type WallItem } from "./items";
 import { layerFacts } from "./layerFacts";
+import { asset } from "@/lib/asset";
+import { loadDetailMaps } from "../library/materials";
 import { LAYER_ALGORITHM, pieceLayer } from "./layerAlgorithm";
 import { isCustomLight, softSun } from "../showroom3d/roomLight";
 import { strayThings, type Stray } from "./strays";
@@ -581,6 +583,8 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
       return (n ? Math.min(1.1, Math.max(0.85, sum / n / lightMid)) : 1) * exposure;
     };
     const piecePx = new Map<string, Rgba>();
+    // the materials' real textures (public/materials, CC0 scans), laid on each piece at their real size (step 6)
+    const detailMaps = await loadDetailMaps((f) => asset(`/${f}`)).catch(() => undefined);
     const isStanding = (id: string) => pieceModels.get(id)?.category !== undefined && pieceModels.get(id)!.category !== "rug";
     const make = async (it: WallItem, o: LibOption): Promise<ProPiece> => {
       // a shop product's piece is the product itself: placed and shadowed the same way, never recoloured
@@ -613,7 +617,7 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
       const { alpha, colour, shadow } = pieceLayer({
         src, target, W, H, flip: !!o.flip, outline, flat,
         colourTo: o.product || !RECOLOURED.has(p.category) ? null : o.colour,
-        light: { normals: guide.normals, light: guide.light, tint: guide.lightTint, materials: guide.materials, floor: [1, 3, 5].map((i) => parseInt(m.surfaces.floor.slice(i, i + 2), 16)) as [number, number, number], studio: o.flip ? [-LIB_LIGHT[0], LIB_LIGHT[1], LIB_LIGHT[2]] : LIB_LIGHT, level: (a) => lightAt(a) * (guide.lightLevel ?? 1), sun: flat ? sunRoom ?? undefined : sunOnPieces ?? undefined, flat, finish: true },
+        light: { normals: guide.normals, light: guide.light, tint: guide.lightTint, materials: guide.materials, positions: guide.positions, detail: detailMaps, floor: [1, 3, 5].map((i) => parseInt(m.surfaces.floor.slice(i, i + 2), 16)) as [number, number, number], studio: o.flip ? [-LIB_LIGHT[0], LIB_LIGHT[1], LIB_LIGHT[2]] : LIB_LIGHT, level: (a) => lightAt(a) * (guide.lightLevel ?? 1), sun: flat ? sunRoom ?? undefined : sunOnPieces ?? undefined, flat, finish: true },
         roomShadows: [shadows3d.get(it.id), sunShadows?.get(it.id)],
         othersShadows: [...shadows3d.entries(), ...(sunShadows ? [...sunShadows.entries()] : [])].filter(([id]) => id !== it.id).map(([, v]) => v),
         order: gi && !flat ? { ids: gi, id: it.id, isStanding, own: outline } : undefined,

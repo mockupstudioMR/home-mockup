@@ -37,7 +37,7 @@ describe("textures tile without seams", () => {
     const m = new Float32Array(96 * 64).fill(1);
     const step = (img: Rgba) => Math.abs(lum(img, 32, 10) - lum(img, 31, 10)) + Math.abs(lum(img, 10, 32) - lum(img, 10, 31));
     const before = tiled(tex, m, 96, 64, S), after = tiled(seamless(tex), m, 96, 64, S);
-    expect(step(before)).toBeGreaterThan(40);
+    expect(step(before)).toBeGreaterThan(20); // read smoothly (14 Dec) the seam is softer, but still there
     expect(step(after)).toBeLessThan(5);
     const s = seamless(tex);
     expect(lum(s, 16, 16)).toBeCloseTo(lum(tex, 16, 16), 0);

@@ -63,13 +63,32 @@ export function seamless(tex: Rgba): Rgba {
  */
 export function tiled(tex: Rgba, mask: Float32Array, W: number, H: number, tilePx: number, tileHpx = tilePx, x0 = 0, y0 = 0): Rgba {
   const out: Rgba = { data: new Uint8ClampedArray(W * H * 4), width: W, height: H };
-  const tw = tex.width, th = tex.height;
+  // shrunk to the tile's size first (each texel the mean of the ones it covers), then read smoothly: read one texel per
+  // pixel from a 1024 px parquet laid as a 200 px tile, its boards shimmered into moiré
+  const src = shrinkTo(tex, Math.max(2, Math.round(tilePx)), Math.max(2, Math.round(tileHpx)));
+  const tw = src.width, th = src.height, d = src.data;
+  const at = (x: number, y: number, c: number) => d[((((y % th) + th) % th) * tw + (((x % tw) + tw) % tw)) * 4 + c];
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     const p = y * W + x;
     if (mask[p] < 0.5) continue;
-    const u = ((((x - x0) / tilePx) % 1) + 1) % 1, v = ((((y - y0) / tileHpx) % 1) + 1) % 1;
-    const j = (Math.min(th - 1, Math.floor(v * th)) * tw + Math.min(tw - 1, Math.floor(u * tw))) * 4, i = p * 4;
-    out.data[i] = tex.data[j]; out.data[i + 1] = tex.data[j + 1]; out.data[i + 2] = tex.data[j + 2]; out.data[i + 3] = 255;
+    const u = ((((x + 0.5 - x0) / tilePx) % 1) + 1) % 1 * tw - 0.5, v = ((((y + 0.5 - y0) / tileHpx) % 1) + 1) % 1 * th - 0.5;
+    const ux = Math.floor(u), vy = Math.floor(v), fx = u - ux, fy = v - vy, i = p * 4;
+    for (let c = 0; c < 3; c++) out.data[i + c] = (at(ux, vy, c) * (1 - fx) + at(ux + 1, vy, c) * fx) * (1 - fy) + (at(ux, vy + 1, c) * (1 - fx) + at(ux + 1, vy + 1, c) * fx) * fy;
+    out.data[i + 3] = 255;
+  }
+  return out;
+}
+
+/** `img` shrunk to at most w × h by averaging (never enlarged): a texture's own detail at the size it is shown. */
+export function shrinkTo(img: Rgba, w: number, h: number): Rgba {
+  if (img.width <= w * 1.2 && img.height <= h * 1.2) return img;
+  const W = Math.min(img.width, w), H = Math.min(img.height, h), out: Rgba = { data: new Uint8ClampedArray(W * H * 4), width: W, height: H };
+  const sx = img.width / W, sy = img.height / H;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const xa = Math.floor(x * sx), xb = Math.max(xa + 1, Math.floor((x + 1) * sx)), ya = Math.floor(y * sy), yb = Math.max(ya + 1, Math.floor((y + 1) * sy));
+    let r = 0, g = 0, b = 0, n = 0;
+    for (let yy = ya; yy < yb; yy++) for (let xx = xa; xx < xb; xx++) { const j = (yy * img.width + xx) * 4; r += img.data[j]; g += img.data[j + 1]; b += img.data[j + 2]; n++; }
+    out.data.set([r / n, g / n, b / n, 255], (y * W + x) * 4);
   }
   return out;
 }
