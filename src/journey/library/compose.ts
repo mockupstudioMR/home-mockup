@@ -16,6 +16,25 @@ export function opaqueBox(img: Rgba): PxBox | null {
 }
 
 /**
+ * The piece's own box: its opaque box without a sparse fringe. An AI piece's edge is rough: stray pixels just outside
+ * it make its opaque box 1 px too big on every side, so stretched to its place the piece came out 1 px short all
+ * round, the fringe's gaps a ragged rim of room. An outermost row or column less than a third as full as the one
+ * inside it is fringe (up to 1 px a side); a real edge (a top, legs, a rounded side) is about as full as the line inside it.
+ */
+const FRINGE = 0.35;
+export function coreBox(img: Rgba): PxBox | null {
+  const b = opaqueBox(img);
+  if (!b) return b;
+  const { width: w, data: d } = img;
+  const row = (y: number) => { let n = 0; for (let x = b.x0; x < b.x1; x++) if (d[(y * w + x) * 4 + 3] >= 128) n++; return n; };
+  const col = (x: number) => { let n = 0; for (let y = b.y0; y < b.y1; y++) if (d[(y * w + x) * 4 + 3] >= 128) n++; return n; };
+  const r = { ...b };
+  if (b.y1 - b.y0 > 4) { if (row(b.y0) < FRINGE * row(b.y0 + 1)) r.y0++; if (row(b.y1 - 1) < FRINGE * row(b.y1 - 2)) r.y1--; }
+  if (b.x1 - b.x0 > 4) { if (col(b.x0) < FRINGE * col(b.x0 + 1)) r.x0++; if (col(b.x1 - 1) < FRINGE * col(b.x1 - 2)) r.x1--; }
+  return r;
+}
+
+/**
  * A ready-made piece as the picture AI returned it, made safe to place. The AI is asked for the piece alone on a
  * transparent background, lined up with its 3D sketch, but it doesn't always comply: it leaves a soft floor shadow
  * or a patch of floor round the feet, sometimes a rug or a second piece, sometimes no transparency at all (the
@@ -214,7 +233,7 @@ export function placePiece(piece: Rgba, target: PxBox, W: number, H: number, fli
   const colour: Rgba = { data: new Uint8ClampedArray(W * H * 4), width: W, height: H };
   const alpha = new Float32Array(W * H);
   for (let i = 3; i < colour.data.length; i += 4) colour.data[i] = 255;
-  const src = opaqueBox(piece);
+  const src = coreBox(piece);
   if (!src) return { colour, alpha };
   const place = target;
   if (preserveProportions) target = proportionateBox(src, target);
@@ -554,4 +573,33 @@ export function featherEdge(piece: { colour: Rgba; alpha: Float32Array; shadow: 
     shadow.data[i] = shadow.data[i + 1] = shadow.data[i + 2] = cast * (1 - a);
   }
   return { colour, alpha: piece.alpha, shadow };
+}
+
+/**
+ * A placed piece's edge mended where its picture lost pixels: an AI piece's edge is rough (pixels nibbled out of a
+ * straight edge), and the room showed through the notches, with the piece's own shadow, as a dark ragged rim. A
+ * transparent pixel inside the piece's 3D outline (`own`) with at least 5 of its 8 neighbours the piece is a notch,
+ * not the piece's shape: it takes the piece, in the mean colour of those neighbours. Two passes (2 px deep notches);
+ * a straight edge never grows (a pixel beside it has at most 3 piece neighbours), and a gap the 3D outline has (between
+ * legs, spindles) stays open.
+ */
+export function mendNotches(placed: { colour: Rgba; alpha: Float32Array }, own: ArrayLike<number>, W: number, H: number, passes = 2): { colour: Rgba; alpha: Float32Array } {
+  const alpha = Float32Array.from(placed.alpha), colour: Rgba = { ...placed.colour, data: new Uint8ClampedArray(placed.colour.data) };
+  const d = colour.data;
+  for (let k = 0; k < passes; k++) {
+    const add: [number, number, number, number][] = [];
+    for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
+      const p = y * W + x;
+      if (alpha[p] >= 0.5 || !own[p]) continue;
+      let n = 0, r = 0, g = 0, b = 0;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const q = p + dy * W + dx;
+        if ((dx || dy) && alpha[q] >= 0.5) { n++; r += d[q * 4]; g += d[q * 4 + 1]; b += d[q * 4 + 2]; }
+      }
+      if (n >= 5) add.push([p, r / n, g / n, b / n]);
+    }
+    if (!add.length) break;
+    for (const [p, r, g, b] of add) { alpha[p] = 1; d[p * 4] = r; d[p * 4 + 1] = g; d[p * 4 + 2] = b; d[p * 4 + 3] = 255; }
+  }
+  return { colour, alpha };
 }

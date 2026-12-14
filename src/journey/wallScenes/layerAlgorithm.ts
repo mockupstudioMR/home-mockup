@@ -18,7 +18,7 @@
  * kept off the pieces in front (4: order: the shadows too) and its edges softened (4). The layer quality benchmark
  * runs the same function (quality/layerBench.ts), so what is measured is what the app does.
  */
-import { castShadow, featherEdge, keepOffOthers, photoFinish, placePiece, recolour, relightBySurface, relit, withRoomShadow } from "../library/compose";
+import { castShadow, featherEdge, keepOffOthers, mendNotches, photoFinish, placePiece, recolour, relightBySurface, relit, withRoomShadow } from "../library/compose";
 import { inSun, PIECE_SUN } from "./roomFrom3D";
 import { materialLook, upholsteryMask } from "../library/materials";
 import type { PxBox, Rgba } from "./layers";
@@ -37,7 +37,11 @@ export type Layer = { colour: Rgba; alpha: Float32Array; shadow: Rgba };
 type V3 = readonly [number, number, number];
 
 /** Step 4 (scale): the piece's picture on its place in the room, lined up with its 3D outline. */
-export const step4Scale = (src: Rgba, target: PxBox, W: number, H: number, flip = false, shape?: ArrayLike<number>) => placePiece(src, target, W, H, flip, shape);
+export const step4Scale = (src: Rgba, target: PxBox, W: number, H: number, flip = false, shape?: ArrayLike<number>) => {
+  const placed = placePiece(src, target, W, H, flip, shape);
+  // its rough edge mended inside its 3D outline (no dark ragged rim of room and shadow through the notches)
+  return shape ? mendNotches(placed, shape, W, H) : placed;
+};
 
 /**
  * Step 2 (material): upholstery and rugs in the person's colour (`hex`), or the piece as it is. With the 3D room's

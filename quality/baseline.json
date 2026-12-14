@@ -51,20 +51,20 @@
   }
  },
  "realistic": {
-  "score": 93.8,
+  "score": 94.27,
   "walls": {
-   "living-A": 98.9,
-   "living-C": 98.93,
-   "dining-A": 98.51,
-   "dining-B": 86.63,
-   "bedroom-A": 99.18,
-   "bedroom-C": 97.03,
-   "bedroom-D": 77.06,
-   "living-dining-A": 98.92,
-   "living-dining-B": 73.61,
-   "living-dining-C": 98.82,
-   "shop-A": 99.07,
-   "reference-A": 98.96
+   "living-A": 99.19,
+   "living-C": 99.46,
+   "dining-A": 98.93,
+   "dining-B": 87.26,
+   "bedroom-A": 99.41,
+   "bedroom-C": 98.28,
+   "bedroom-D": 77.0,
+   "living-dining-A": 99.33,
+   "living-dining-B": 73.83,
+   "living-dining-C": 99.52,
+   "shop-A": 99.57,
+   "reference-A": 99.47
   }
  }
 }
