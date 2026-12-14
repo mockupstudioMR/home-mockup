@@ -581,11 +581,22 @@ export function featherEdge(piece: { colour: Rgba; alpha: Float32Array; shadow: 
  * transparent pixel inside the piece's 3D outline (`own`) with at least 5 of its 8 neighbours the piece is a notch,
  * not the piece's shape: it takes the piece, in the mean colour of those neighbours. Two passes (2 px deep notches);
  * a straight edge never grows (a pixel beside it has at most 3 piece neighbours), and a gap the 3D outline has (between
- * legs, spindles) stays open.
+ * legs, spindles) stays open. Stray specks and bumps outside the outline are dropped first.
  */
 export function mendNotches(placed: { colour: Rgba; alpha: Float32Array }, own: ArrayLike<number>, W: number, H: number, passes = 2): { colour: Rgba; alpha: Float32Array } {
   const alpha = Float32Array.from(placed.alpha), colour: Rgba = { ...placed.colour, data: new Uint8ClampedArray(placed.colour.data) };
   const d = colour.data;
+  // stray pixels outside its 3D outline (at most 3 of 8 neighbours the piece: a bump on a straight edge, a speck)
+  // are the rough edge's too, the room's place: dropped. A piece really wider than its outline keeps its edge (5)
+  const drop: number[] = [];
+  for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
+    const p = y * W + x;
+    if (alpha[p] < 0.5 || own[p]) continue;
+    let n = 0;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if ((dx || dy) && alpha[p + dy * W + dx] >= 0.5) n++;
+    if (n <= 3) drop.push(p);
+  }
+  for (const p of drop) alpha[p] = 0;
   for (let k = 0; k < passes; k++) {
     const add: [number, number, number, number][] = [];
     for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
