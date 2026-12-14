@@ -406,7 +406,10 @@ export function fillInward(cast: Uint8Array, own: ArrayLike<number>, W: number, 
   const v = Float32Array.from(cast), known = new Uint8Array(cast.length);
   // the outline widened by 2 px: the 3D render's own edge pixels (anti-aliased, the piece's) aren't the room's shade
   const hole = new Uint8Array(cast.length);
-  for (let p = 0; p < cast.length; p++) if (own[p]) { const x = p % W, y = (p - x) / W; for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) { const u = x + dx, w = y + dy; if (u >= 0 && w >= 0 && u < W && w < H) hole[w * W + u] = 1; } }
+  // widened by 6 px: right round the 3D shape the shade is its darkest (contact, occlusion); carried in from there it
+  // drew a dark ghost of the 3D shape (a dark oval behind a two-drum coffee table)
+  const G = 6;
+  for (let p = 0; p < cast.length; p++) if (own[p]) { const x = p % W, y = (p - x) / W; for (let dy = -G; dy <= G; dy++) for (let dx = -G; dx <= G; dx++) { const u = x + dx, w = y + dy; if (u >= 0 && w >= 0 && u < W && w < H) hole[w * W + u] = 1; } }
   let todo: number[] = [];
   for (let p = 0; p < cast.length; p++) { if (hole[p]) todo.push(p); else known[p] = 1; }
   while (todo.length) {
@@ -425,7 +428,7 @@ export function fillInward(cast: Uint8Array, own: ArrayLike<number>, W: number, 
     todo = next;
   }
   const out = new Uint8Array(cast.length);
-  for (let p = 0; p < cast.length; p++) out[p] = own[p] ? Math.round(255 - (255 - v[p]) * 0.85) : hole[p] ? Math.round(v[p]) : cast[p];
+  for (let p = 0; p < cast.length; p++) out[p] = own[p] ? Math.round(255 - (255 - v[p]) * 0.85) : hole[p] ? Math.round((v[p] + cast[p]) / 2) : cast[p];
   return out;
 }
 
@@ -500,12 +503,25 @@ export function matteToSketch(piece: Rgba, sketch: { mask: ArrayLike<number>; wi
   for (let p = 0; p < w * h; p++) if (d[p * 4 + 3] >= 128 && dOut[p] > outer) { rs.push(d[p * 4]); gs.push(d[p * 4 + 1]); bs.push(d[p * 4 + 2]); }
   const med = (v: number[]) => v.sort((a, b) => a - b)[v.length >> 1];
   const bg = rs.length > 50 ? [med(rs), med(gs), med(bs)] : null;
+  // only when the picture lines up with its sketch (most of the picture's piece inside the silhouette widened): a
+  // library picture made from an older sketch, or a product's own shape, isn't cut by today's sketch (it had parts of
+  // a sofa removed and showed it half see-through)
+  let opaque = 0, inside = 0;
+  for (let p = 0; p < w * h; p++) if (d[p * 4 + 3] >= 128 && (!bg || Math.max(Math.abs(d[p * 4] - bg[0]), Math.abs(d[p * 4 + 1] - bg[1]), Math.abs(d[p * 4 + 2] - bg[2])) >= 40)) { opaque++; if (dOut[p] <= outer) inside++; }
+  if (!bg || !opaque || inside / opaque < 0.9) return out;
+  // and only when that background differs from the piece itself (inside the silhouette): else what lies outside may
+  // be more of the piece (a real sofa longer than its sketch), and can't be told apart
+  const pr: number[] = [], pg: number[] = [], pb: number[] = [];
+  for (let p = 0; p < w * h; p += 3) if (s[p] && d[p * 4 + 3] >= 128) { pr.push(d[p * 4]); pg.push(d[p * 4 + 1]); pb.push(d[p * 4 + 2]); }
+  if (!pr.length || Math.max(Math.abs(med(pr) - bg[0]), Math.abs(med(pg) - bg[1]), Math.abs(med(pb) - bg[2])) < 25) return out;
   for (let p = 0; p < w * h; p++) {
     const i = p * 4;
     if (!d[i + 3]) continue;
-    if (dOut[p] > outer) { d[i + 3] = 0; continue; }
-    const band = s[p] ? dIn[p] <= inner : true;
-    if (!band || !bg) continue;
+    // never inside the silhouette (that is the piece, whatever its colour); outside it, only what looks like the
+    // background (a studio floor, haze, a pool), near or far
+    if (s[p]) continue;
+    const band = dOut[p] <= outer;
+    if (!band) { const dist = Math.max(Math.abs(d[i] - bg[0]), Math.abs(d[i + 1] - bg[1]), Math.abs(d[i + 2] - bg[2])); if (dist < 60) d[i + 3] = 0; continue; }
     const dist = Math.max(Math.abs(d[i] - bg[0]), Math.abs(d[i + 1] - bg[1]), Math.abs(d[i + 2] - bg[2]));
     if (dist < 18) d[i + 3] = 0;
     else if (dist < 40) d[i + 3] = Math.round(d[i + 3] * ((dist - 18) / 22));

@@ -43,3 +43,19 @@ describe("phase A", () => {
     expect(Math.max(...softSun(patch, W, H, resolveLight({ preset: "sunny" }, null), true, box))).toBeCloseTo(0.6); // on pieces weaker
   });
 });
+
+describe("phase A, after Monica's live check (14 Dec)", () => {
+  it("a door's colour dyes its paint, never its glass or the garden through it", async () => {
+    const { doorPaintMask } = await import("@/journey/wallScenes/openingOptions");
+    const img: Rgba = { data: new Uint8ClampedArray([200, 195, 185, 255, 205, 200, 190, 255, 120, 150, 110, 255, 220, 230, 238, 255]), width: 4, height: 1 };
+    expect(Array.from(doorPaintMask(img, [1, 1, 1, 1]))).toEqual([1, 1, 0, 0]);
+  });
+  it("a picture that doesn't line up with today's sketch is left as it is", () => {
+    const W = 30, H = 30, piece: Rgba = { data: new Uint8ClampedArray(W * H * 4), width: W, height: H };
+    const sketch = new Uint8Array(W * H);
+    for (let y = 10; y < 20; y++) for (let x = 10; x < 20; x++) sketch[y * W + x] = 1;
+    // the real piece is much wider than the sketch, in one colour
+    for (let y = 8; y < 22; y++) for (let x = 1; x < 29; x++) piece.data.set([60, 90, 70, 255], (y * W + x) * 4);
+    expect(Array.from(matteToSketch(piece, { mask: sketch, width: W, height: H }).data)).toEqual(Array.from(piece.data));
+  });
+});

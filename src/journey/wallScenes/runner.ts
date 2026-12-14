@@ -31,7 +31,7 @@ import { LAYER_ALGORITHM, pieceLayer } from "./layerAlgorithm";
 import { isCustomLight, softSun } from "../showroom3d/roomLight";
 import { strayThings, type Stray } from "./strays";
 import { floorLineOf, moveFloorLine } from "./align";
-import { openingOption } from "./openingOptions";
+import { doorPaintMask, openingOption } from "./openingOptions";
 import { SUN_EXPOSURE, exposed, floorStyleFor, floorStyleOf, inColour, inSun, isTextureUsable, laid, lightOn, lit, seamless, tiled } from "./roomFrom3D";
 import { SURFACES, loadSurfaces, pickSurface } from "../library/surfaceLibrary";
 import { floorFromPattern, floorOptionFor } from "./floorOptions";
@@ -488,7 +488,8 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
       const src = cleanPiece(await tex(a.pieceUrl));
       if (!src) continue;
       const placed = placePiece(src, exactBox(box as PctBox, W, H), W, H, false, undefined, false);
-      const colour = kind === "door" ? recolour(placed.colour, placed.alpha, m.surfaces.door) : placed.colour;
+      // the door's own paint only (doorPaintMask): never its glass or the view through it
+      const colour = kind === "door" ? recolour(placed.colour, placed.alpha, m.surfaces.door, doorPaintMask(placed.colour, placed.alpha)) : placed.colour;
       const light = lightOn(lightRgba, placed.alpha);
       for (let p = 0; p < placed.alpha.length; p++) if (placed.alpha[p] >= 0.5) { const i = p * 4; for (let c = 0; c < 3; c++) room.data[i + c] = colour.data[i + c] * light[p]; }
     }

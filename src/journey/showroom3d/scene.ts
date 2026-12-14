@@ -320,7 +320,7 @@ const chair: Build = (g, p, st) => {
 const table: Build = (g, p, st) => {
   const sh = p.shape, wd = () => woodM(p.color, 0.35), br = metalM(st.metal);
   const disc = (r: number, y: number, sx: number, sz: number, th: number, x = 0, z = 0, m: Mat = wd()) => { const d = add(g, lathe([[0, 0], [r - 0.02, 0], [r, 0.012], [r, th - 0.012], [r - 0.02, th], [0, th]], 64), m, x, y, z); d.scale.set(sx, 1, sz); };
-  const drum = (r: number, h: number, x: number, z: number) => add(g, lathe([[0, 0], [r - 0.015, 0], [r, 0.015], [r, h - 0.015], [r - 0.015, h], [0, h]], 56), paint(p.color, 0.3), x, 0, z);
+  const drum = (r: number, h: number, x: number, z: number) => add(g, lathe([[0, 0], [r - 0.015, 0], [r, 0.015], [r, h - 0.015], [r - 0.015, h], [0, h]], 56), tagged(paint(p.color, 0.3), "stone"), x, 0, z);
   if (sh === "oval") { disc(0.52, 0.354, 1.06, 0.6, 0.046); add(g, cyl(0.1, 0.12, 0.355, 32), wd(), -0.26, 0.1775, 0); add(g, cyl(0.1, 0.12, 0.355, 32), wd(), 0.26, 0.1775, 0); }
   else if (sh === "ovalframe") {
     disc(0.5, 0.382, 1.08, 0.6, 0.02, 0, 0, glass("#4A3F38", 0.5));
@@ -532,7 +532,7 @@ export function buildPiece(p: PieceModel, st: Style, eve: boolean): G {
   outer.position.set(p.cx, 0, p.cz);
   outer.rotation.y = p.rot;
   if (p.category === "rug") {
-    const m = new THREE.MeshStandardMaterial({ map: rugTex(), color: tint(p.color), roughness: 1, bumpMap: weaveTex(), bumpScale: 0.004 });
+    const m = tagged(new THREE.MeshStandardMaterial({ map: rugTex(), color: tint(p.color), roughness: 1, bumpMap: weaveTex(), bumpScale: 0.004 }), "rug");
     if (p.shape === "rect") { const geo = new THREE.PlaneGeometry(p.w, p.d); geo.rotateX(-PI / 2); add(outer, geo, m, 0, 0.012, 0, true); }
     else { const geo = new THREE.CircleGeometry(0.5, 72); geo.rotateX(-PI / 2); const c = add(outer, geo, m, 0, 0.012, 0, true); const k = p.shape === "round" ? Math.min(p.w, p.d) : 0; c.scale.set(k || p.w, 1, k || p.d); }
     return outer;
@@ -919,6 +919,8 @@ export type Guide = {
   normals?: Float32Array;
   /** Every pixel's material (front-most): an index into MATERIAL_KINDS (library/materials.ts), 255 where nothing is. */
   materials?: Uint8Array;
+  /** Every pixel's place in the room, metres (x y z a pixel, NaN where nothing is): for materials' real textures. */
+  positions?: Float32Array;
   /** The room's main light (its daylight, the sun through the first window) as this camera sees it: unit x, y, z. */
   light?: [number, number, number];
   /** A light the person configured (step 1): its colour (luminance 1) and overall brightness against the usual. */
@@ -1150,6 +1152,45 @@ function normalPass(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: T
   }
 }
 
+/**
+ * Every pixel's place in the room (metres, x y z, three numbers a pixel; NaN where nothing is), front-most: where a
+ * material's real texture is laid at its real size (library/materials.ts materialDetail). Run before idPass.
+ */
+function positionPass(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, width: number, height: number): Float32Array | undefined {
+  const swapped: [THREE.Mesh, THREE.Mesh["material"]][] = [];
+  const bg = scene.background, env = scene.environment, tm = renderer.toneMapping;
+  const mat = new THREE.ShaderMaterial({
+    side: THREE.DoubleSide,
+    vertexShader: "varying vec3 vW; void main() { vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }",
+    fragmentShader: "varying vec3 vW; void main() { gl_FragColor = vec4(vW, 1.0); }",
+  });
+  try {
+    scene.traverse((o) => { const mesh = o as THREE.Mesh; if (mesh.isMesh) { swapped.push([mesh, mesh.material]); mesh.material = mat; } });
+    scene.background = null; scene.environment = null;
+    const rt = new THREE.WebGLRenderTarget(width, height, { type: THREE.FloatType });
+    renderer.toneMapping = THREE.NoToneMapping;
+    renderer.setClearColor(0x000000, 0);
+    renderer.setRenderTarget(rt);
+    renderer.render(scene, camera);
+    const buf = new Float32Array(width * height * 4);
+    renderer.readRenderTargetPixels(rt, 0, 0, width, height, buf);
+    renderer.setRenderTarget(null);
+    rt.dispose();
+    const out = new Float32Array(width * height * 3).fill(NaN);
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const i = ((height - 1 - y) * width + x) * 4;
+      if (buf[i + 3] > 0.5) out.set([buf[i], buf[i + 1], buf[i + 2]], (y * width + x) * 3);
+    }
+    return out;
+  } catch {
+    return undefined;
+  } finally {
+    for (const [mesh, m] of swapped) mesh.material = m;
+    mat.dispose();
+    scene.background = bg; scene.environment = env; renderer.toneMapping = tm;
+  }
+}
+
 /** Every pixel's material (see Guide.materials), front-most. Run before idPass swaps materials. */
 function materialPass(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, width: number, height: number): Uint8Array | undefined {
   const swapped: [THREE.Mesh, THREE.Mesh["material"]][] = [];
@@ -1348,6 +1389,7 @@ export function renderGuide(m: ShowroomModel, wall: Wall, width = 1536, canvasHe
     pm.dispose();
     const normals = normalPass(renderer, built.scene, camera, width, height);
     const materials = materialPass(renderer, built.scene, camera, width, height);
+    const positions = positionPass(renderer, built.scene, camera, width, height);
     const light = lightInCamera(built, camera);
     const custom = isCustomLight(m.light) ? { lightTint: lightTint(lightOf(m)), lightLevel: lightLevel(lightOf(m)) } : {};
     const ids = idPass(renderer, built.scene, camera, width, height);
@@ -1358,7 +1400,7 @@ export function renderGuide(m: ShowroomModel, wall: Wall, width = 1536, canvasHe
       const mt = [mesh.material, mesh.userData.orig] as (Mat | Mat[] | undefined)[];
       mt.flatMap((x) => (Array.isArray(x) ? x : x ? [x] : [])).forEach((x) => x.dispose());
     });
-    return { image, width, height, boxes, ids, outlines, alone, normals, materials, light, ...custom };
+    return { image, width, height, boxes, ids, outlines, alone, normals, materials, positions, light, ...custom };
   } finally {
     renderer.dispose();
     renderer.forceContextLoss?.();

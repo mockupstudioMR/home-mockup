@@ -32,9 +32,29 @@ export function frameMask(img: Rgba, window: Float32Array): Float32Array {
   return out;
 }
 
+/**
+ * The door's own paint inside its outline: pixels near the door's main colour (its median, by chroma; brightness may
+ * vary with its light and panels), not its glass or the view through it. Dyed whole, a half-glass door's garden came
+ * out tinted the door's colour, and its pale reflections in blotches.
+ */
+export function doorPaintMask(img: Rgba, door: ArrayLike<number>): Float32Array {
+  const out = new Float32Array(door.length), d = img.data;
+  const ch = (i: number) => { const t = d[i] + d[i + 1] + d[i + 2] + 1; return [d[i] / t, d[i + 1] / t, t]; };
+  const rs: number[] = [], gs: number[] = [];
+  for (let p = 0; p < door.length; p += 3) if (door[p] >= 0.5) { const [r, g] = ch(p * 4); rs.push(r); gs.push(g); }
+  if (!rs.length) return out;
+  const med = (v: number[]) => v.sort((a, b) => a - b)[v.length >> 1], r0 = med(rs), g0 = med(gs);
+  for (let p = 0; p < door.length; p++) {
+    if (door[p] < 0.5) continue;
+    const [r, g, t] = ch(p * 4);
+    if (t > 60 && Math.abs(r - r0) < 0.015 && Math.abs(g - g0) < 0.015) out[p] = 1;
+  }
+  return out;
+}
+
 /** The empty room with the door or window recoloured to an option, or null when the option names no colour. */
 export function openingOption(img: Rgba, mask: Float32Array, id: string, option: { name: string; target: string }, wood: string): Rgba | null {
   const hex = colourOf(option.name, option.target, wood);
   if (!hex) return null;
-  return dyeSurface(img, id.startsWith("window-") ? frameMask(img, mask) : mask, hex);
+  return dyeSurface(img, id.startsWith("window-") ? frameMask(img, mask) : doorPaintMask(img, mask), hex);
 }

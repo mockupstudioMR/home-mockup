@@ -42,14 +42,14 @@ describe("each part of a piece answers the light as its material does", () => {
 
 describe("no pale ghost of the 3D shape round a real piece", () => {
   it("its own shadow is carried into its 3D outline from round it", () => {
-    // a 9 × 9 room shaded 100 round a 1-pixel 3D outline in the middle that the 3D render left at 255 (and its
+    // a 21 × 21 room shaded 100 round a 1-pixel 3D outline in the middle that the 3D render left at 255 (and its
     // anti-aliased edge round it)
-    const W = 9, H = 9, cast = new Uint8Array(W * H).fill(100), own = new Uint8Array(W * H);
-    for (const p of [30, 31, 32, 39, 40, 41, 48, 49, 50]) cast[p] = 255;
-    own[40] = 1;
+    const W = 21, H = 21, cast = new Uint8Array(W * H).fill(100), own = new Uint8Array(W * H), c = 10 * W + 10;
+    for (const dy of [-1, 0, 1]) for (const dx of [-1, 0, 1]) cast[c + dy * W + dx] = 255;
+    own[c] = 1;
     const v = fillInward(cast, own, W, H);
-    expect(v[40]).toBeLessThan(140);
-    expect(v[31]).toBeLessThan(140);
+    expect(v[c]).toBeLessThan(140); // shaded nearly as round it (a ghost neither pale nor dark)
+    expect(v[c]).toBeGreaterThan(100);
     expect(v[0]).toBe(100);
   });
   it("the other pieces' shadows go back where its picture leaves its 3D outline open", () => {

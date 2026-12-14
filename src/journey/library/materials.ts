@@ -15,9 +15,9 @@
  */
 import type { Rgba } from "../wallScenes/layers";
 
-export const MATERIAL_KINDS = ["paint", "wood", "metal", "velvet", "leather", "linen", "boucle", "glass", "other"] as const;
+export const MATERIAL_KINDS = ["paint", "wood", "metal", "velvet", "leather", "linen", "boucle", "glass", "other", "stone", "rug"] as const;
 export type MaterialKind = (typeof MATERIAL_KINDS)[number];
-const HARD = new Set<number>(["paint", "wood", "metal", "glass"].map((k) => MATERIAL_KINDS.indexOf(k as MaterialKind)));
+const HARD = new Set<number>(["paint", "wood", "metal", "glass", "stone"].map((k) => MATERIAL_KINDS.indexOf(k as MaterialKind)));
 
 /** How a material answers light: sheen at grazing angles, a highlight (strength, tightness), texture (local contrast ×), facing darker. */
 export type Response = { sheen: number; spec: number; shine: number; texture: number; deep: number };
@@ -31,6 +31,8 @@ export const RESPONSE: Record<MaterialKind, Response> = {
   paint: { sheen: 0, spec: 0.05, shine: 18, texture: 1.05, deep: 0 },
   glass: { sheen: 0, spec: 0, shine: 1, texture: 1, deep: 0 },
   other: { sheen: 0, spec: 0, shine: 1, texture: 1.1, deep: 0 },
+  stone: { sheen: 0, spec: 0.08, shine: 20, texture: 1.1, deep: 0 },
+  rug: { sheen: 0, spec: 0, shine: 1, texture: 1.25, deep: 0.04 },
 };
 
 /** Step 2: the piece's upholstery: near-grey fabric (the library photographs it light grey), never a hard part. */
