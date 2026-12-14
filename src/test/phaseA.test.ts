@@ -49,6 +49,15 @@ describe("phase A, after Monica's live check (14 Dec)", () => {
     const { doorPaintMask } = await import("@/journey/wallScenes/openingOptions");
     const img: Rgba = { data: new Uint8ClampedArray([200, 195, 185, 255, 205, 200, 190, 255, 120, 150, 110, 255, 220, 230, 238, 255]), width: 4, height: 1 };
     expect(Array.from(doorPaintMask(img, [1, 1, 1, 1]))).toEqual([1, 1, 0, 0]);
+    // a pale spot of the garden (paint-coloured) inside the glass, not joined to the door's edge: never dyed
+    const W = 7, H = 3, door = new Array(W * H).fill(1), pix: Rgba = { data: new Uint8ClampedArray(W * H * 4), width: W, height: H };
+    for (let p = 0; p < W * H; p++) pix.data.set([200, 195, 185, 255], p * 4);
+    for (const p of [9, 10, 11]) pix.data.set([60, 100, 50, 255], p * 4); // the garden round it
+    pix.data.set([200, 195, 185, 255], 10 * 4); // …and in it, a pale spot like the paint
+    for (const p of [2, 3, 4, 16, 17, 18]) pix.data.set([60, 100, 50, 255], p * 4);
+    const mk = doorPaintMask(pix, door);
+    expect(mk[0]).toBe(1);
+    expect(mk[10]).toBe(0);
   });
   it("a picture that doesn't line up with today's sketch is left as it is", () => {
     const W = 30, H = 30, piece: Rgba = { data: new Uint8ClampedArray(W * H * 4), width: W, height: H };

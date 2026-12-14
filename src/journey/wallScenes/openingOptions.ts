@@ -49,7 +49,19 @@ export function doorPaintMask(img: Rgba, door: ArrayLike<number>): Float32Array 
     const [r, g, t] = ch(p * 4);
     if (t > 60 && Math.abs(r - r0) < 0.015 && Math.abs(g - g0) < 0.015) out[p] = 1;
   }
-  return out;
+  // only paint joined to the door's outer edge: pale spots of the view through the glass match the paint's colour
+  // too, but are islands inside the glass (they were dyed as blotches)
+  const W = img.width, keep = new Uint8Array(out.length), stack: number[] = [];
+  for (let p = 0; p < out.length; p++) {
+    if (!out[p]) continue;
+    const x = p % W, edge = x === 0 || x === W - 1 || !(door[p - 1] >= 0.5) || !(door[p + 1] >= 0.5) || !(door[p - W] >= 0.5) || !(door[p + W] >= 0.5);
+    if (edge) { keep[p] = 1; stack.push(p); }
+  }
+  while (stack.length) {
+    const p = stack.pop()!, x = p % W;
+    for (const q of [x > 0 ? p - 1 : -1, x < W - 1 ? p + 1 : -1, p - W, p + W]) if (q >= 0 && q < out.length && out[q] && !keep[q]) { keep[q] = 1; stack.push(q); }
+  }
+  return Float32Array.from(keep);
 }
 
 /** The empty room with the door or window recoloured to an option, or null when the option names no colour. */

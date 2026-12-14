@@ -572,7 +572,7 @@ function buildShell(scene: THREE.Scene, m: ShowroomModel, eve: boolean) {
   const white = paint("#EFEAE2", 0.5);
   const shell = new THREE.Group(); scene.add(shell);
   add(shell, box(W + 0.5, 0.14, L + 0.5), paint("#D8CEC6", 0.9), W / 2, -0.071, L / 2, true);
-  const ceil = add(shell, new THREE.PlaneGeometry(W, L), paint("#F1ECE5", 0.95), W / 2, H, L / 2, true); ceil.rotation.x = PI / 2;
+  const ceil = add(shell, new THREE.PlaneGeometry(W, L), paint("#F1ECE5", 0.95), W / 2, H, L / 2, true); ceil.rotation.x = PI / 2; ceil.userData.ceiling = true;
   const floorTex = plankTex(), fgeo = new THREE.PlaneGeometry(L, W); fgeo.rotateX(-PI / 2);
   const fmat = new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.42, color: tint(sf.floor) });
   const fl = add(shell, fgeo, fmat, W / 2, 0, L / 2, true); fl.rotation.y = PI / 2; fl.userData.id = "floor";
@@ -1120,6 +1120,17 @@ function idPass(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE
   }
 }
 
+/**
+ * The ceiling hidden while `pass` runs: the passes draw both sides of every surface, and the camera looks down, so the
+ * ceiling's upper side stood in front of the top of the wall and the door (they were "nothing" there: the wall paint
+ * took the door's top half, the door's options only its lower half). The picture itself never drew that side.
+ */
+function withoutCeiling<T>(scene: THREE.Scene, pass: () => T): T {
+  const hidden: THREE.Object3D[] = [];
+  scene.traverse((o) => { if (o.userData.ceiling && o.visible) { o.visible = false; hidden.push(o); } });
+  try { return pass(); } finally { hidden.forEach((o) => { o.visible = true; }); }
+}
+
 /** Every pixel's surface direction in the camera's space (see Guide.normals). Run before idPass swaps materials. */
 function normalPass(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, width: number, height: number): Float32Array | undefined {
   const swapped: [THREE.Mesh, THREE.Mesh["material"]][] = [];
@@ -1387,12 +1398,12 @@ export function renderGuide(m: ShowroomModel, wall: Wall, width = 1536, canvasHe
       }
     }
     pm.dispose();
-    const normals = normalPass(renderer, built.scene, camera, width, height);
-    const materials = materialPass(renderer, built.scene, camera, width, height);
-    const positions = positionPass(renderer, built.scene, camera, width, height);
+    const normals = withoutCeiling(built.scene, () => normalPass(renderer, built.scene, camera, width, height));
+    const materials = withoutCeiling(built.scene, () => materialPass(renderer, built.scene, camera, width, height));
+    const positions = withoutCeiling(built.scene, () => positionPass(renderer, built.scene, camera, width, height));
     const light = lightInCamera(built, camera);
     const custom = isCustomLight(m.light) ? { lightTint: lightTint(lightOf(m)), lightLevel: lightLevel(lightOf(m)) } : {};
-    const ids = idPass(renderer, built.scene, camera, width, height);
+    const ids = withoutCeiling(built.scene, () => idPass(renderer, built.scene, camera, width, height));
     const alone = alonePass(renderer, built.scene, camera, width, height, onWall.pieces.filter((p) => p.category !== "rug").map((p) => p.id));
     built.scene.traverse((o) => {
       const mesh = o as THREE.Mesh;
@@ -1454,7 +1465,7 @@ export function renderRoomGuide(m: ShowroomModel, width = 1792, height = 1008): 
       if (b) boxes[id] = union(id === "walls" || id === "doors" ? boxes[id] : undefined, b);
     });
     pm.dispose();
-    const ids = idPass(renderer, built.scene, camera, width, height);
+    const ids = withoutCeiling(built.scene, () => idPass(renderer, built.scene, camera, width, height));
     built.scene.traverse((o) => {
       const mesh = o as THREE.Mesh;
       mesh.geometry?.dispose?.();
