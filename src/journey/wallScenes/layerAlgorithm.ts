@@ -20,7 +20,7 @@
  */
 import { castShadow, combineShade, featherEdge, keepOffOthers, mendNotches, photoFinish, placePiece, recolour, relightBySurface, relit, withRoomShadow } from "../library/compose";
 import { inSun, PIECE_SUN } from "./roomFrom3D";
-import { dyeMaterial, materialDetail, materialLook, type DetailMap, type MaterialKind } from "../library/materials";
+import { MATERIAL_KINDS, dyeMaterial, materialDetail, materialLook, type DetailMap, type MaterialKind } from "../library/materials";
 import type { PxBox, Rgba } from "./layers";
 
 export const LAYER_ALGORITHM = [
@@ -70,6 +70,65 @@ export type LightInput = {
   /** The photo's look (tone curve, finish). */
   finish?: boolean;
 };
+/**
+ * What the 3D room can tell about a piece the library picture shows, at the piece's own scale only. The library's
+ * picture is not its 3D sketch (another sofa of the kind: no bolsters, other arms; a typical size stretched), so read
+ * pixel by pixel the sketch's normals, materials and places drew the sketch onto the picture: its bolsters and arm
+ * boxes as light and dark shapes, its faces as blocks of differently laid texture, a doubled piece (Monica's wall,
+ * 15 Dec 2026). Kept: the piece's one material (what most of its picture is, upholstery first), the room light's
+ * gradient across it (the normals averaged over a twelfth of the piece), and its real-world scale, the texture laid
+ * flat on the picture.
+ */
+export function pieceScale(l: LightInput, alpha: Float32Array, W: number, H: number): LightInput {
+  let x0 = W, y0 = H, x1 = 0, y1 = 0, n = 0;
+  for (let p = 0; p < alpha.length; p++) if (alpha[p] >= 0.5) { const x = p % W, y = (p - x) / W; x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); n++; }
+  if (!n) return l;
+  const out: LightInput = { ...l };
+  if (l.materials) {
+    const count = new Map<number, number>();
+    for (let p = 0; p < alpha.length; p++) if (alpha[p] >= 0.5) count.set(l.materials[p], (count.get(l.materials[p]) ?? 0) + 1);
+    const fabric = [...count].filter(([k]) => ["velvet", "leather", "linen", "boucle", "rug"].includes(MATERIAL_KINDS[k] ?? "")).sort((a, b) => b[1] - a[1])[0];
+    const kind = fabric && fabric[1] >= n * 0.25 ? fabric[0] : [...count].sort((a, b) => b[1] - a[1])[0][0];
+    out.materials = new Uint8Array(alpha.length).fill(kind);
+  }
+  if (l.normals) {
+    // averaged inside the piece over a twelfth of its size: the light's gradient across it, not the sketch's shapes
+    const r = Math.max(3, Math.round(Math.max(x1 - x0, y1 - y0) / 12)), N = new Float32Array(alpha.length * 3);
+    const m = new Float32Array(alpha.length).map((_, p) => (alpha[p] >= 0.5 ? 1 : 0)), den = boxBlur(m, W, H, r);
+    for (let c = 0; c < 3; c++) {
+      const ch = new Float32Array(alpha.length).map((_, p) => (m[p] ? l.normals![p * 3 + c] : 0)), b = boxBlur(ch, W, H, r);
+      for (let p = 0; p < alpha.length; p++) if (m[p]) N[p * 3 + c] = den[p] > 0.01 ? b[p] / den[p] : 0;
+    }
+    out.normals = N;
+  }
+  if (l.positions) {
+    // the piece's real scale (metres a pixel, from the 3D room's places across it); the texture laid flat on it
+    let s = 0, k = 0;
+    for (let p = 0; p < alpha.length - 1; p++) if (alpha[p] >= 0.5 && alpha[p + 1] >= 0.5 && (p + 1) % W) {
+      const d = Math.hypot(l.positions[p * 3 + 3] - l.positions[p * 3], l.positions[p * 3 + 4] - l.positions[p * 3 + 1], l.positions[p * 3 + 5] - l.positions[p * 3 + 2]);
+      if (Number.isFinite(d) && d > 0 && d < 0.05) { s += d; k++; }
+    }
+    if (k) {
+      const mpp = s / k, P = new Float32Array(alpha.length * 3).fill(NaN);
+      for (let p = 0; p < alpha.length; p++) if (alpha[p] >= 0.5) { const x = p % W, y = (p - x) / W; P.set([x * mpp, (H - y) * mpp, 0], p * 3); }
+      out.positions = P;
+    } else out.positions = undefined;
+  }
+  return out;
+}
+
+/** A box blur, radius r, twice. */
+function boxBlur(m: Float32Array, W: number, H: number, r: number): Float32Array {
+  let a = m;
+  for (let pass = 0; pass < 2; pass++) {
+    const t = new Float32Array(a.length), o = new Float32Array(a.length);
+    for (let y = 0; y < H; y++) { let s = 0; for (let x = -r; x < W + r; x++) { if (x + r < W && x + r >= 0) s += a[y * W + x + r]; if (x - r - 1 >= 0 && x - r - 1 < W) s -= a[y * W + x - r - 1]; if (x >= 0 && x < W) t[y * W + x] = s / (2 * r + 1); } }
+    for (let x = 0; x < W; x++) { let s = 0; for (let y = -r; y < H + r; y++) { if (y + r < H && y + r >= 0) s += t[(y + r) * W + x]; if (y - r - 1 >= 0 && y - r - 1 < H) s -= t[(y - r - 1) * W + x]; if (y >= 0 && y < H) o[y * W + x] = s / (2 * r + 1); } }
+    a = o;
+  }
+  return a;
+}
+
 /** Step 6: the piece lit as if by the room's own light. */
 export function step6Light(colour: Rgba, alpha: Float32Array, l: LightInput): Rgba {
   let c = l.normals && l.light && l.studio ? relightBySurface(colour, alpha, l.normals, l.studio, l.light, undefined, l.tint) : colour;
@@ -139,9 +198,11 @@ export function pieceLayer(p: PieceInput): Layer & { stages: PieceStage[] } {
   const blank = (): Rgba => ({ data: new Uint8ClampedArray(p.W * p.H * 4).fill(255), width: p.W, height: p.H });
   const placed = step4Scale(p.src, p.target, p.W, p.H, !!p.flip, p.outline);
   keep(4, "placed at its size and perspective", { ...placed, shadow: blank() });
-  const coloured = step2Material(placed.colour, placed.alpha, p.colourTo, p.light?.materials);
+  // the 3D room's view of the piece at the piece's own scale (see pieceScale): never the sketch's shapes
+  const light = p.light ? pieceScale(p.light, placed.alpha, p.W, p.H) : undefined;
+  const coloured = step2Material(placed.colour, placed.alpha, p.colourTo, light?.materials);
   keep(2, "its material", { colour: coloured, alpha: placed.alpha, shadow: blank() });
-  const lit = p.light ? step6Light(coloured, placed.alpha, p.light) : coloured;
+  const lit = light ? step6Light(coloured, placed.alpha, light) : coloured;
   keep(6, "lit by the room's light", { colour: lit, alpha: placed.alpha, shadow: blank() });
   const shadow = step5Shadows(placed.alpha, p.W, p.H, !!p.flat, p.roomShadows, p.outline);
   let layer: Layer = { colour: lit, alpha: placed.alpha, shadow };

@@ -125,7 +125,16 @@ function soften(m: Float32Array, W: number, H: number, r: number): Float32Array 
 export function dyeMaterial(colour: Rgba, alpha: Float32Array, hex: string, materials: ArrayLike<number>): Rgba {
   const { width: W, height: H, data: d } = colour;
   const fabric = upholsteryMask(colour, alpha, materials);
-  for (let p = 0; p < alpha.length; p++) if (!fabric[p] && alpha[p] >= 0.5 && FABRIC.has(materials[p])) { const i = p * 4; if (Math.max(d[i], d[i + 1], d[i + 2]) <= 70) fabric[p] = 1; }
+  // seams and piping: dark lines between the fabric (most of their neighbours fabric), never a dark leg or frame
+  const grey = Float32Array.from(fabric);
+  for (let p = 0; p < alpha.length; p++) {
+    if (fabric[p] || alpha[p] < 0.5 || !FABRIC.has(materials[p])) continue;
+    const i = p * 4, x = p % W;
+    if (Math.max(d[i], d[i + 1], d[i + 2]) > 70 || x < 1 || x >= W - 1 || p < W || p >= alpha.length - W) continue;
+    let k = 0;
+    for (const q of [p - W - 1, p - W, p - W + 1, p - 1, p + 1, p + W - 1, p + W, p + W + 1]) if (grey[q]) k++;
+    if (k >= 5) fabric[p] = 1;
+  }
   const L = new Float32Array(alpha.length), ls: number[] = [];
   for (let p = 0; p < alpha.length; p++) if (fabric[p]) { const i = p * 4; L[p] = d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114; if (p % 3 === 0) ls.push(L[p]); }
   ls.sort((a, b) => a - b);

@@ -34,6 +34,9 @@ async function main() {
   // the library's way of photographing: every piece light grey
   const grey = buildModel({ ...state, placements: [...(state.placements as unknown[]), { id: "w1", kind: "windows", n: 1, wall: "D", pos: 40 }] } as unknown as JourneyState);
   for (const p of grey.pieces) { p.color = "#C9C6C1"; if (p.category === "sofa") p.fabric = "velvet"; if (p.category === "chair") p.fabric = "boucle"; }
+  // ?mismatch=1: the library's pictures are other pieces of the kind than the room's 3D sketches (as on Monica's wall:
+  // a modular sofa on a curved sketch, a wingback on a tub chair's): the 3D room must not draw its sketch onto them
+  if (new URLSearchParams(location.search).get("mismatch")) for (const p of grey.pieces) { if (p.category === "sofa") p.shape = "modular"; if (p.category === "chair") p.shape = "wing"; }
   const greyGuide = scene.renderGuide(grey, wall, W, H, floorM, pitch);
   const greyPx = rgbaOf(await load(greyGuide.image), W, H);
   const room = photoFinish(rgbaOf(await load(empty.image), W, H));
