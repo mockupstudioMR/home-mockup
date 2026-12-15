@@ -681,7 +681,8 @@ export function featherEdge(piece: { colour: Rgba; alpha: Float32Array; shadow: 
  * transparent pixel inside the piece's 3D outline (`own`) with at least 5 of its 8 neighbours the piece is a notch,
  * not the piece's shape: it takes the piece, in the mean colour of those neighbours. Two passes (2 px deep notches);
  * a straight edge never grows (a pixel beside it has at most 3 piece neighbours), and a gap the 3D outline has (between
- * legs, spindles) stays open. Before that, the rough edge's bumps and slivers just outside the 3D outline are dropped.
+ * legs, spindles) stays open. Before that, the rough edge's bumps and slivers just outside the 3D outline are dropped; and on the
+ * outline's own edge a pixel with 3 piece neighbours is mended too (a thin leg or rail placed a pixel off its outline).
  */
 export function mendNotches(placed: { colour: Rgba; alpha: Float32Array }, own: ArrayLike<number>, W: number, H: number, passes = 2): { colour: Rgba; alpha: Float32Array } {
   const alpha = Float32Array.from(placed.alpha), colour: Rgba = { ...placed.colour, data: new Uint8ClampedArray(placed.colour.data) };
@@ -714,7 +715,9 @@ export function mendNotches(placed: { colour: Rgba; alpha: Float32Array }, own: 
         const q = p + dy * W + dx;
         if ((dx || dy) && alpha[q] >= 0.5) { n++; r += d[q * 4]; g += d[q * 4 + 1]; b += d[q * 4 + 2]; }
       }
-      if (n >= 5) add.push([p, r / n, g / n, b / n]);
+      // on the outline's own edge, the piece beside it (a thin leg or rail placed a pixel off) is enough
+      const rim = !own[p - 1] || !own[p + 1] || !own[p - W] || !own[p + W];
+      if (n >= 5 || (k === 0 && rim && n >= 3)) add.push([p, r / n, g / n, b / n]);
     }
     if (!add.length) break;
     for (const [p, r, g, b] of add) { alpha[p] = 1; d[p * 4] = r; d[p * 4 + 1] = g; d[p * 4 + 2] = b; d[p * 4 + 3] = 255; }

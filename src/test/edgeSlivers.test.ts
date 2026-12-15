@@ -44,4 +44,15 @@ describe("a piece's edge outside its 3D outline", () => {
     const { colour, alpha } = placePiece(piece, { x0: 0, y0: 0, x1: 25, y1: 25 }, 25, 25, false, undefined, false);
     for (let p = 0; p < 25 * 25; p++) if (alpha[p]) expect(colour.data[p * 4]).toBe(200);
   });
+
+  it("a thin leg placed a pixel off its outline gets the outline's edge column back", () => {
+    // the leg's 3D outline is columns 10–12; the placed leg came out at 11–13 (a pixel to the right)
+    const own = box(10, 5, 13, 25), l = layer();
+    for (let y = 5; y < 25; y++) for (let x = 11; x < 14; x++) { l.alpha[y * W + x] = 1; l.colour.data.set([90, 60, 40, 255], (y * W + x) * 4); }
+    const m = mendNotches(l, own, W, H);
+    for (let y = 6; y < 24; y++) expect(m.alpha[y * W + 10]).toBe(1);
+    expect(Array.from(m.colour.data.slice((15 * W + 10) * 4, (15 * W + 10) * 4 + 3))).toEqual([90, 60, 40]);
+    // and never grows past the outline
+    for (let y = 5; y < 25; y++) expect(m.alpha[y * W + 9]).toBe(0);
+  });
 });
