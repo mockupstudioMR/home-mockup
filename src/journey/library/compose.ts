@@ -272,12 +272,14 @@ export function placePiece(piece: Rgba, target: PxBox, W: number, H: number, fli
     const tx = (flip ? target.x1 - 1 - x + 0.5 : x - target.x0 + 0.5) / tw, ty = (y - target.y0 + 0.5) / th;
     const u = gx(tx) * (src.x1 - src.x0) + src.x0 - 0.5, v = gy(ty) * (src.y1 - src.y0) + src.y0 - 0.5;
     const ux = Math.floor(u), vy = Math.floor(v), fx = u - ux, fy = v - vy;
-    const px = (c: number) => (at(ux, vy, c) * (1 - fx) + at(ux + 1, vy, c) * fx) * (1 - fy) + (at(ux, vy + 1, c) * (1 - fx) + at(ux + 1, vy + 1, c) * fx) * fy;
-    const a = px(3) / 255;
-    if (a < 0.5) continue;
+    const w00 = (1 - fx) * (1 - fy), w10 = fx * (1 - fy), w01 = (1 - fx) * fy, w11 = fx * fy;
+    const a00 = at(ux, vy, 3), a10 = at(ux + 1, vy, 3), a01 = at(ux, vy + 1, 3), a11 = at(ux + 1, vy + 1, 3);
+    const aw = a00 * w00 + a10 * w10 + a01 * w01 + a11 * w11;
+    if (aw / 255 < 0.5) continue;
     const p = y * W + x, i = p * 4;
-    // colour un-premultiplied over the edge, so no dark or light fringe
-    colour.data[i] = px(0); colour.data[i + 1] = px(1); colour.data[i + 2] = px(2);
+    // colour un-premultiplied over the edge (each neighbour weighed by its own opacity), so the transparent
+    // background's colour (black, or a shadow pool's) never darkens or lightens the rim
+    for (let c = 0; c < 3; c++) colour.data[i + c] = (at(ux, vy, c) * a00 * w00 + at(ux + 1, vy, c) * a10 * w10 + at(ux, vy + 1, c) * a01 * w01 + at(ux + 1, vy + 1, c) * a11 * w11) / aw;
     alpha[p] = 1;
   }
   return { colour, alpha };
@@ -679,11 +681,29 @@ export function featherEdge(piece: { colour: Rgba; alpha: Float32Array; shadow: 
  * transparent pixel inside the piece's 3D outline (`own`) with at least 5 of its 8 neighbours the piece is a notch,
  * not the piece's shape: it takes the piece, in the mean colour of those neighbours. Two passes (2 px deep notches);
  * a straight edge never grows (a pixel beside it has at most 3 piece neighbours), and a gap the 3D outline has (between
- * legs, spindles) stays open.
+ * legs, spindles) stays open. Before that, the rough edge's bumps and slivers just outside the 3D outline are dropped.
  */
 export function mendNotches(placed: { colour: Rgba; alpha: Float32Array }, own: ArrayLike<number>, W: number, H: number, passes = 2): { colour: Rgba; alpha: Float32Array } {
   const alpha = Float32Array.from(placed.alpha), colour: Rgba = { ...placed.colour, data: new Uint8ClampedArray(placed.colour.data) };
   const d = colour.data;
+  // the rough edge's bumps outside the 3D outline: what a 5×5 opening of the piece takes away (a speck, a bump up to
+  // four pixels long on a straight edge, a sliver hugging the outline), within 2 px of the outline. A piece really
+  // wider than its outline (a whole strip along a solid part, or a part five pixels across or more) keeps it, and so
+  // does anything farther out
+  const on = Uint8Array.from(alpha, (a) => (a >= 0.5 ? 1 : 0)), opened = new Uint8Array(W * H);
+  const R = 2;
+  for (let y = R; y < H - R; y++) for (let x = R; x < W - R; x++) {
+    let all = 1;
+    for (let dy = -R; dy <= R && all; dy++) for (let dx = -R; dx <= R; dx++) if (!on[(y + dy) * W + x + dx]) { all = 0; break; }
+    if (all) for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) opened[(y + dy) * W + x + dx] = 1;
+  }
+  for (let y = 2; y < H - 2; y++) for (let x = 2; x < W - 2; x++) {
+    const p = y * W + x;
+    if (!on[p] || own[p] || opened[p]) continue;
+    let near = false;
+    for (let dy = -2; dy <= 2 && !near; dy++) for (let dx = -2; dx <= 2; dx++) if (own[p + dy * W + dx]) { near = true; break; }
+    if (near) alpha[p] = 0;
+  }
   for (let k = 0; k < passes; k++) {
     const add: [number, number, number, number][] = [];
     for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
