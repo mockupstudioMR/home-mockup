@@ -20,10 +20,23 @@ export function opaqueBox(img: Rgba): PxBox | null {
  * it make its opaque box 1 px too big on every side, so stretched to its place the piece came out 1 px short all
  * round, the fringe's gaps a ragged rim of room. An outermost row or column less than a third as full as the one
  * inside it is fringe (up to 1 px a side); a real edge (a top, legs, a rounded side) is about as full as the line inside it.
+ * Only solid pixels count for the box (see below).
  */
 const FRINGE = 0.35;
+/** The box round a picture's solid pixels (alpha from 200), or null: without the soft rim round it. */
+function solidBox(img: Rgba): PxBox | null {
+  let x0 = Infinity, y0 = Infinity, x1 = -1, y1 = -1;
+  for (let y = 0; y < img.height; y++) for (let x = 0; x < img.width; x++) {
+    if (img.data[(y * img.width + x) * 4 + 3] < 200) continue;
+    if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+  }
+  return x1 < 0 ? null : { x0, y0, x1: x1 + 1, y1: y1 + 1 };
+}
 export function coreBox(img: Rgba): PxBox | null {
-  const b = opaqueBox(img);
+  // the piece's solid pixels set its box: a soft rim round it (a shadow pool the AI left under the feet, which
+  // cleanPiece keeps within 2 px of the piece as if it were anti-aliasing) is not the piece, and counted in, the
+  // piece came out squashed up off its floor line, its bottom rows the pool's dark colour
+  const b = solidBox(img) ?? opaqueBox(img);
   if (!b) return b;
   const { width: w, data: d } = img;
   const row = (y: number) => { let n = 0; for (let x = b.x0; x < b.x1; x++) if (d[(y * w + x) * 4 + 3] >= 128) n++; return n; };
@@ -681,7 +694,8 @@ export function featherEdge(piece: { colour: Rgba; alpha: Float32Array; shadow: 
  * transparent pixel inside the piece's 3D outline (`own`) with at least 5 of its 8 neighbours the piece is a notch,
  * not the piece's shape: it takes the piece, in the mean colour of those neighbours. Two passes (2 px deep notches);
  * a straight edge never grows (a pixel beside it has at most 3 piece neighbours), and a gap the 3D outline has (between
- * legs, spindles) stays open. Before that, the rough edge's bumps and slivers just outside the 3D outline are dropped.
+ * legs, spindles) stays open. Before that, the rough edge's bumps and slivers just outside the 3D outline are dropped; and on the
+ * outline's own edge a pixel with 3 piece neighbours is mended too (a thin leg or rail placed a pixel off its outline).
  */
 export function mendNotches(placed: { colour: Rgba; alpha: Float32Array }, own: ArrayLike<number>, W: number, H: number, passes = 2): { colour: Rgba; alpha: Float32Array } {
   const alpha = Float32Array.from(placed.alpha), colour: Rgba = { ...placed.colour, data: new Uint8ClampedArray(placed.colour.data) };
@@ -714,7 +728,9 @@ export function mendNotches(placed: { colour: Rgba; alpha: Float32Array }, own: 
         const q = p + dy * W + dx;
         if ((dx || dy) && alpha[q] >= 0.5) { n++; r += d[q * 4]; g += d[q * 4 + 1]; b += d[q * 4 + 2]; }
       }
-      if (n >= 5) add.push([p, r / n, g / n, b / n]);
+      // on the outline's own edge, the piece beside it (a thin leg or rail placed a pixel off) is enough
+      const rim = !own[p - 1] || !own[p + 1] || !own[p - W] || !own[p + W];
+      if (n >= 5 || (k === 0 && rim && n >= 3)) add.push([p, r / n, g / n, b / n]);
     }
     if (!add.length) break;
     for (const [p, r, g, b] of add) { alpha[p] = 1; d[p * 4] = r; d[p * 4 + 1] = g; d[p * 4 + 2] = b; d[p * 4 + 3] = 255; }
