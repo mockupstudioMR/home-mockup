@@ -79,7 +79,7 @@ export type LightInput = {
  * gradient across it (the normals averaged over a twelfth of the piece), and its real-world scale, the texture laid
  * flat on the picture.
  */
-export function pieceScale(l: LightInput, alpha: Float32Array, W: number, H: number): LightInput {
+export function pieceScale(l: LightInput, alpha: Float32Array, W: number, H: number, picture?: Rgba): LightInput {
   let x0 = W, y0 = H, x1 = 0, y1 = 0, n = 0;
   for (let p = 0; p < alpha.length; p++) if (alpha[p] >= 0.5) { const x = p % W, y = (p - x) / W; x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); n++; }
   if (!n) return l;
@@ -92,14 +92,12 @@ export function pieceScale(l: LightInput, alpha: Float32Array, W: number, H: num
     out.materials = new Uint8Array(alpha.length).fill(kind);
   }
   if (l.normals) {
-    // averaged inside the piece over a twelfth of its size: the light's gradient across it, not the sketch's shapes
-    const r = Math.max(3, Math.round(Math.max(x1 - x0, y1 - y0) / 12)), N = new Float32Array(alpha.length * 3);
-    const m = new Float32Array(alpha.length).map((_, p) => (alpha[p] >= 0.5 ? 1 : 0)), den = boxBlur(m, W, H, r);
-    for (let c = 0; c < 3; c++) {
-      const ch = new Float32Array(alpha.length).map((_, p) => (m[p] ? l.normals![p * 3 + c] : 0)), b = boxBlur(ch, W, H, r);
-      for (let p = 0; p < alpha.length; p++) if (m[p]) N[p * 3 + c] = den[p] > 0.01 ? b[p] / den[p] : 0;
-    }
-    out.normals = N;
+    // averaged inside the piece over a twelfth of its size: the light's gradient across it, not the sketch's shapes.
+    // With the picture, only across the picture's own faces (neighbours of about its brightness): a sideboard's lit
+    // top and its front stay two faces, as the picture draws them, while a sketch's shape the picture hasn't got
+    // (bolsters, other arms) shows no edge in the picture and is still averaged away
+    const r = Math.max(3, Math.round(Math.max(x1 - x0, y1 - y0) / 12));
+    out.normals = picture && picture.data.length === alpha.length * 4 ? facesAverage(l.normals, alpha, picture, W, H, r) : boxAverage(l.normals, alpha, W, H, r);
   }
   if (l.positions) {
     // the piece's real scale (metres a pixel, from the 3D room's places across it); the texture laid flat on it
@@ -115,6 +113,47 @@ export function pieceScale(l: LightInput, alpha: Float32Array, W: number, H: num
     } else out.positions = undefined;
   }
   return out;
+}
+
+/** Normals averaged inside the piece (alpha ≥ 0.5) with a box blur of radius r, twice. */
+function boxAverage(normals: ArrayLike<number>, alpha: Float32Array, W: number, H: number, r: number): Float32Array {
+  const N = new Float32Array(alpha.length * 3);
+  const m = new Float32Array(alpha.length).map((_, p) => (alpha[p] >= 0.5 ? 1 : 0)), den = boxBlur(m, W, H, r);
+  for (let c = 0; c < 3; c++) {
+    const ch = new Float32Array(alpha.length).map((_, p) => (m[p] ? normals[p * 3 + c] : 0)), b = boxBlur(ch, W, H, r);
+    for (let p = 0; p < alpha.length; p++) if (m[p]) N[p * 3 + c] = den[p] > 0.01 ? b[p] / den[p] : 0;
+  }
+  return N;
+}
+
+/**
+ * Normals averaged inside the piece within radius r, each neighbour weighted by how close the picture's brightness
+ * there is to this pixel's (a joint bilateral filter guided by the picture): averaged within the picture's own faces.
+ * Neighbours are sampled on a grid (about 12 a side) so a large piece costs the same as a small one.
+ */
+export function facesAverage(normals: ArrayLike<number>, alpha: Float32Array, picture: Rgba, W: number, H: number, r: number, sigma = 14): Float32Array {
+  const N = new Float32Array(alpha.length * 3), L = new Float32Array(alpha.length), d = picture.data;
+  for (let p = 0; p < alpha.length; p++) L[p] = 0.299 * d[p * 4] + 0.587 * d[p * 4 + 1] + 0.114 * d[p * 4 + 2];
+  const step = Math.max(1, Math.round(r / 6)), k2 = 1 / (2 * sigma * sigma);
+  for (let p = 0; p < alpha.length; p++) {
+    if (alpha[p] < 0.5) continue;
+    const x = p % W, y = (p - x) / W;
+    let sx = 0, sy = 0, sz = 0, sw = 0;
+    for (let dy = -r; dy <= r; dy += step) {
+      const yy = y + dy;
+      if (yy < 0 || yy >= H) continue;
+      for (let dx = -r; dx <= r; dx += step) {
+        const xx = x + dx;
+        if (xx < 0 || xx >= W) continue;
+        const q = yy * W + xx;
+        if (alpha[q] < 0.5) continue;
+        const dl = L[q] - L[p], w = Math.exp(-dl * dl * k2);
+        sx += w * normals[q * 3]; sy += w * normals[q * 3 + 1]; sz += w * normals[q * 3 + 2]; sw += w;
+      }
+    }
+    if (sw > 0) { N[p * 3] = sx / sw; N[p * 3 + 1] = sy / sw; N[p * 3 + 2] = sz / sw; }
+  }
+  return N;
 }
 
 /** A box blur, radius r, twice. */
@@ -199,7 +238,7 @@ export function pieceLayer(p: PieceInput): Layer & { stages: PieceStage[] } {
   const placed = step4Scale(p.src, p.target, p.W, p.H, !!p.flip, p.outline);
   keep(4, "placed at its size and perspective", { ...placed, shadow: blank() });
   // the 3D room's view of the piece at the piece's own scale (see pieceScale): never the sketch's shapes
-  const light = p.light ? pieceScale(p.light, placed.alpha, p.W, p.H) : undefined;
+  const light = p.light ? pieceScale(p.light, placed.alpha, p.W, p.H, placed.colour) : undefined;
   const coloured = step2Material(placed.colour, placed.alpha, p.colourTo, light?.materials);
   keep(2, "its material", { colour: coloured, alpha: placed.alpha, shadow: blank() });
   const lit = light ? step6Light(coloured, placed.alpha, light) : coloured;
