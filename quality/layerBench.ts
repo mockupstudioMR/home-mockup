@@ -32,7 +32,7 @@ import { buildModel, seenOn, type ShowroomModel } from "@/journey/showroom3d/mod
 import { buildScene, elevationCamera, floorDepthFor, keepInFrame, outlineBox, pitchFor, screenBox, wallViewExtent } from "@/journey/showroom3d/scene";
 import { canvasFor, composeWall, wallLength } from "@/journey/wallScenes/composition";
 import { addedByEdit, drawPro, notPieceMask, pasteRegion, proPiece } from "@/journey/wallScenes/proLayers";
-import { cleanPiece, exactBox, keepOffOthers, matteToSketch, opaqueBox } from "@/journey/library/compose";
+import { FILLS_PLACE, cleanPiece, exactBox, keepOffOthers, matteToSketch, opaqueBox } from "@/journey/library/compose";
 import { pieceLayer } from "@/journey/wallScenes/layerAlgorithm";
 import { LIB_CAMERA, LIB_LIGHT, keyFor } from "@/journey/library/pieceLibrary";
 import { sampleRoom } from "@/journey/library/reference";
@@ -293,7 +293,7 @@ export function benchWall(s: JourneyState, roomName: string, wall: Wall, keepIma
       // the pieces in front (step 4). Recolour, the room's light level, sun, finish, 3D shadows and soft edges need
       // WebGL or are colour-only, as before
       const kept = pieceLayer({
-        src: asset, target: exactBox((obj && outlineBox(obj, camera)) || q.box, W, H), W, H, outline: within,
+        src: asset, target: exactBox((obj && outlineBox(obj, camera)) || q.box, W, H), W, H, outline: within, fill: FILLS_PLACE.has(q.category),
         light: real ? { normals: tPhoto.normal, light: roomCam, studio: LIB_LIGHT } : undefined,
         order: { ids: idsOf, id: q.id, isStanding: (id) => standing.some((p) => p.id === id), own: within },
       });

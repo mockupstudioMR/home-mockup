@@ -1,6 +1,6 @@
-# Layer quality — 2026-12-20 (d0d469d)
+# Layer quality — 2026-12-20 (c4b3725)
 
-**Realistic score 95.0 / 100** (the library method, the default for walls, under real conditions; see below). Cut-out method: **99.7 / 100** over 13 walls (100 = perfect). Lower is better for every metric (%).
+**Realistic score 99.6 / 100** (the library method, the default for walls, under real conditions; see below). Cut-out method: **99.7 / 100** over 13 walls (100 = perfect). Lower is better for every metric (%).
 
 | Metric | All walls |
 |---|---|
@@ -66,26 +66,26 @@ The layers built up from the empty room one piece at a time (runner.ts `buildUp`
 
 Pictures: `quality/results/images/built/<room>-<wall>.png`.
 
-## The "library" method (the default for walls, and how picked shop products show): **95.3 / 100**
+## The "library" method (the default for walls, and how picked shop products show): **99.4 / 100**
 
 Every piece a ready-made piece (runner.ts `fromTheLibrary`): the library's sample piece of its kind at its typical size, or for a picked shop product a sketch at its real size, stretched to the piece's outline box at the library camera and lined up with its whole 3D outline (`placePiece`), kept off the pieces in front of it (`keepOffOthers`), its shadow drawn from its outline (`castShadow`). Ideal pieces (the AI's own drift isn't measured), never recoloured. Scored on its own, with its own baseline.
 
 | Metric | All walls |
 |---|---|
-| wrongOwner | 11.3 |
+| wrongOwner | 0.9 |
 | orderInversion | 0.0 |
 | overlapPieces | 0.0 |
-| overlapRoom | 1.3 |
-| missing | 9.9 |
+| overlapRoom | 0.7 |
+| missing | 0.0 |
 | doubleCover | 0.0 |
 | shadowOnFront | 0.0 |
-| compositeError | 2.8 |
+| compositeError | 2.6 |
 
 | Room · wall | Score | Layers | wrongOwner | orderInversion | overlapPieces | overlapRoom | missing | doubleCover | shadowOnFront | compositeError | Most wrong pixels |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| living-dining · B | 75.2 | 6 | 60.0 | 0.0 | 0.0 | 3.8 | 59.8 | 0.0 | 0.0 | 4.5 | Bookcase (53.8%), Dining table (6.2%), Dining chair (0.0%) |
-| bedroom · D | 77.6 | 1 | 55.7 | 0.0 | 0.0 | 0.0 | 54.4 | 0.0 | 0.0 | 3.4 | Wardrobe (55.7%) |
-| dining · B | 89.9 | 5 | 26.7 | 0.0 | 0.0 | 8.9 | 14.2 | 0.0 | 0.0 | 4.5 | Dining table (25.2%), Dining chair (0.7%), Dining chair (0.6%) |
+| dining · B | 98.6 | 5 | 3.4 | 0.0 | 0.0 | 2.2 | 0.0 | 0.0 | 0.0 | 3.7 | Dining table (1.9%), Dining chair (0.7%), Dining chair (0.6%) |
+| bedroom · D | 98.6 | 1 | 3.4 | 0.0 | 0.0 | 3.2 | 0.0 | 0.0 | 0.0 | 2.0 | Wardrobe (3.4%) |
+| living-dining · B | 99.2 | 6 | 0.9 | 0.0 | 0.0 | 0.6 | 0.2 | 0.0 | 0.0 | 4.5 | Dining table (0.6%), Bookcase (0.4%), Dining chair (0.0%) |
 | bedroom · A | 99.4 | 3 | 1.2 | 0.0 | 0.0 | 1.2 | 0.0 | 0.0 | 0.0 | 2.0 | Double bed (1.0%), Nightstand (0.1%), Nightstand (0.1%) |
 | bedroom · C | 99.5 | 2 | 0.5 | 0.0 | 0.0 | 0.5 | 0.0 | 0.0 | 0.0 | 3.2 | Desk (0.4%), Desk chair (0.1%) |
 | terracotta · A | 99.6 | 4 | 0.7 | 0.0 | 0.0 | 0.7 | 0.0 | 0.0 | 0.0 | 1.8 | Curved sofa (0.4%), Drum coffee table (0.2%), Tub armchair (0.1%) |
@@ -99,26 +99,24 @@ Every piece a ready-made piece (runner.ts `fromTheLibrary`): the library's sampl
 
 Pictures: `quality/results/images/library/<room>-<wall>.png`.
 
-## Realistic (the library method under real conditions): **95.0 / 100**
+## Realistic (the library method under real conditions): **99.6 / 100**
 
 The library method at twice the size, the room lit by the 3D room's own daylight (its sun through the first window) instead of one fixed light, and every ready-made piece as the AI makes it: lit by the library's studio light (upper left), its colour a little off, a rough edge, a shadow pool left under it. What the ideal benchmark can't see: light that doesn't match the room, edges, leftover shadow. Scored on its own, with its own baseline.
 
 | Metric | All walls |
 |---|---|
-| wrongOwner | 11.8 |
+| wrongOwner | 0.5 |
 | orderInversion | 0.0 |
 | overlapPieces | 0.0 |
-| overlapRoom | 1.8 |
-| missing | 10.3 |
+| overlapRoom | 0.4 |
+| missing | 0.0 |
 | doubleCover | 0.0 |
 | shadowOnFront | 0.0 |
-| compositeError | 2.9 |
+| compositeError | 2.6 |
 
 | Room · wall | Score | Layers | wrongOwner | orderInversion | overlapPieces | overlapRoom | missing | doubleCover | shadowOnFront | compositeError | Most wrong pixels |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| living-dining · B | 74.1 | 6 | 62.8 | 0.0 | 0.0 | 7.0 | 61.0 | 0.0 | 0.0 | 3.8 | Bookcase (55.0%), Dining table (7.8%), Dining chair (0.0%) |
-| bedroom · D | 77.3 | 1 | 56.3 | 0.0 | 0.0 | 0.0 | 55.6 | 0.0 | 0.0 | 2.7 | Wardrobe (56.3%) |
-| dining · B | 88.2 | 5 | 29.9 | 0.0 | 0.0 | 12.8 | 17.3 | 0.0 | 0.0 | 4.5 | Dining table (29.8%), Dining chair (0.0%) |
+| dining · B | 99.3 | 5 | 1.1 | 0.0 | 0.0 | 1.0 | 0.0 | 0.0 | 0.0 | 3.5 | Dining table (1.1%), Dining chair (0.0%) |
 | terracotta · A | 99.5 | 4 | 0.6 | 0.0 | 0.0 | 0.6 | 0.0 | 0.0 | 0.0 | 3.0 | Drum coffee table (0.3%), Curved sofa (0.2%), Tub armchair (0.1%) |
 | living · A | 99.5 | 5 | 0.7 | 0.0 | 0.0 | 0.6 | 0.0 | 0.0 | 0.0 | 3.1 | Coffee table (0.3%), Floor lamp (0.2%), Armchair (0.1%) |
 | bedroom · C | 99.5 | 2 | 0.6 | 0.0 | 0.0 | 0.2 | 0.0 | 0.0 | 0.0 | 3.4 | Desk (0.3%), Desk chair (0.3%) |
@@ -126,8 +124,10 @@ The library method at twice the size, the room lit by the 3D room's own daylight
 | bedroom · A | 99.5 | 3 | 0.6 | 0.0 | 0.0 | 0.6 | 0.0 | 0.0 | 0.0 | 2.6 | Double bed (0.5%), Nightstand (0.1%), Nightstand (0.1%) |
 | living-dining · A | 99.5 | 2 | 0.4 | 0.0 | 0.0 | 0.4 | 0.0 | 0.0 | 0.0 | 3.4 | Coffee table (0.3%), Corner sofa (0.0%) |
 | reference · A | 99.6 | 4 | 0.4 | 0.0 | 0.0 | 0.4 | 0.0 | 0.0 | 0.0 | 3.1 | Round coffee table (0.3%), 3-seat sofa (0.0%), Wingback armchair (0.0%) |
+| living-dining · B | 99.6 | 6 | 0.5 | 0.0 | 0.0 | 0.3 | 0.1 | 0.0 | 0.0 | 1.8 | Dining table (0.3%), Bookcase (0.2%), Dining chair (0.0%) |
 | shop · A | 99.7 | 4 | 0.2 | 0.0 | 0.0 | 0.1 | 0.0 | 0.0 | 0.0 | 2.7 | Coffee table (0.1%), Bookcase (0.1%), Armchair (0.0%) |
 | living-dining · C | 99.7 | 1 | 0.1 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 2.5 | Tv unit (0.1%) |
+| bedroom · D | 99.7 | 1 | 0.4 | 0.0 | 0.0 | 0.1 | 0.1 | 0.0 | 0.0 | 1.2 | Wardrobe (0.4%) |
 | living · C | 99.8 | 1 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 1.5 | Sideboard (0.0%) |
 
 Pictures: `quality/results/images/realistic/<room>-<wall>.png`.

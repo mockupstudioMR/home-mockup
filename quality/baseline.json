@@ -36,37 +36,37 @@
   }
  },
  "library": {
-  "score": 99.45,
+  "score": 99.43,
   "walls": {
-   "living-A": 99.34,
-   "living-C": 99.6,
-   "dining-A": 99.56,
-   "dining-B": 98.74,
-   "bedroom-A": 99.33,
-   "bedroom-C": 99.45,
-   "bedroom-D": 99.69,
-   "living-dining-A": 99.59,
-   "living-dining-B": 99.24,
+   "living-A": 99.59,
+   "living-C": 99.59,
+   "dining-A": 99.82,
+   "dining-B": 98.56,
+   "bedroom-A": 99.39,
+   "bedroom-C": 99.51,
+   "bedroom-D": 98.63,
+   "living-dining-A": 99.66,
+   "living-dining-B": 99.22,
    "living-dining-C": 99.58,
-   "shop-A": 99.71,
-   "reference-A": 99.53,
-   "terracotta-A": 99.38
+   "shop-A": 99.82,
+   "reference-A": 99.7,
+   "terracotta-A": 99.56
   }
  },
  "realistic": {
-  "score": 95.03,
+  "score": 99.57,
   "walls": {
    "living-A": 99.47,
    "living-C": 99.84,
    "dining-A": 99.49,
-   "dining-B": 88.21,
+   "dining-B": 99.26,
    "bedroom-A": 99.53,
-   "bedroom-C": 99.47,
-   "bedroom-D": 77.31,
+   "bedroom-C": 99.48,
+   "bedroom-D": 99.75,
    "living-dining-A": 99.54,
-   "living-dining-B": 74.09,
+   "living-dining-B": 99.63,
    "living-dining-C": 99.73,
-   "shop-A": 99.67,
+   "shop-A": 99.66,
    "reference-A": 99.57,
    "terracotta-A": 99.47
   }

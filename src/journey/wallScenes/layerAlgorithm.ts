@@ -37,8 +37,9 @@ export type Layer = { colour: Rgba; alpha: Float32Array; shadow: Rgba };
 type V3 = readonly [number, number, number];
 
 /** Step 4 (scale): the piece's picture on its place in the room, lined up with its 3D outline. */
-export const step4Scale = (src: Rgba, target: PxBox, W: number, H: number, flip = false, shape?: ArrayLike<number>) => {
-  const placed = placePiece(src, target, W, H, flip, shape);
+export const step4Scale = (src: Rgba, target: PxBox, W: number, H: number, flip = false, shape?: ArrayLike<number>, fill = false) => {
+  // a box-like piece fills its place (FILLS_PLACE); the others keep their photo's proportions
+  const placed = placePiece(src, target, W, H, flip, shape, !fill);
   // its rough edge mended inside its 3D outline (no dark ragged rim of room and shadow through the notches)
   return shape ? mendNotches(placed, shape, W, H) : placed;
 };
@@ -174,6 +175,8 @@ export type PieceInput = {
   /** The piece's whole outline in the 3D room (Guide.alone): its shape for step 4, and where its own shadow is. */
   outline?: Uint8Array;
   flat?: boolean;
+  /** Fill the whole planned place (a box-like piece, FILLS_PLACE) instead of keeping the photo's proportions. */
+  fill?: boolean;
   colourTo?: string | null;
   light?: LightInput;
   roomShadows?: (Uint8Array | undefined)[];
@@ -196,7 +199,7 @@ export function pieceLayer(p: PieceInput): Layer & { stages: PieceStage[] } {
   const stages: PieceStage[] = [];
   const keep = (step: number, name: string, layer: Layer) => { if (p.stages) stages.push({ step, name, layer: { colour: { ...layer.colour, data: new Uint8ClampedArray(layer.colour.data) }, alpha: Float32Array.from(layer.alpha), shadow: { ...layer.shadow, data: new Uint8ClampedArray(layer.shadow.data) } } }); };
   const blank = (): Rgba => ({ data: new Uint8ClampedArray(p.W * p.H * 4).fill(255), width: p.W, height: p.H });
-  const placed = step4Scale(p.src, p.target, p.W, p.H, !!p.flip, p.outline);
+  const placed = step4Scale(p.src, p.target, p.W, p.H, !!p.flip, p.outline, !!p.fill);
   keep(4, "placed at its size and perspective", { ...placed, shadow: blank() });
   // the 3D room's view of the piece at the piece's own scale (see pieceScale): never the sketch's shapes
   const light = p.light ? pieceScale(p.light, placed.alpha, p.W, p.H) : undefined;
