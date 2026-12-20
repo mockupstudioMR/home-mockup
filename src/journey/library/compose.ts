@@ -246,6 +246,12 @@ const MAX_SHIFT = 0.12;
  * pieces it hides no longer line up with it.
  */
 export const MAX_STRETCH = 0.25;
+/**
+ * Box-like pieces (bookcase, sideboard, TV unit, wardrobe, dining table, desk) fill their planned place: stretching a
+ * plain box barely shows, while kept in proportion such a piece can leave half its place empty (a typical-size sample
+ * in a longer or taller plan). Sofas, chairs, beds, lamps and plants keep their photo's proportions.
+ */
+export const FILLS_PLACE: ReadonlySet<string> = new Set(["shelf", "console", "media", "wardrobe", "dining", "desk"]);
 
 /** Fit keeping the photo's proportions within MAX_STRETCH, bottom-centred for floor contact. */
 export function proportionateBox(src: PxBox, target: PxBox, maxStretch = MAX_STRETCH): PxBox {
