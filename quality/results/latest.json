@@ -1,6 +1,6 @@
 {
  "date": "2026-12-21",
- "commit": "b95e9fa",
+ "commit": "62e0b3a",
  "score": 99.57305541979608,
  "metrics": {
   "wrongOwner": 0.9634338732993087,
@@ -455,16 +455,16 @@
   }
  ],
  "built": {
-  "score": 99.45043783920906,
+  "score": 99.6557458472684,
   "metrics": {
-   "wrongOwner": 1.532418490099824,
+   "wrongOwner": 0.7882419268322544,
    "orderInversion": 0,
    "overlapPieces": 0,
-   "overlapRoom": 0.21876921249259243,
-   "missing": 0.20115830530673898,
+   "overlapRoom": 0.0687770696373242,
+   "missing": 0.19187232967207335,
    "doubleCover": 0,
    "shadowOnFront": 0,
-   "compositeError": 1.1440687122073419
+   "compositeError": 1.1153511460898553
   },
   "walls": [
    {
@@ -472,16 +472,16 @@
     "wall": "A",
     "pieces": 5,
     "metrics": {
-     "wrongOwner": 0.5076838638858397,
+     "wrongOwner": 0.4665203073545554,
      "orderInversion": 0,
      "overlapPieces": 0,
      "overlapRoom": 0,
      "missing": 0.03145148608271741,
      "doubleCover": 0,
      "shadowOnFront": 0,
-     "compositeError": 1.3984491598012756
+     "compositeError": 1.3975816729446446
     },
-    "score": 99.72851639513601,
+    "score": 99.73889403295449,
     "worst": [
      "Coffee table (0.3%)",
      "Side table (0.2%)"
@@ -589,16 +589,16 @@
     "wall": "D",
     "pieces": 1,
     "metrics": {
-     "wrongOwner": 0.14382576535853708,
+     "wrongOwner": 0.11300595849599343,
      "orderInversion": 0,
      "overlapPieces": 0,
-     "overlapRoom": 0.08216926869350863,
+     "overlapRoom": 0.0821439572851422,
      "missing": 0,
      "doubleCover": 0,
      "shadowOnFront": 0,
-     "compositeError": 0.6544908877174092
+     "compositeError": 0.6532363246515827
     },
-    "score": 99.89037754301927,
+    "score": 99.89821048218234,
     "worst": [
      "Wardrobe (0.1%)"
     ]
@@ -627,20 +627,20 @@
     "wall": "B",
     "pieces": 6,
     "metrics": {
-     "wrongOwner": 2.1923193226489266,
+     "wrongOwner": 2.252797097066828,
      "orderInversion": 0,
      "overlapPieces": 0,
-     "overlapRoom": 0,
-     "missing": 0.49931129476584024,
+     "overlapRoom": 0.33799354739591336,
+     "missing": 0.4132231404958678,
      "doubleCover": 0,
      "shadowOnFront": 0,
-     "compositeError": 1.2086042010136644
+     "compositeError": 1.1982642195091247
     },
-    "score": 99.25616305502153,
+    "score": 99.2211914779684,
     "worst": [
      "Bookcase (1.8%)",
      "Dining chair (0.2%)",
-     "Dining table (0.1%)"
+     "Dining table (0.2%)"
     ]
    },
    {
@@ -688,16 +688,16 @@
     "wall": "A",
     "pieces": 4,
     "metrics": {
-     "wrongOwner": 0.6225598818191411,
+     "wrongOwner": 0.6331117442228553,
      "orderInversion": 0,
      "overlapPieces": 0,
-     "overlapRoom": 0,
+     "overlapRoom": 0.010616838305552606,
      "missing": 0.023282887077997673,
      "doubleCover": 0,
      "shadowOnFront": 0,
-     "compositeError": 1.2626584083313601
+     "compositeError": 1.263015813267351
     },
-    "score": 99.71460175565038,
+    "score": 99.7108663657253,
     "worst": [
      "Round coffee table (0.4%)",
      "Wingback armchair (0.2%)",
@@ -766,18 +766,18 @@
     "wall": "D",
     "pieces": 2,
     "metrics": {
-     "wrongOwner": 15.23076923076923,
+     "wrongOwner": 3.4358974358974357,
      "orderInversion": 0,
      "overlapPieces": 0,
-     "overlapRoom": 1.007705986959099,
-     "missing": 0.1182033096926714,
+     "overlapRoom": 0.835509138381201,
+     "missing": 0,
      "doubleCover": 0,
      "shadowOnFront": 0,
-     "compositeError": 0.7849312755054524
+     "compositeError": 0.4250634564148313
     },
-    "score": 95.99531346960734,
+    "score": 99.01496838154604,
     "worst": [
-     "Etagere shelf (14.7%)",
+     "Etagere shelf (3.0%)",
      "Olive tree plant (0.5%)"
     ]
    },
@@ -820,20 +820,20 @@
     "wall": "D",
     "pieces": 5,
     "metrics": {
-     "wrongOwner": 5.9445178335535,
+     "wrongOwner": 2.3513870541611626,
      "orderInversion": 0,
      "overlapPieces": 0,
-     "overlapRoom": 3.476215368531103,
+     "overlapRoom": 0,
      "missing": 0.6685432793807178,
      "doubleCover": 0,
      "shadowOnFront": 0,
-     "compositeError": 2.4021816860648753
+     "compositeError": 2.1866364593812504
     },
-    "score": 97.82574934424493,
+    "score": 99.09320809861448,
     "worst": [
-     "Dining chair (3.7%)",
      "Dining chair (1.2%)",
-     "Dining chair (1.0%)"
+     "Dining chair (1.0%)",
+     "Dining chair (0.1%)"
     ]
    },
    {
@@ -861,19 +861,19 @@
     "wall": "B",
     "pieces": 3,
     "metrics": {
-     "wrongOwner": 5.3285049146404555,
+     "wrongOwner": 4.3455768235902745,
      "orderInversion": 0,
      "overlapPieces": 0,
      "overlapRoom": 0,
      "missing": 2.888086642599278,
      "doubleCover": 0,
      "shadowOnFront": 0,
-     "compositeError": 1.577025192421465
+     "compositeError": 1.5327564101020075
     },
-    "score": 98.07695825570785,
+    "score": 98.32711715670234,
     "worst": [
      "Desk chair (3.7%)",
-     "Desk (1.6%)",
+     "Desk (0.6%)",
      "Floor lamp (0.1%)"
     ]
    },

@@ -1,4 +1,4 @@
-# Layer quality — 2026-12-21 (b95e9fa)
+# Layer quality — 2026-12-21 (62e0b3a)
 
 **Realistic score 99.4 / 100** (the library method, the default for walls, under real conditions; see below). Cut-out method: **99.6 / 100** over 22 walls (100 = perfect). Lower is better for every metric (%).
 
@@ -42,16 +42,16 @@
 
 Pictures: `quality/results/images/<room>-<wall>.png` — truth | rebuilt from the layers | problems (red: shows the wrong piece or the room; yellow: a piece's own pixels missing).
 
-## The "built" method (on trial): **99.5 / 100**
+## The "built" method (on trial): **99.7 / 100**
 
 The layers built up from the empty room one piece at a time (runner.ts `buildUp`): each piece's layer is what its edit added. Scored on its own, with its own baseline.
 
 | Metric | All walls |
 |---|---|
-| wrongOwner | 1.5 |
+| wrongOwner | 0.8 |
 | orderInversion | 0.0 |
 | overlapPieces | 0.0 |
-| overlapRoom | 0.2 |
+| overlapRoom | 0.1 |
 | missing | 0.2 |
 | doubleCover | 0.0 |
 | shadowOnFront | 0.0 |
@@ -59,10 +59,10 @@ The layers built up from the empty room one piece at a time (runner.ts `buildUp`
 
 | Room · wall | Score | Layers | wrongOwner | orderInversion | overlapPieces | overlapRoom | missing | doubleCover | shadowOnFront | compositeError | Most wrong pixels |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| corner · D | 96.0 | 2 | 15.2 | 0.0 | 0.0 | 1.0 | 0.1 | 0.0 | 0.0 | 0.8 | Etagere shelf (14.7%), Olive tree plant (0.5%) |
-| round-dining · D | 97.8 | 5 | 5.9 | 0.0 | 0.0 | 3.5 | 0.7 | 0.0 | 0.0 | 2.4 | Dining chair (3.7%), Dining chair (1.2%), Dining chair (1.0%) |
-| suite · B | 98.1 | 3 | 5.3 | 0.0 | 0.0 | 0.0 | 2.9 | 0.0 | 0.0 | 1.6 | Desk chair (3.7%), Desk (1.6%), Floor lamp (0.1%) |
-| living-dining · B | 99.3 | 6 | 2.2 | 0.0 | 0.0 | 0.0 | 0.5 | 0.0 | 0.0 | 1.2 | Bookcase (1.8%), Dining chair (0.2%), Dining table (0.1%) |
+| suite · B | 98.3 | 3 | 4.3 | 0.0 | 0.0 | 0.0 | 2.9 | 0.0 | 0.0 | 1.5 | Desk chair (3.7%), Desk (0.6%), Floor lamp (0.1%) |
+| corner · D | 99.0 | 2 | 3.4 | 0.0 | 0.0 | 0.8 | 0.0 | 0.0 | 0.0 | 0.4 | Etagere shelf (3.0%), Olive tree plant (0.5%) |
+| round-dining · D | 99.1 | 5 | 2.4 | 0.0 | 0.0 | 0.0 | 0.7 | 0.0 | 0.0 | 2.2 | Dining chair (1.2%), Dining chair (1.0%), Dining chair (0.1%) |
+| living-dining · B | 99.2 | 6 | 2.3 | 0.0 | 0.0 | 0.3 | 0.4 | 0.0 | 0.0 | 1.2 | Bookcase (1.8%), Dining chair (0.2%), Dining table (0.2%) |
 | bedroom · C | 99.6 | 2 | 0.7 | 0.0 | 0.0 | 0.0 | 0.1 | 0.0 | 0.0 | 1.9 | Desk chair (0.6%), Desk (0.1%) |
 | dining · B | 99.7 | 5 | 0.6 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 2.0 | Dining chair (0.3%), Dining chair (0.1%), Dining chair (0.1%) |
 | reference · A | 99.7 | 4 | 0.6 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 1.3 | Round coffee table (0.4%), Wingback armchair (0.2%), Wingback armchair (0.0%) |
