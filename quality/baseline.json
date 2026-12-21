@@ -1,6 +1,6 @@
 {
  "date": "2026-12-21",
- "commit": "b95e9fa",
+ "commit": "62e0b3a",
  "score": 99.57,
  "walls": {
   "living-A": 99.7,
@@ -27,29 +27,29 @@
   "suite-C": 99.99
  },
  "built": {
-  "score": 99.45,
+  "score": 99.66,
   "walls": {
-   "living-A": 99.73,
+   "living-A": 99.74,
    "living-C": 99.94,
    "dining-A": 99.78,
    "dining-B": 99.65,
    "bedroom-A": 99.84,
    "bedroom-C": 99.62,
-   "bedroom-D": 99.89,
+   "bedroom-D": 99.9,
    "living-dining-A": 99.8,
-   "living-dining-B": 99.26,
+   "living-dining-B": 99.22,
    "living-dining-C": 99.76,
    "shop-A": 99.85,
    "reference-A": 99.71,
    "terracotta-A": 99.84,
    "corner-A": 99.79,
    "corner-C": 99.94,
-   "corner-D": 96.0,
+   "corner-D": 99.01,
    "round-dining-B": 99.94,
    "round-dining-C": 99.94,
-   "round-dining-D": 97.83,
+   "round-dining-D": 99.09,
    "suite-A": 99.81,
-   "suite-B": 98.08,
+   "suite-B": 98.33,
    "suite-C": 99.94
   }
  },

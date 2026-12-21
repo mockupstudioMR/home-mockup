@@ -79,7 +79,7 @@ export function proPiece(photo: Rgba, plate: Rgba, mask: Float32Array, core: PxB
     const p = stack.pop()!, x = p % w, y = (p - x) / w;
     for (const q of [x > area.x0 ? p - 1 : -1, x < area.x1 - 1 ? p + 1 : -1, y > area.y0 ? p - w : -1, y < area.y1 - 1 ? p + w : -1]) if (q >= 0 && !keep[q] && m[q] >= 0.5) { keep[q] = 1; stack.push(q); }
   }
-  m = fillHoles(keep, w, area);
+  m = openRoomHoles(photo, plate, keep, fillHoles(keep, w, area), w, area);
   // closing only bridges hairline gaps: a bridged pixel where the photo still shows the empty room (unchanged, or
   // only evenly darkened by the piece's shadow) is a real gap (the wall seen between a sideboard and its plinth,
   // between slats), not the piece. Holes filled whole (a cushion in the wall's colour) stay.
@@ -277,6 +277,38 @@ function splitOverlap(photo: Rgba, m: Float32Array, others: Float32Array, w: num
   }
   return out;
 }
+
+/**
+ * Of the holes filled in a shape (`filled` over `m`), the ones that show the empty room are opened again: the wall
+ * seen through a chair's back or between a shelf's boards, which would travel with the piece as a block of the old
+ * wall. The room there is the empty room in one even light (the piece's shadow may fall on it): nearly every pixel of
+ * the hole within the noise of a redrawn picture, and their mean right on it. A cushion near the wall's colour keeps
+ * its place: it has its own shading, and its mean is off the wall's.
+ */
+function openRoomHoles(photo: Rgba, plate: Rgba, m: Float32Array, filled: Float32Array, w: number, area: PxBox): Float32Array {
+  const out = new Float32Array(filled), seen = new Uint8Array(m.length), a = photo.data, b = plate.data;
+  for (let y0 = area.y0; y0 < area.y1; y0++) for (let x0 = area.x0; x0 < area.x1; x0++) {
+    const p0 = y0 * w + x0;
+    if (seen[p0] || filled[p0] < 0.5 || m[p0] >= 0.5) continue;
+    const hole = [p0];
+    seen[p0] = 1;
+    for (let k = 0; k < hole.length; k++) {
+      const p = hole[k], x = p % w, y = (p - x) / w;
+      for (const q of [x > area.x0 ? p - 1 : -1, x < area.x1 - 1 ? p + 1 : -1, y > area.y0 ? p - w : -1, y < area.y1 - 1 ? p + w : -1]) if (q >= 0 && !seen[q] && filled[q] >= 0.5 && m[q] < 0.5) { seen[q] = 1; hole.push(q); }
+    }
+    if (hole.length < 9) continue; // a pinprick: the piece
+    let same = 0;
+    const lean = [0, 0, 0];
+    for (const p of hole) {
+      if (sameAsRoom(photo, plate, p) || shaded(photo, plate, p) <= SHADED_ROOM) same++;
+      const i = p * 4, bb = b[i] * b[i] + b[i + 1] * b[i + 1] + b[i + 2] * b[i + 2], k = bb ? Math.min(1, (a[i] * b[i] + a[i + 1] * b[i + 1] + a[i + 2] * b[i + 2]) / bb) : 1;
+      for (let c = 0; c < 3; c++) lean[c] += a[i + c] - k * b[i + c];
+    }
+    if (same >= 0.9 * hole.length && Math.max(...lean.map((v) => Math.abs(v / hole.length))) <= HOLE_LEAN) for (const p of hole) out[p] = 0;
+  }
+  return out;
+}
+const HOLE_LEAN = 3;
 
 /** Fill the holes of a shape (a cushion the colour of the wall): whatever the outside can't reach is inside. */
 function fillHoles(m: Float32Array, w: number, area: PxBox): Float32Array {
@@ -550,10 +582,13 @@ export function addedByEdit(before: Rgba, after: Rgba, region: Float32Array, are
     }
     out[p] = 1;
   }
+  // a cast shadow is soft: a line up to 3 px wide, much darker than the room on both sides of it, is a thin dark part
+  // (a shelf's posts and boards, a chair's legs), whatever its hue
+  thinDarkParts(after, before, out, shade, area);
   const R = 3;
   for (let y = area.y0; y < area.y1; y++) for (let x = area.x0; x < area.x1; x++) {
     const p = y * w + x;
-    if (!shade[p]) continue;
+    if (!shade[p] || out[p]) continue;
     const sum = [0, 0, 0];
     let n = 0;
     for (let yy = Math.max(area.y0, y - R); yy < Math.min(area.y1, y + R + 1); yy++) for (let xx = Math.max(area.x0, x - R); xx < Math.min(area.x1, x + R + 1); xx++) {
@@ -586,6 +621,47 @@ export function addedByEdit(before: Rgba, after: Rgba, region: Float32Array, are
   return out;
 }
 const HUE_LEAN = 6;
+/** A thin line at most this bright against the room, with this much more light on both sides, is no shadow. */
+const THIN_DARK = 0.65, THIN_STEP = 0.25;
+
+/**
+ * Thin dark parts of a piece among what looks like its shadow (`shade`), added to what was found of it (`out`): lines
+ * up to 3 px wide with the lit room (not another part of the piece: between those a sliver of shaded floor is dark
+ * too) on both sides. Upright lines first; a level one only where it runs into the piece at both ends, as a shelf's
+ * board does between its posts: the contact shadow under a cabinet's foot is a thin dark line too, but it ends on the
+ * open floor.
+ */
+function thinDarkParts(after: Rgba, before: Rgba, out: Float32Array, shade: Uint8Array, area: PxBox) {
+  const w = after.width, dark = (p: number) => lum(after, p * 4) / Math.max(1, lum(before, p * 4));
+  const line = (found: Float32Array, x: number, y: number, dx: number, dy: number) => {
+    const k = dark(y * w + x);
+    if (k > THIN_DARK) return false;
+    const lit = (s: number) => {
+      for (let t = 1; t <= 3; t++) {
+        const xx = x + dx * t * s, yy = y + dy * t * s, q = yy * w + xx;
+        if (xx < area.x0 || xx >= area.x1 || yy < area.y0 || yy >= area.y1 || found[q]) return 0;
+        if (dark(q) >= k + THIN_STEP) return t;
+      }
+      return 0;
+    };
+    const u = lit(1), v = u && lit(-1);
+    return !!u && !!v && u + v <= 4;
+  };
+  for (const level of [false, true]) {
+    const found = Float32Array.from(out);
+    for (let y = area.y0; y < area.y1; y++) for (let x = area.x0; x < area.x1; x++) {
+      const p = y * w + x;
+      if (!shade[p] || found[p] || !line(found, x, y, level ? 0 : 1, level ? 1 : 0)) continue;
+      if (level) {
+        // the piece at that end, or a post crossing it (found above or below: beside it the board itself is dark)
+        const piece = (q: number) => !!found[q] || (y > area.y0 && !!found[q - w]) || (y < area.y1 - 1 && !!found[q + w]);
+        const meets = (s: number) => { for (let q = x; q >= area.x0 && q < area.x1; q += s) { if (piece(y * w + q)) return true; if (!shade[y * w + q]) return false; } return false; };
+        if (!meets(-1) || !meets(1)) continue;
+      }
+      out[p] = 1;
+    }
+  }
+}
 
 /** `before` with `after` copied in where `region` (0–1) is set: one more piece in the picture, the rest untouched. */
 export function pasteRegion(before: Rgba, after: Rgba, region: Float32Array): Rgba {
