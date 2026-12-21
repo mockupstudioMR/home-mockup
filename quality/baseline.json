@@ -1,7 +1,7 @@
 {
- "date": "2026-12-10",
- "commit": "dacb1a5",
- "score": 99.68,
+ "date": "2026-12-21",
+ "commit": "b95e9fa",
+ "score": 99.57,
  "walls": {
   "living-A": 99.7,
   "living-C": 99.95,
@@ -15,10 +15,19 @@
   "living-dining-C": 99.67,
   "shop-A": 99.9,
   "reference-A": 99.74,
-  "terracotta-A": 99.87
+  "terracotta-A": 99.87,
+  "corner-A": 99.89,
+  "corner-C": 99.93,
+  "corner-D": 98.09,
+  "round-dining-B": 100.0,
+  "round-dining-C": 99.95,
+  "round-dining-D": 98.07,
+  "suite-A": 99.86,
+  "suite-B": 98.93,
+  "suite-C": 99.99
  },
  "built": {
-  "score": 99.74,
+  "score": 99.45,
   "walls": {
    "living-A": 99.73,
    "living-C": 99.94,
@@ -32,11 +41,20 @@
    "living-dining-C": 99.76,
    "shop-A": 99.85,
    "reference-A": 99.71,
-   "terracotta-A": 99.84
+   "terracotta-A": 99.84,
+   "corner-A": 99.79,
+   "corner-C": 99.94,
+   "corner-D": 96.0,
+   "round-dining-B": 99.94,
+   "round-dining-C": 99.94,
+   "round-dining-D": 97.83,
+   "suite-A": 99.81,
+   "suite-B": 98.08,
+   "suite-C": 99.94
   }
  },
  "library": {
-  "score": 99.43,
+  "score": 99.32,
   "walls": {
    "living-A": 99.59,
    "living-C": 99.59,
@@ -50,11 +68,20 @@
    "living-dining-C": 99.58,
    "shop-A": 99.82,
    "reference-A": 99.7,
-   "terracotta-A": 99.56
+   "terracotta-A": 99.56,
+   "corner-A": 97.52,
+   "corner-C": 99.6,
+   "corner-D": 98.44,
+   "round-dining-B": 99.59,
+   "round-dining-C": 99.58,
+   "round-dining-D": 98.68,
+   "suite-A": 99.69,
+   "suite-B": 99.66,
+   "suite-C": 99.55
   }
  },
  "realistic": {
-  "score": 99.57,
+  "score": 99.35,
   "walls": {
    "living-A": 99.47,
    "living-C": 99.84,
@@ -68,7 +95,16 @@
    "living-dining-C": 99.73,
    "shop-A": 99.66,
    "reference-A": 99.57,
-   "terracotta-A": 99.47
+   "terracotta-A": 99.47,
+   "corner-A": 97.29,
+   "corner-C": 99.84,
+   "corner-D": 97.42,
+   "round-dining-B": 99.71,
+   "round-dining-C": 99.8,
+   "round-dining-D": 98.35,
+   "suite-A": 99.69,
+   "suite-B": 99.33,
+   "suite-C": 99.87
   }
  }
 }

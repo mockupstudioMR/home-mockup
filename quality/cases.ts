@@ -120,4 +120,39 @@ export const CASES = [
     { name: "Blush", hex: "#B97C7C", use: "Rug" },
     { name: "Travertine", hex: "#E8E2D6", use: "Coffee table" },
   ]),
+  // Until 21 Dec 2026 no room's pieces carried `facing`, though every layout the app makes does (arrange.ts): chairs
+  // face their table, storage and desks face the room. These three do, so pieces are seen from the sides real walls see.
+  // A corner sofa with a round table (a square footprint, unlike the library's longer sample) and a pouf in front of
+  // its chaise, a chair side-on; on the side wall an open étagère (thin posts, wall seen between the shelves), a tree
+  room("corner", 5, 5, [
+    { label: "L-shape sofa", kind: "sofa", x: 20, y: 1, w: 56, h: 32, facing: "down", group: "living-lounge" },
+    { label: "Round coffee table", kind: "table", x: 36, y: 24, w: 18, h: 18, group: "living-lounge" },
+    { label: "Armchair", kind: "chair", x: 80, y: 32, w: 16, h: 16, facing: "left", group: "living-lounge" },
+    { label: "Pouf", kind: "bench", x: 60, y: 42, w: 11, h: 11, group: "living-lounge" },
+    { label: "Etagere shelf", kind: "storage", x: 1, y: 40, w: 7, h: 20, facing: "right" },
+    { label: "Olive tree plant", kind: "other", x: 1, y: 63, w: 10, h: 10 },
+    { label: "Sideboard", kind: "storage", x: 30, y: 90, w: 38, h: 9, facing: "up" },
+  ]),
+  // chairs on every side of a round table, each facing it: seen from the back, the front and both sides, the wall and
+  // the floor seen through their backs and legs
+  room("round-dining", 4.4, 4.6, [
+    { label: "Round dining table", kind: "dining table", x: 35, y: 35, w: 28, h: 27 },
+    { label: "Dining chair", kind: "dining chair", x: 44, y: 24, w: 11, h: 11, facing: "down" },
+    { label: "Dining chair", kind: "dining chair", x: 44, y: 62, w: 11, h: 11, facing: "up" },
+    { label: "Dining chair", kind: "dining chair", x: 23, y: 43, w: 11, h: 11, facing: "right" },
+    { label: "Dining chair", kind: "dining chair", x: 64, y: 43, w: 11, h: 11, facing: "left" },
+    { label: "Bookcase", kind: "storage", x: 92, y: 60, w: 7, h: 26, facing: "left" },
+    { label: "Console", kind: "storage", x: 30, y: 91, w: 26, h: 8, facing: "up" },
+  ]),
+  // a bench at the bed's foot, a chair with its back to us tucked under a desk on the side wall, a lamp beside it
+  room("suite", 4.4, 5, [
+    { label: "Bed", kind: "bed", x: 30, y: 1, w: 38, h: 42, facing: "down" },
+    { label: "Nightstand", kind: "table", x: 19, y: 1, w: 10, h: 9 },
+    { label: "Nightstand", kind: "table", x: 69, y: 1, w: 10, h: 9 },
+    { label: "Bench", kind: "bench", x: 34, y: 44, w: 30, h: 8, facing: "down" },
+    { label: "Desk", kind: "desk", x: 88, y: 50, w: 12, h: 28, facing: "left" },
+    { label: "Desk chair", kind: "desk chair", x: 78, y: 58, w: 11, h: 11, facing: "right" },
+    { label: "Floor lamp", kind: "other", x: 90, y: 82, w: 8, h: 8 },
+    { label: "Wardrobe", kind: "storage", x: 20, y: 88, w: 50, h: 12, facing: "up" },
+  ]),
 ];
