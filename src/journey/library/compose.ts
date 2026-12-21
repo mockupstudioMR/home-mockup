@@ -623,6 +623,9 @@ export function castShadow(alpha: Float32Array, W: number, H: number, kind: "sta
  * every other piece (a shadow is cast on the floor, never across a piece). Only inside `within` (the piece's own
  * whole 3D outline, Guide.alone): there another piece showing must stand in front of it. Outside it (an alternative
  * of another shape, a real product wider than its sketch) the piece shown is behind, and the drawing order decides.
+ * `drawn` (0–1, optional): where the pieces in front are really drawn. A piece kept in its photo's proportions doesn't
+ * fill its 3D place (a round coffee table made from a longer sample); giving up pixels there cut a hole in the sofa
+ * behind it, the floor and wall showing through. Without it, the 3D place counts as drawn.
  * `standing(id)`: ids that are pieces (not walls, floor or rugs).
  */
 export function keepOffOthers(
@@ -631,6 +634,7 @@ export function keepOffOthers(
   self: string,
   standing: (id: string) => boolean,
   within?: ArrayLike<number>,
+  drawn?: ArrayLike<number>,
 ): { colour: Rgba; alpha: Float32Array; shadow: Rgba } {
   const alpha = new Float32Array(piece.alpha), colour: Rgba = { ...piece.colour, data: new Uint8ClampedArray(piece.colour.data) }, shadow: Rgba = { ...piece.shadow, data: new Uint8ClampedArray(piece.shadow.data) };
   const other = ids.keys.map((k) => k !== self && standing(k));
@@ -642,7 +646,7 @@ export function keepOffOthers(
     // just outside its own outline (1 px: where a stretched picture's edge rounds past the 3D outline) it is that
     // rounding, not more of the piece, so the piece there is dropped too
     const rim = !!within && !within[p] && ((x > 0 && within[p - 1]) || (x < W - 1 && within[p + 1]) || within[p - W] || within[p + W]);
-    if (alpha[p] >= 0.5 && (!within || within[p] || rim)) { alpha[p] = 0; colour.data[i] = colour.data[i + 1] = colour.data[i + 2] = 0; }
+    if (alpha[p] >= 0.5 && (!within || within[p] || rim) && (!drawn || drawn[p] >= 0.5)) { alpha[p] = 0; colour.data[i] = colour.data[i + 1] = colour.data[i + 2] = 0; }
     // its cast shadow never falls across another piece; but where the piece keeps its own pixels (outside its 3D
     // outline: a real piece taller or wider than its sketch) its shadow image stays black, or lighten would mix it
     // with whatever is drawn under it (the piece behind, the wall: a patchy, see-through piece)

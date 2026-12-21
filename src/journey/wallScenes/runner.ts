@@ -586,6 +586,8 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
     // the materials' real textures (public/materials, CC0 scans), laid on each piece at their real size (step 6)
     const detailMaps = await loadDetailMaps((f) => asset(`/${f}`)).catch(() => undefined);
     const isStanding = (id: string) => pieceModels.get(id)?.category !== undefined && pieceModels.get(id)!.category !== "rug";
+    // per piece, where the pieces in front of it are really drawn: made nearest first, so each one is known
+    const inFront = new Map<string, Uint8Array>();
     const make = async (it: WallItem, o: LibOption): Promise<ProPiece> => {
       // a shop product's piece is the product itself: placed and shadowed the same way, never recoloured
       const url = o.product ? o.product.pieceUrl : lib.get(keyOf(o.key))!.pieceUrl;
@@ -620,7 +622,7 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
         light: { normals: guide.normals, light: guide.light, tint: guide.lightTint, materials: guide.materials, positions: guide.positions, detail: detailMaps, floor: [1, 3, 5].map((i) => parseInt(m.surfaces.floor.slice(i, i + 2), 16)) as [number, number, number], studio: o.flip ? [-LIB_LIGHT[0], LIB_LIGHT[1], LIB_LIGHT[2]] : LIB_LIGHT, level: (a) => lightAt(a) * (guide.lightLevel ?? 1), sun: flat ? sunRoom ?? undefined : sunOnPieces ?? undefined, flat, finish: true },
         roomShadows: [shadows3d.get(it.id), sunShadows?.get(it.id)],
         othersShadows: [...shadows3d.entries(), ...(sunShadows ? [...sunShadows.entries()] : [])].filter(([id]) => id !== it.id).map(([, v]) => v),
-        order: gi && !flat ? { ids: gi, id: it.id, isStanding, own: outline } : undefined,
+        order: gi && !flat ? { ids: gi, id: it.id, isStanding, own: outline, drawn: inFront.get(it.id) } : undefined,
         edges: gi ? (q) => { const k = gi.data[q]; return !!k && gi.keys[k - 1] !== it.id && isStanding(gi.keys[k - 1]); } : true,
       });
       let n = 0, x0 = W, y0 = H, x1 = 0, y1 = 0, black = 0;
@@ -639,9 +641,11 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
     for (const [id, opts] of choice) sources.set(id, opts.map(sourceOf));
     const mains = new Map<string, Added>();
     let photo = plate;
-    for (const [k, it] of order.entries()) {
+    const made = new Map<string, ProPiece>(), drawn = new Uint8Array(W * H);
+    for (const [k, it] of [...order].reverse().entries()) {
       report({ wall, step: `Placing ${it.title.toLowerCase()} (${k + 1} of ${order.length})`, done, total });
       let piece: ProPiece;
+      inFront.set(it.id, Uint8Array.from(drawn));
       try { piece = await make(it, choice.get(it.id)![0]); } catch (e) {
         if (stopped()) throw e;
         // left out (listed under the wall) rather than drawn broken or failing the whole wall
@@ -650,6 +654,12 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
         if (i >= 0) items.splice(i, 1);
         continue;
       }
+      made.set(it.id, piece);
+      if (isStanding(it.id)) for (let q = 0; q < drawn.length; q++) if (piece.alpha[q] >= 0.5) drawn[q] = 1;
+    }
+    for (const it of order) {
+      const piece = made.get(it.id);
+      if (!piece) continue;
       photo = drawPro(photo, piece);
       mains.set(it.id, { px: photo, piece });
     }

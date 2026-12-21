@@ -147,9 +147,9 @@ export function step5Shadows(alpha: Float32Array, W: number, H: number, flat: bo
   return sh;
 }
 
-export type OrderInput = { ids: { data: Uint16Array; keys: string[] }; id: string; isStanding: (id: string) => boolean; own?: Uint8Array };
+export type OrderInput = { ids: { data: Uint16Array; keys: string[] }; id: string; isStanding: (id: string) => boolean; own?: Uint8Array; /** Where the pieces in front of it are really drawn (their placed pictures). */ drawn?: ArrayLike<number> };
 /** Step 4 (order): kept off the pieces in front of it, as the 3D room shows them, inside its own whole outline. */
-export const step4Order = (layer: Layer, o: OrderInput) => keepOffOthers(layer, o.ids, o.id, o.isStanding, o.own);
+export const step4Order = (layer: Layer, o: OrderInput) => keepOffOthers(layer, o.ids, o.id, o.isStanding, o.own, o.drawn);
 
 /** Step 4 (edges): soft edges against the room, never against another piece. */
 export const step4Edges = (layer: Layer, others?: (p: number) => boolean) => featherEdge(layer, others);

@@ -260,7 +260,9 @@ export function benchWall(s: JourneyState, roomName: string, wall: Wall, keepIma
     // runner.ts's fromTheLibrary: every piece a ready-made piece (here the piece rendered alone at this camera, whole),
     // its opaque box stretched to the piece's 3D box (placePiece), its shadow from its outline (castShadow)
     const picked = new Set(WALLS.flatMap((w) => s.walls?.[w]?.items ?? []).filter((it) => it.ref && it.choice?.productId).map((it) => it.ref!));
-    for (const q of pieces) {
+    // nearest first, each piece knowing where the ones in front of it are really drawn (runner.ts)
+    const drawn = new Float32Array(W * H);
+    for (const q of [...pieces].sort((a, b) => zOf(b.id) - zOf(a.id))) {
       // the ready-made piece: the library's sample piece of its kind and style at its typical size (reference.ts's
       // sketch, which the AI makes real), or for a picked shop product the sketch at the room piece's own size
       // (productPieces.ts's makeProductPiece); seen by the library camera, in this piece's colours
@@ -295,9 +297,10 @@ export function benchWall(s: JourneyState, roomName: string, wall: Wall, keepIma
       const kept = pieceLayer({
         src: asset, target: exactBox((obj && outlineBox(obj, camera)) || q.box, W, H), W, H, outline: within, fill: FILLS_PLACE.has(q.category),
         light: real ? { normals: tPhoto.normal, light: roomCam, studio: LIB_LIGHT } : undefined,
-        order: { ids: idsOf, id: q.id, isStanding: (id) => standing.some((p) => p.id === id), own: within },
+        order: { ids: idsOf, id: q.id, isStanding: (id) => standing.some((p) => p.id === id), own: within, drawn: Float32Array.from(drawn) },
       });
       layers.push(asLayer(q, kept));
+      for (let p = 0; p < drawn.length; p++) if (kept.alpha[p] >= 0.5) drawn[p] = 1;
     }
   } else if (method === "built") {
     // runner.ts's buildUp: the empty room, then every piece added back to front by an edit limited to its 3D
