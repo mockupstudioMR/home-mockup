@@ -14,9 +14,35 @@ import type { WallItem } from "../wallScenes/items";
 import type { ShowroomModel } from "../showroom3d/model";
 import { LIBRARY } from "../showroom3d/library";
 import type { Wall } from "../state";
-import { keyFor, keyOf, type LibAsset, type LibKey } from "./pieceLibrary";
+import { LIB_CATEGORIES, keyFor, keyOf, rotForView, type LibAsset, type LibKey, type View } from "./pieceLibrary";
 import { RECOLOURED } from "./compose";
 import type { ProductPiece } from "./productPieces";
+
+/**
+ * The room as a library wall draws it: every library piece turned to exactly the view its picture shows (front, left
+ * side, right side or back), never at an angle between them. The library's pictures are made straight on from those
+ * four sides only, so a piece standing at an angle (an armchair turned towards the sofa) had its straight picture
+ * stretched and warped onto a turned 3D outline: tilted, skewed pieces with their shadow and the pieces round them
+ * cut to the wrong shape. Turned here, the 3D room the wall is made from (outlines, order, shadows, light) has each
+ * piece as its picture has it. A side the library hasn't made yet (nor the other side, mirrored) is drawn by the
+ * piece's front, so the piece is turned to face front. Rugs keep their place. Pieces already square to the wall are
+ * left exactly as they are.
+ */
+export function strictViews<M extends Pick<ShowroomModel, "pieces">>(m: M, wall: Wall, lib: Map<string, LibAsset>): M {
+  const has = (category: string, v: number) => [...lib.values()].some((a) => a.key.category === category && a.key.view === v);
+  let changed = false;
+  const pieces = m.pieces.map((p) => {
+    if (p.category === "rug" || !LIB_CATEGORIES.includes(p.category)) return p;
+    const want = keyFor(p, wall);
+    const mirror = want.view === 90 ? 270 : want.view === 270 ? 90 : -1;
+    const view: View = has(want.category, want.view) || (mirror >= 0 && has(want.category, mirror)) ? want.view : 0;
+    const rot = rotForView(p.rot, wall, view);
+    if (rot === p.rot) return p;
+    changed = true;
+    return { ...p, rot };
+  });
+  return changed ? { ...m, pieces } : m;
+}
 
 /** One option for a piece: a library piece in a colour, or a shop product's own piece (never recoloured). */
 export type LibOption = { key: LibKey; colour: string; product?: ProductPiece; /** Drawn mirrored: its other side, for the side the wall sees (left ↔ right). */ flip?: boolean };

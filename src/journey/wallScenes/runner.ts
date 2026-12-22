@@ -19,7 +19,7 @@ import { LIB_CAMERA, LIB_LIGHT, keyFor, keyOf, libraryStamp, type LibAsset, type
 import { loadLibrary } from "../library/loadLibrary";
 import { FILLS_PLACE, RECOLOURED, cleanPiece, matteToSketch, exactBox, keepOffOthers, photoFinish, placePiece, recolour } from "../library/compose";
 import { referenceBox, referenceSilhouette } from "../library/reference";
-import { libraryChoices, type LibOption } from "../library/choose";
+import { libraryChoices, strictViews, type LibOption } from "../library/choose";
 import { pickedProducts, productPiecesFor } from "../library/productPieces";
 import { LIBRARY } from "../showroom3d/library";
 import { editMaskFrom, segmentPhoto } from "./segment";
@@ -93,7 +93,7 @@ export function whiteFirst(item: WallItem, own: string): WallItem {
   if (!white) alts.unshift({ name: item.mainName, paint: own, target: `the whole wall painted ${item.mainName.toLowerCase()} in smooth flat matt paint` });
   return { ...item, mainName: white?.name ?? "Plain white", alts };
 }
-const PICTURE_VERSION = 22; // 20: thin legs and rockers kept (cleanEdge); 21: camera angle per layout box; 22: every layer fix since 2 Dec (3D sketch no longer drawn onto pieces, box-like pieces fill their place, glass see-through), walls shown outdated, remade only when the person asks. Walls made after 2026-12-02 have every layer on black and the floor as its own layer; older walls keep theirs until made again
+const PICTURE_VERSION = 23; // 23: library pieces drawn only in their pictures' straight views (strictViews), never at an angle; 20: thin legs and rockers kept (cleanEdge); 21: camera angle per layout box; 22: every layer fix since 2 Dec (3D sketch no longer drawn onto pieces, box-like pieces fill their place, glass see-through), walls shown outdated, remade only when the person asks. Walls made after 2026-12-02 have every layer on black and the floor as its own layer; older walls keep theirs until made again
 
 const previewImage = (s: JourneyState) => s.preview?.versions[s.preview.current]?.image;
 
@@ -306,6 +306,12 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
   // with floor in front) for seating, a coffee table, a bed or a dining set, so every piece shows whole
   // the piece library's pictures all use its one fixed camera (pieces made once fit every wall)
   const fromLibrary = method === "library" && wall !== "room";
+  // a library wall draws every piece in one of its pictures' straight views (front, a side, its back), never at an
+  // angle in between: the whole wall (outlines, order, shadows, light) is made from the room turned that way
+  // (the room as planned, `planned`, still says which library pictures the wall needs: libraryStamp is compared
+  // with the planned room later)
+  const planned = m;
+  if (fromLibrary) m = strictViews(m, wall as Wall, await loadLibrary(true));
   const floorM = wall === "room" ? 0 : fromLibrary ? Math.max(1.2, floorDepthFor(m, wall)) : floorDepthFor(m, wall);
   const pitch = wall === "room" ? 0 : fromLibrary ? (LIB_CAMERA.pitchDeg * Math.PI) / 180 : pitchFor(m, wall);
   const ext = wall === "room" ? { w: 16, h: 9 } : wallViewExtent(m.room, wall, floorM, pitch);
@@ -556,8 +562,8 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
   /** The "library" method (see Method): the empty room, then every piece from the piece library, no AI per piece. */
   async function fromTheLibrary(): Promise<Built> {
     const W = canvas.width, H = canvas.height;
-    const lib = await loadLibrary(true);
-    libStamp = libraryStamp(m, wall as Wall, (p) => seenOn(p, wall), lib);
+    const lib = await loadLibrary();
+    libStamp = libraryStamp(planned, wall as Wall, (p) => seenOn(p, wall), lib);
     // only the library's pieces, resized and recoloured: a kind with no approved piece yet, and what hangs on the
     // wall, is left out (libraryChoices), never made by the AI
     const pieceModels = new Map(m.pieces.map((p) => [p.id, p]));
