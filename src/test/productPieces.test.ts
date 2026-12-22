@@ -14,7 +14,7 @@ vi.mock("@/lib/invokeAi", () => ({ invokeAi: (...a: unknown[]) => invokeAi(...a)
 vi.mock("@/journey/library/reference", () => ({ renderReference: vi.fn(async () => ({ image: "data:image/png;base64,AAAA", box: { x0: 0, y0: 0, x1: 1, y1: 1 } })) }));
 
 const { libraryChoices } = await import("@/journey/library/choose");
-const { parseProductKey, pickedProducts, productKeyOf, productPiecesFor } = await import("@/journey/library/productPieces");
+const { WAITING, parseProductKey, pickedProducts, productKeyOf, productPiecesFor } = await import("@/journey/library/productPieces");
 const { keyOf } = await import("@/journey/library/pieceLibrary");
 
 const P1 = "11111111-1111-1111-1111-111111111111", P2 = "22222222-2222-2222-2222-222222222222";
@@ -53,15 +53,22 @@ describe("making the pieces of a wall's picked products", () => {
     expect(r.failed).toEqual([]);
   });
   it("asks first without a sketch (a piece made already costs nothing), draws the sketch only when asked to", async () => {
-    invokeAi.mockResolvedValueOnce({ data: { asset: { pieceUrl: pub("own/piece.png"), referenceUrl: pub("own/sketch.png") } }, error: null });
+    invokeAi.mockResolvedValueOnce({ data: { asset: { pieceUrl: pub("own/piece.png"), referenceUrl: pub("own/sketch.png"), shared: true } }, error: null });
     const r = await productPiecesFor(new Map([["lay-0", { productId: P1, name: "Velluto" }]]), keyFor, size);
     expect(invokeAi).toHaveBeenCalledTimes(1);
     expect(invokeAi.mock.calls[0][1].body).toEqual({ productId: P1, category: "sofa", view: 0 });
     expect(r.pieces.get("lay-0")?.pieceUrl).toBe("signed:own/piece.png");
   });
+  it("never puts a piece on the wall before an admin approved it, not even for the person who picked it", async () => {
+    invokeAi.mockResolvedValueOnce({ data: { asset: { pieceUrl: pub("own/piece.png"), referenceUrl: pub("own/sketch.png"), shared: false }, made: true }, error: null });
+    const r = await productPiecesFor(new Map([["lay-0", { productId: P1, name: "Velluto" }]]), keyFor, size);
+    expect(r.pieces.size).toBe(0);
+    // not permanent: once approved, making the wall again shows it
+    expect(r.failed).toEqual([{ name: "Velluto", reason: WAITING }]);
+  });
   it("makes a missing one from the 3D sketch at the piece's size, and stops after an answer that would repeat", async () => {
     invokeAi.mockResolvedValueOnce({ data: { needsSketch: true }, error: null });
-    invokeAi.mockResolvedValueOnce({ data: { asset: { pieceUrl: pub("b/piece.png"), referenceUrl: pub("b/sketch.png") } }, error: null });
+    invokeAi.mockResolvedValueOnce({ data: { asset: { pieceUrl: pub("b/piece.png"), referenceUrl: pub("b/sketch.png"), shared: true } }, error: null });
     invokeAi.mockResolvedValueOnce({ data: { needsSketch: true }, error: null });
     invokeAi.mockResolvedValueOnce({ data: null, error: new Error("The AI account is out of credits.") });
     const picked = new Map([["lay-0", { productId: P1, name: "Velluto" }], ["lay-1", { productId: P2, name: "Arco lamp" }], ["lay-2", { productId: P2, name: "Not on this wall" }]]);

@@ -1,4 +1,4 @@
-# Layer quality — 2026-12-22 (d4aee9a)
+# Layer quality — 2026-12-22 (0624cd7)
 
 **Realistic score 99.4 / 100** (the library method, the default for walls, under real conditions; see below). Cut-out method: **99.6 / 100** over 22 walls (100 = perfect). Lower is better for every metric (%).
 
@@ -167,3 +167,11 @@ The library method at twice the size, the room lit by the 3D room's own daylight
 | suite · C | 99.9 | 1 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 1.3 | Wardrobe (0.0%) |
 
 Pictures: `quality/results/images/realistic/<room>-<wall>.png`.
+
+## Walls the app wouldn't show: **3 of 22**
+
+The placement check every library wall gets before it is shown (placementCheck.ts), on the realistic walls. A yes or no beside the score: one piece that doesn't sit right stops its wall, however high the average.
+
+- bedroom · D (score 99.7): wardrobe doors: it is stretched 185% out of its own proportions
+- living-dining · B (score 99.6): shelf grid: it is stretched 339% out of its own proportions
+- corner · A (score 97.3): table round: it fills only 68% of its place, so the floor shows through what stands behind it; bench pouf: it fills only 62% of its place, so the floor shows through what stands behind it

@@ -17,7 +17,7 @@ import { buildModel, seenOn, type ShowroomModel } from "../showroom3d/model";
 import { addedByEdit, blackOut, drawPro, flatIntrusion, growByColours, layerOnBlack, notPieceMask, onBlack, pasteRegion, proPiece, type ProPiece } from "./proLayers";
 import { LIB_CAMERA, LIB_LIGHT, keyFor, keyOf, type LibKey } from "../library/pieceLibrary";
 import { loadLibrary } from "../library/loadLibrary";
-import { FILLS_PLACE, RECOLOURED, cleanPiece, matteToSketch, exactBox, keepOffOthers, photoFinish, placePiece, recolour } from "../library/compose";
+import { FILLS_PLACE, RECOLOURED, cleanPiece, coreBox, matteToSketch, exactBox, keepOffOthers, photoFinish, placePiece, recolour } from "../library/compose";
 import { referenceBox, referenceSilhouette } from "../library/reference";
 import { libraryChoices, type LibOption } from "../library/choose";
 import { pickedProducts, productPiecesFor } from "../library/productPieces";
@@ -30,6 +30,7 @@ import { layerFacts } from "./layerFacts";
 import { asset } from "@/lib/asset";
 import { loadDetailMaps } from "../library/materials";
 import { LAYER_ALGORITHM, pieceLayer } from "./layerAlgorithm";
+import { PlacementError, checkPlacement } from "./placementCheck";
 import { isCustomLight, softSun } from "../showroom3d/roomLight";
 import { strayThings, type Stray } from "./strays";
 import { floorLineOf, moveFloorLine } from "./align";
@@ -290,6 +291,13 @@ export type WallTimings = { totalS: number; aiS: number; aiCalls: number; files:
  */
 export type Method = "taken-apart" | "built" | "library";
 export const DEFAULT_METHOD: Method = "library";
+/**
+ * Walls are built only from the approved piece library (Monica, 22 Dec 2026). The other two methods draw pieces with the
+ * image AI, so they stay in the code for tests only, and the whole-room picture, which can't use library pieces yet, is
+ * neither made nor shown. Turn it on again when it is built from the library.
+ */
+export const LIBRARY_ONLY = true;
+export const WHOLE_ROOM_PICTURE = false;
 
 async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p: Progress) => void, stopped: () => boolean, method: Method = DEFAULT_METHOD): Promise<WallScene> {
   const key = wallKey(s, m, wall);
@@ -583,6 +591,8 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
       return (n ? Math.min(1.1, Math.max(0.85, sum / n / lightMid)) : 1) * exposure;
     };
     const piecePx = new Map<string, Rgba>();
+    // the row where the wall meets the floor, for the placement check
+    const floorBox = guide.boxes.floor as PctBox | undefined, floorTop = floorBox ? Math.round((floorBox[1] / 100) * H) : 0;
     // the materials' real textures (public/materials, CC0 scans), laid on each piece at their real size (step 6)
     const detailMaps = await loadDetailMaps((f) => asset(`/${f}`)).catch(() => undefined);
     const isStanding = (id: string) => pieceModels.get(id)?.category !== undefined && pieceModels.get(id)!.category !== "rug";
@@ -614,7 +624,7 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
       const flat = p.category === "rug";
       const gi = guide.ids;
       const outline = guide.alone?.[it.id];
-      const { alpha, colour, shadow } = pieceLayer({
+      const { alpha, colour, shadow, placed: whole } = pieceLayer({
         src, target, W, H, flip: !!o.flip, outline, flat, fill: FILLS_PLACE.has(p.category),
         colourTo: o.product || !RECOLOURED.has(p.category) ? null : o.colour,
         light: { normals: guide.normals, light: guide.light, tint: guide.lightTint, materials: guide.materials, positions: guide.positions, detail: detailMaps, floor: [1, 3, 5].map((i) => parseInt(m.surfaces.floor.slice(i, i + 2), 16)) as [number, number, number], studio: o.flip ? [-LIB_LIGHT[0], LIB_LIGHT[1], LIB_LIGHT[2]] : LIB_LIGHT, level: (a) => lightAt(a) * (guide.lightLevel ?? 1), sun: flat ? sunRoom ?? undefined : sunOnPieces ?? undefined, flat, finish: true },
@@ -623,6 +633,10 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
         order: gi && !flat ? { ids: gi, id: it.id, isStanding, own: outline } : undefined,
         edges: gi ? (q) => { const k = gi.data[q]; return !!k && gi.keys[k - 1] !== it.id && isStanding(gi.keys[k - 1]); } : true,
       });
+      // an approved piece can still be spoiled by where and how it is placed: checked before the pieces in front hide it
+      const core = coreBox(src);
+      const { faults } = core ? checkPlacement({ placed: whole, visible: alpha, shadow, target, outline, src: core, W, H, floorTop, flat }) : { faults: [] };
+      if (faults.length) throw new PlacementError([{ title: it.title, faults }]);
       let n = 0, x0 = W, y0 = H, x1 = 0, y1 = 0, black = 0;
       for (let q = 0; q < alpha.length; q++) if (alpha[q]) {
         n++; const x = q % W, y = (q - x) / W; x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x + 1); y1 = Math.max(y1, y + 1);
@@ -638,12 +652,15 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
     const sourceOf = (o: LibOption) => (o.product ? `shop product ${o.product.productId}: its own piece, not recoloured` : `piece library ${keyOf(o.key)}${o.flip ? " mirrored" : ""}, recoloured ${o.colour}`);
     for (const [id, opts] of choice) sources.set(id, opts.map(sourceOf));
     const mains = new Map<string, Added>();
+    const misplaced: PlacementError["list"] = [];
     let photo = plate;
     for (const [k, it] of order.entries()) {
       report({ wall, step: `Placing ${it.title.toLowerCase()} (${k + 1} of ${order.length})`, done, total });
       let piece: ProPiece;
       try { piece = await make(it, choice.get(it.id)![0]); } catch (e) {
         if (stopped()) throw e;
+        // a piece that doesn't sit right stops the wall: all of them are named together, below
+        if (e instanceof PlacementError) { misplaced.push(...e.list); continue; }
         // left out (listed under the wall) rather than drawn broken or failing the whole wall
         leftOut.push(`${it.title} (${(e as Error).message.replace(`${it.title}: `, "")})`);
         const i = items.indexOf(it);
@@ -653,6 +670,7 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
       photo = drawPro(photo, piece);
       mains.set(it.id, { px: photo, piece });
     }
+    if (misplaced.length) throw new PlacementError(misplaced);
     base = photo;
     background = await up.put("background.jpg", await toBlob(base, "image/jpeg"), "image/jpeg");
     baseData = background;
@@ -1199,6 +1217,8 @@ export function wallsToMake(s: JourneyState): Pic[] {
  */
 export async function makeRoomPictures(get: () => JourneyState, save: (wall: Pic, scene: WallScene) => void, walls = wallsToMake(get()), method: Method = DEFAULT_METHOD) {
   if (running) return;
+  if (LIBRARY_ONLY) method = "library";
+  if (!WHOLE_ROOM_PICTURE) walls = walls.filter((w) => w !== "room");
   const run = { stop: false };
   running = run;
   try {

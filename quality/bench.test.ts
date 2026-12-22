@@ -52,13 +52,14 @@ it("layer quality does not get worse", () => {
   const walls = r.walls.map(({ image: _image, ...w }) => w), bWalls = b.walls.map(({ image: _image, ...w }) => w), lWalls = l.walls.map(({ image: _image, ...w }) => w), xWalls = x.walls.map(({ image: _image, ...w }) => w);
   const commit = (() => { try { return execSync("git rev-parse --short HEAD").toString().trim(); } catch { return ""; } })();
   const date = new Date().toISOString().slice(0, 10);
-  writeFileSync(`${DIR}/latest.json`, JSON.stringify({ date, commit, score: r.score, metrics: r.metrics, walls, built: { score: b.score, metrics: b.metrics, walls: bWalls }, library: { score: l.score, metrics: l.metrics, walls: lWalls }, realistic: { score: x.score, metrics: x.metrics, walls: xWalls } }, null, 1) + "\n");
+  writeFileSync(`${DIR}/latest.json`, JSON.stringify({ date, commit, score: r.score, metrics: r.metrics, walls, built: { score: b.score, metrics: b.metrics, walls: bWalls }, library: { score: l.score, metrics: l.metrics, walls: lWalls }, realistic: { score: x.score, metrics: x.metrics, walls: xWalls } }, (k, v) => (k === "placement" ? undefined : v), 1) + "\n");
 
   const keys = Object.keys(WEIGHTS) as (keyof Metrics)[];
   const table = (ws: typeof walls) => [
     `| Room · wall | Score | Layers | ${keys.join(" | ")} | Most wrong pixels |`, `|---|---|---|${keys.map(() => "---").join("|")}|---|`,
     ...[...ws].sort((a, c) => a.score - c.score).map((w) => `| ${w.room} · ${w.wall} | ${f1(w.score)} | ${w.pieces} | ${keys.map((k) => f1(w.metrics[k])).join(" | ")} | ${w.worst.join(", ")} |`),
   ];
+  const refused = xWalls.map((w) => ({ w, bad: (w.placement ?? []).filter((q) => q.check.faults.length) })).filter((q) => q.bad.length);
   const md = [
     `# Layer quality — ${date} (${commit})`, "",
     `**Realistic score ${f1(x.score)} / 100** (the library method, the default for walls, under real conditions; see below). Cut-out method: **${f1(r.score)} / 100** over ${walls.length} walls (100 = perfect). Lower is better for every metric (%).`, "",
@@ -77,6 +78,9 @@ it("layer quality does not get worse", () => {
     "The library method at twice the size, the room lit by the 3D room's own daylight (its sun through the first window) instead of one fixed light, and every ready-made piece as the AI makes it: lit by the library's studio light (upper left), its colour a little off, a rough edge, a shadow pool left under it. What the ideal benchmark can't see: light that doesn't match the room, edges, leftover shadow. Scored on its own, with its own baseline.", "",
     `| Metric | All walls |`, `|---|---|`, ...keys.map((k) => `| ${k} | ${f1(x.metrics[k])} |`), "", ...table(xWalls),
     "", "Pictures: `quality/results/images/realistic/<room>-<wall>.png`.", "",
+    `## Walls the app wouldn't show: **${refused.length} of ${xWalls.length}**`, "",
+    "The placement check every library wall gets before it is shown (placementCheck.ts), on the realistic walls. A yes or no beside the score: one piece that doesn't sit right stops its wall, however high the average.", "",
+    ...(refused.length ? refused.map(({ w, bad }) => `- ${w.room} · ${w.wall} (score ${f1(w.score)}): ${bad.map((q) => `${q.name.replace(":", " ")}: ${q.check.faults.map((f) => f.reason).join(", ")}`).join("; ")}`) : ["None."]), "",
   ].join("\n");
   writeFileSync(`${DIR}/latest.md`, md);
   if (process.env.QUALITY_RECORD) appendFileSync("quality/history.jsonl", JSON.stringify({ date, commit, score: +r.score.toFixed(2), metrics: Object.fromEntries(keys.map((k) => [k, +r.metrics[k].toFixed(2)])), built: { score: +b.score.toFixed(2), metrics: Object.fromEntries(keys.map((k) => [k, +b.metrics[k].toFixed(2)])) }, library: { score: +l.score.toFixed(2), metrics: Object.fromEntries(keys.map((k) => [k, +l.metrics[k].toFixed(2)])) }, realistic: { score: +x.score.toFixed(2), metrics: Object.fromEntries(keys.map((k) => [k, +x.metrics[k].toFixed(2)])) } }) + "\n");

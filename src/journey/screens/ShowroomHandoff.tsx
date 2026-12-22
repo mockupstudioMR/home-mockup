@@ -6,13 +6,15 @@ import { Back, Go, Screen } from "../Shell";
 import { useJourney } from "../state";
 import { PlanDrawing } from "./Step4";
 import { LayeredWall } from "../wallScenes/LayeredWall";
+import { WHOLE_ROOM_PICTURE } from "../wallScenes/runner";
 import "../walls.css";
 import { asset } from "@/lib/asset";
 
 const WALL_OF = { wall_a: "A", wall_b: "B", wall_c: "C", wall_d: "D" } as const;
 
+// the whole-room picture is off until it can be built from the approved pieces too
 const views = [
-  ["room", "Whole room"], ["wall_a", "Wall A"], ["wall_b", "Wall B"],
+  ...(WHOLE_ROOM_PICTURE ? [["room", "Whole room"] as const] : []), ["wall_a", "Wall A"], ["wall_b", "Wall B"],
   ["wall_c", "Wall C"], ["wall_d", "Wall D"],
 ] as const;
 const SCRIPT_URL = asset("/generator-pro/showroom-configurator.js");
@@ -26,7 +28,7 @@ const SCRIPT_URL = asset("/generator-pro/showroom-configurator.js");
  */
 export function ShowroomHandoff() {
   const { s } = useJourney();
-  const [view, setView] = useState<string>("room");
+  const [view, setView] = useState<string>(WHOLE_ROOM_PICTURE ? "room" : "wall_a");
   const layout = s.layouts[s.chosenLayout ?? 0];
   const { data: scene } = useQuery({
     queryKey: ["showroom-scene", s.projectId, s.roomId, layout?.id, view],

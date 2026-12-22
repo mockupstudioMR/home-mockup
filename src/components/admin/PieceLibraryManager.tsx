@@ -2,7 +2,8 @@
  * The piece library (src/journey/library): ready-made pieces, made once, then only sized and recoloured for each
  * person's walls. For every furniture type and style (and side, when a piece stands turned in a room): draw its 3D
  * sketch at the library's fixed camera, have the AI make the real piece from it in neutral grey on a transparent
- * background, check it on black and recoloured, approve it. Only approved pieces are used.
+ * background, check it on black and recoloured, approve it. Only approved pieces are used, and a piece is approved only by
+ * hand, one at a time, after it passes the checks (pieceCheck.ts). Making or remaking one never approves it.
  */
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -11,10 +12,11 @@ import { invokeAi } from "@/lib/invokeAi";
 import { useToast } from "@/hooks/use-toast";
 import { LIBRARY, type Category } from "@/journey/showroom3d/library";
 import { LIB_BUCKET, LIB_CAMERA, LIB_CATEGORIES, fromRow, keyOf, signAssets, storedUrl, toRow, type LibAsset, type LibKey, type View } from "@/journey/library/pieceLibrary";
-import { renderOpeningReference, renderReference } from "@/journey/library/reference";
+import { referenceSilhouette, renderOpeningReference, renderReference } from "@/journey/library/reference";
 import { SURFACES, SURFACE_KINDS, isTexture, loadSurfaces, surfaceKey, type SurfaceAsset, type SurfaceKind, type SurfaceStyle } from "@/journey/library/surfaceLibrary";
 import { isTextureUsable } from "@/journey/wallScenes/roomFrom3D";
 import { parseProductKey } from "@/journey/library/productPieces";
+import { checkPiece, type PieceReport } from "@/journey/library/pieceCheck";
 import { cleanPiece, opaqueBox, placePiece, recolour } from "@/journey/library/compose";
 import type { Rgba } from "@/journey/wallScenes/layers";
 
@@ -49,6 +51,35 @@ async function previews(pieceUrl: string): Promise<string[]> {
   const { colour, alpha } = placePiece(src, box, src.width, src.height);
   return [urlOf(colour), ...SAMPLES.map((h) => urlOf(recolour(colour, alpha, h)))];
 }
+
+/** The piece's checks: against its 3D sketch for a library piece; a shop piece's sketch size isn't stored, so without. */
+async function reportOn(pieceUrl: string, k: LibKey | null): Promise<PieceReport> {
+  const sketch = k ? await referenceSilhouette(k) : null;
+  if (k && !sketch) throw new Error("its 3D sketch couldn't be drawn in this browser, so it can't be checked");
+  return checkPiece(await rgbaOf(pieceUrl), sketch, k?.category);
+}
+const WORDS: Record<string, string> = { shape: "angle and shape", legs: "legs", leftovers: "leftover floor or shadow" };
+function Checks({ report }: { report: PieceReport | string | null }) {
+  if (!report) return <p className="small" role="status" style={{ margin: "8px 0 0" }}>Checking the piece…</p>;
+  if (typeof report === "string") return <p className="small" role="alert" style={{ margin: "8px 0 0", color: "#8a2c1c" }}>Not checked: {report}.</p>;
+  return report.ok
+    ? <p className="small" style={{ margin: "8px 0 0", color: "#3E6B55" }}>Checks passed.{report.notChecked.length ? ` Check by eye: ${report.notChecked.map((c) => WORDS[c] ?? c).join(", ")}.` : " Look at it once more before you approve it."}</p>
+    : <ul className="small" role="alert" style={{ margin: "8px 0 0", paddingLeft: 18, color: "#8a2c1c" }}>{report.faults.map((f) => <li key={f.check}>{f.reason}</li>)}</ul>;
+}
+/** The report on the picture shown, made again when it changes. */
+function useReport(url: string | null, k: LibKey | null) {
+  const [report, setReport] = useState<PieceReport | string | null>(null);
+  const id = k ? keyOf(k) : "";
+  useEffect(() => {
+    let live = true;
+    setReport(null);
+    if (url) reportOn(url, k).then((r) => live && setReport(r), (e: Error) => live && setReport(e.message || "the picture didn't load"));
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [url, id]);
+  return report;
+}
+const passed = (r: PieceReport | string | null) => !!r && typeof r !== "string" && r.ok;
 
 const sideName = (v: View) => SIDES.find(([x]) => x === v)?.[1].toLowerCase() ?? "front";
 const pieceName = (k: LibKey) => { const sh = LIBRARY[k.category].find((x) => x.id === k.shape); return sh ? `${sh.name} (${sh.note})` : k.shape; };
@@ -99,8 +130,8 @@ async function savePiece(k: LibKey, asset: LibAsset | undefined, made: string | 
 
 /**
  * Fill the library in one go: every style's front and side not made yet, one AI picture each, one at a time (a failed
- * one is listed and skipped, never retried by itself: pictures are billed). "Approve for testing" lets the walls
- * use them straight away; untick it to approve each one by hand.
+ * one is listed and skipped, never retried by itself: pictures are billed). None is approved: each is looked at and
+ * approved by hand below.
  */
 function FillLibrary({ have, haveSurfaces, onSaved }: { have: Set<string>; haveSurfaces: Set<string>; onSaved: () => void }) {
   // every view a wall can need, made ahead (ready-made: never made per room): the front, and one side for every type that looks different from the side (the other side is the same piece
@@ -114,14 +145,13 @@ function FillLibrary({ have, haveSurfaces, onSaved }: { have: Set<string>; haveS
   const todoSurfaces = SURFACE_KINDS.flatMap((kind) => SURFACES[kind].filter((st) => !haveSurfaces.has(surfaceKey(kind, st.id))).map((st) => ({ kind, st })));
   const [run, setRun] = useState<{ done: number; total: number; now: string } | null>(null);
   const [failed, setFailed] = useState<string[]>([]);
-  const [approve, setApprove] = useState(true);
   const stop = useRef(false);
   async function go() {
     stop.current = false; setFailed([]);
     // the room's surfaces first (every library wall needs them), then the furniture
     const list: { label: string; id: string; make: () => Promise<void> }[] = [
-      ...todoSurfaces.map(({ kind, st }) => ({ label: `${SURFACE_NAMES[kind]}: ${st.name}`, id: surfaceKey(kind, st.id), make: () => makeSurface(kind, st, approve) })),
-      ...todo.map((k) => ({ label: `${NAMES[k.category] ?? k.category}: ${pieceName(k)}`, id: keyOf(k), make: async () => { const { reference, piece } = await makePiece(k, FRAMES[0]); await savePiece(k, undefined, piece, reference, approve); } })),
+      ...todoSurfaces.map(({ kind, st }) => ({ label: `${SURFACE_NAMES[kind]}: ${st.name}`, id: surfaceKey(kind, st.id), make: () => makeSurface(kind, st) })),
+      ...todo.map((k) => ({ label: `${NAMES[k.category] ?? k.category}: ${pieceName(k)}`, id: keyOf(k), make: async () => { const { reference, piece } = await makePiece(k, FRAMES[0]); await savePiece(k, undefined, piece, reference, false); } })),
     ];
     for (const [i, job] of list.entries()) {
       if (stop.current) break;
@@ -151,9 +181,7 @@ function FillLibrary({ have, haveSurfaces, onSaved }: { have: Set<string>; haveS
           ) : (
             <button type="button" className="btn sm" onClick={go}>Make all {todo.length + todoSurfaces.length}</button>
           )}
-          <label className="small" style={{ display: "flex", gap: 6, alignItems: "center" }}>
-            <input type="checkbox" checked={approve} onChange={(e) => setApprove(e.target.checked)} disabled={!!run} /> Approve for testing (the walls can use them at once)
-          </label>
+          <span className="small">Nothing made here goes live until you approve it below.</span>
         </div>
       )}
       {run && <p className="small" role="status" style={{ margin: "8px 0 0" }}>Making {run.done + 1} of {run.total} · {run.now}</p>}
@@ -189,6 +217,7 @@ export default function PieceLibraryManager() {
       <p className="small" style={{ margin: "0 0 12px", color: "#6E6166" }}>
         Ready-made pieces for the walls: each made once from its 3D sketch at the library camera ({LIB_CAMERA.pitchDeg}° from above, orthographic), in light grey so it can be recoloured to any moodboard. Only approved pieces are used. Each "Make" is one AI picture.
       </p>
+      <AuditLibrary assets={assets} onSaved={refresh} />
       <FillLibrary have={new Set(byKey.keys())} haveSurfaces={new Set(surfaces.map((a) => surfaceKey(a.kind, a.style)))} onSaved={() => { refresh(); refreshSurfaces(); }} />
       <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 10 }}>
         {LIB_CATEGORIES.map((c) => (
@@ -226,7 +255,7 @@ export default function PieceLibraryManager() {
 const SEE_THROUGH = "This texture is see-through: it was made like a furniture piece (by an older make-library-piece). Remake it (it is now made another way when that happens) or upload a photo of the material.";
 
 /** One surface made by the AI (from the app's own drawing of it) and stored: a texture or a door / window. */
-async function makeSurface(kind: SurfaceKind, style: SurfaceStyle, approve: boolean, id?: string) {
+async function makeSurface(kind: SurfaceKind, style: SurfaceStyle, id?: string) {
   await signedIn();
   await storageReady();
   const reference = isTexture(kind) ? (await import("@/journey/showroom3d/scene")).textureSketch(kind as "floor" | "wall", style.id) : await renderOpeningReference(kind as "door" | "window");
@@ -239,7 +268,7 @@ async function makeSurface(kind: SurfaceKind, style: SurfaceStyle, approve: bool
   // function (generate-design, always deployed) as an edit of the same drawing, so nothing waits for a redeploy
   if (isTexture(kind) && !isTextureUsable(await rgbaOf(made, 256))) made = await textureByPreviewFunction(reference, `${style.name}: ${style.note}`, kind as "floor" | "wall");
   if (isTexture(kind) && !isTextureUsable(await rgbaOf(made, 256))) throw new Error(SEE_THROUGH);
-  await saveSurface(kind, style.id, made, reference, approve, id);
+  await saveSurface(kind, style.id, made, reference, false, id);
 }
 
 /**
@@ -262,7 +291,7 @@ async function textureByPreviewFunction(sketch: string, what: string, kind: "flo
 }
 
 /** A texture the admin has as a photo: uploaded as it is (no AI), checked to fill its square, cropped square. */
-async function uploadSurface(kind: SurfaceKind, style: string, file: File, approve: boolean, id?: string) {
+async function uploadSurface(kind: SurfaceKind, style: string, file: File, id?: string) {
   await signedIn();
   await storageReady();
   const url = URL.createObjectURL(file);
@@ -273,7 +302,7 @@ async function uploadSurface(kind: SurfaceKind, style: string, file: File, appro
     c.getContext("2d")!.drawImage(im, (im.naturalWidth - side) / 2, (im.naturalHeight - side) / 2, side, side, 0, 0, size, size);
     const data = c.toDataURL(isTexture(kind) ? "image/jpeg" : "image/png", 0.92);
     if (isTexture(kind) && !isTextureUsable(await rgbaOf(data, 256))) throw new Error("This photo has see-through parts: a texture must fill its square.");
-    await saveSurface(kind, style, data, data, approve, id);
+    await saveSurface(kind, style, data, data, false, id);
   } finally { URL.revokeObjectURL(url); }
 }
 
@@ -304,11 +333,11 @@ function SurfaceCards({ kind, all, onSaved, toast }: { kind: SurfaceKind; all: S
             {a ? <SurfacePreview url={a.pieceUrl} texture={isTexture(kind)} /> : <div className="small" style={{ height: 170, marginTop: 8, display: "flex", alignItems: "center", justifyContent: "center", background: "#F6EFEA", borderRadius: 8 }}>Not made yet</div>}
             {a && !a.approved && <div className="small" style={{ marginTop: 4 }}>Saved, not approved</div>}
             <div style={{ display: "flex", gap: 6, marginTop: 8, flexWrap: "wrap" }}>
-              <button type="button" className="btn sm ghost" disabled={!!busy} onClick={() => run(`Making ${st.name}…`, () => makeSurface(kind, st, a?.approved ?? true, a?.id))}>{busy || (a ? "Remake" : "Make")}</button>
+              <button type="button" className="btn sm ghost" disabled={!!busy} onClick={() => run(`Making ${st.name}…`, () => makeSurface(kind, st, a?.id))}>{busy || (a ? "Remake" : "Make")}</button>
               {a && <button type="button" className="btn sm ghost" onClick={() => approve(a, !a.approved)}>{a.approved ? "✓ Approved · withdraw" : "Approve"}</button>}
               <label className="btn sm ghost" style={{ cursor: busy ? "default" : "pointer" }}>
                 Upload a photo
-                <input type="file" accept="image/jpeg,image/png,image/webp" hidden disabled={!!busy} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void run(`Saving ${st.name}…`, () => uploadSurface(kind, st.id, f, a?.approved ?? true, a?.id)); }} />
+                <input type="file" accept="image/jpeg,image/png,image/webp" hidden disabled={!!busy} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void run(`Saving ${st.name}…`, () => uploadSurface(kind, st.id, f, a?.id)); }} />
               </label>
             </div>
           </div>
@@ -352,8 +381,8 @@ async function saveSurface(kind: SurfaceKind, style: string, made: string, ref: 
 type ShopRow = { id: string; asset_key: string; image_paths: string[]; approved: boolean; created_at: string; style_tags: string[] };
 /**
  * Shop products made into wall pieces (make-product-piece, src/journey/library/productPieces.ts). A new piece is the
- * person's own whose wall needed it ("waiting"): approve it to make it the shared piece every wall with that product
- * gets. Withdraw a shared one that doesn't look like the product (the walls then show the library's piece and it is
+ * person's own whose wall needed it ("waiting") and shows on no wall, theirs included: approve it to make it the shared piece
+ * every wall with that product gets. Withdraw a shared one that doesn't look like the product (the walls then show the library's piece and it is
  * never made again); delete it to have it made again the next time it's needed.
  */
 function ShopPieces({ toast }: { toast: ReturnType<typeof useToast>["toast"] }) {
@@ -400,7 +429,7 @@ function ShopPieces({ toast }: { toast: ReturnType<typeof useToast>["toast"] }) 
     <div style={{ marginTop: 22 }}>
       <h4 style={{ margin: "0 0 4px" }}>Shop pieces · {data.length}</h4>
       <p className="small" style={{ margin: "0 0 10px", color: "#6E6166" }}>
-        Real products picked by people, made into wall pieces from the product's photos (once per product and side, in its own colours). A new one shows only on the walls of the person who picked it until you approve it for everyone. Check it looks like its product photo.
+        Real products picked by people, made into wall pieces from the product's photos (once per product and side, in its own colours). A new one shows on no wall until you approve it: the person sees a similar library piece and "Your product is being prepared". Check it looks like its product photo.
       </p>
       {!data.length && <p className="small">None yet: they are made when a wall shows a product someone picked.</p>}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(300px,1fr))", gap: 12 }}>
@@ -408,7 +437,7 @@ function ShopPieces({ toast }: { toast: ReturnType<typeof useToast>["toast"] }) 
           <div key={r.id} style={{ border: "1px solid #EEE1D9", borderRadius: 14, padding: 10, background: "#fff" }}>
             <b style={{ fontSize: 13 }}>{r.product?.name ?? "Product removed"}</b>
             <div className="small" style={{ color: "#6E6166", marginBottom: 6 }}>
-              {NAMES[r.key.category] ?? r.key.category} · {SIDES.find(([v]) => v === r.key.view)?.[1] ?? "Front"} · {r.key.by ? "Waiting: only its maker's walls show it" : r.approved ? "On everyone's walls" : "Withdrawn"}
+              {NAMES[r.key.category] ?? r.key.category} · {SIDES.find(([v]) => v === r.key.view)?.[1] ?? "Front"} · {r.key.by ? "Waiting for you: on no wall yet" : r.approved ? "On everyone's walls" : "Withdrawn"}
               {r.product?.source_url && <> · <a href={r.product.source_url} target="_blank" rel="noreferrer">shop page</a></>}
             </div>
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 6 }}>
@@ -418,15 +447,75 @@ function ShopPieces({ toast }: { toast: ReturnType<typeof useToast>["toast"] }) 
             </div>
             <div style={{ display: "flex", gap: 6, marginTop: 8, flexWrap: "wrap" }}>
               {r.key.by ? (
-                <button type="button" className="btn sm" onClick={() => share(r)}>{r.hasShared ? "Use this one for everyone" : "Approve for everyone"}</button>
+                <ShopApprove url={r.pieceUrl} label={r.hasShared ? "Use this one for everyone" : "Approve"} onApprove={() => share(r)} />
+              ) : r.approved ? (
+                <button type="button" className="btn ghost sm" onClick={() => setApproved(r.id, false)}>Withdraw</button>
               ) : (
-                <button type="button" className="btn ghost sm" onClick={() => setApproved(r.id, !r.approved)}>{r.approved ? "Withdraw" : "Put back"}</button>
+                <ShopApprove url={r.pieceUrl} label="Put back" onApprove={() => setApproved(r.id, true)} />
               )}
               <button type="button" className="btn ghost sm" onClick={() => remove(r.id)}>Delete (make again)</button>
             </div>
           </div>
         ))}
       </div>
+    </div>
+  );
+}
+
+/** Approve a shop piece: only once its picture passes the checks that need no sketch. */
+function ShopApprove({ url, label, onApprove }: { url: string; label: string; onApprove: () => void }) {
+  const report = useReport(url, null);
+  return <><div style={{ flexBasis: "100%" }}><Checks report={report} /></div><button type="button" className="btn sm" disabled={!passed(report)} onClick={onApprove}>{label}</button></>;
+}
+
+/**
+ * Every approved library piece through today's checks: pieces approved before the checks existed (or in one go) may not
+ * pass them. Lists the ones that fail; withdrawing is the admin's choice, one by one.
+ */
+function AuditLibrary({ assets, onSaved }: { assets: LibAsset[]; onSaved: () => void }) {
+  const live = assets.filter((a) => a.approved);
+  const [at, setAt] = useState<number | null>(null);
+  const [bad, setBad] = useState<{ asset: LibAsset; why: string }[]>([]);
+  const [done, setDone] = useState(0);
+  const [err, setErr] = useState("");
+  async function go() {
+    setBad([]); setDone(0); setErr("");
+    for (const [i, a] of live.entries()) {
+      setAt(i);
+      try {
+        const r = await reportOn(a.pieceUrl, a.key);
+        if (!r.ok) setBad((b) => [...b, { asset: a, why: r.faults.map((f) => f.reason).join(" ") }]);
+      } catch (e) { setBad((b) => [...b, { asset: a, why: `Not checked: ${(e as Error).message}.` }]); }
+      setDone(i + 1);
+      // let the page draw between two pieces
+      await new Promise((ok) => setTimeout(ok, 0));
+    }
+    setAt(null);
+  }
+  async function withdraw(a: LibAsset) {
+    const { error } = await supabase.from("showroom_asset_library").update({ approved: false }).eq("id", a.id!);
+    if (error) { setErr(error.message); return; }
+    setBad((b) => b.filter((x) => x.asset.id !== a.id));
+    onSaved();
+  }
+  return (
+    <div style={{ border: "1px solid #EEE1D9", borderRadius: 14, padding: 12, background: "#FBF4EF", marginBottom: 14 }}>
+      <b>Check approved pieces</b>
+      <p className="small" style={{ margin: "4px 0 8px" }}>Runs every approved piece through the checks for angle, legs, edges and leftovers. No AI, nothing is changed.</p>
+      <button type="button" className="btn sm" disabled={at !== null || !live.length} onClick={go}>{at !== null ? `Checking ${at + 1} of ${live.length}` : `Check ${live.length} pieces`}</button>
+      {at === null && done > 0 && <p className="small" role="status" style={{ margin: "8px 0 0" }}>{done} checked, {bad.length} to look at.</p>}
+      {err && <p className="small" role="alert" style={{ color: "#8a2c1c" }}>Couldn't withdraw it: {err}</p>}
+      {bad.length > 0 && (
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(260px,1fr))", gap: 10, marginTop: 10 }}>
+          {bad.map(({ asset: a, why }) => (
+            <div key={keyOf(a.key)} style={{ display: "grid", gridTemplateColumns: "84px 1fr", gap: 10, background: "#fff", border: "1px solid #EEE1D9", borderRadius: 10, padding: 8 }}>
+              <img src={a.pieceUrl} alt="" style={{ width: 84, height: 84, objectFit: "contain", background: "#EEEAE4", borderRadius: 8 }} />
+              <div className="small"><b>{NAMES[a.key.category] ?? a.key.category}: {pieceName(a.key)}, {sideName(a.key.view)}</b><br />{why}<br />
+                <button type="button" className="btn ghost sm" style={{ marginTop: 6 }} onClick={() => withdraw(a)}>Withdraw</button></div>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -440,6 +529,7 @@ function PieceCard({ k, name, asset, onSaved, toast }: { k: LibKey; name: string
   const [frame, setFrame] = useState(FRAMES[0]);
   const [note, setNote] = useState("");
   const shown = made ?? asset?.pieceUrl ?? null;
+  const report = useReport(shown, k);
   // a preview that can't be made says why (the picture didn't load, or nothing of the piece is left after cleaning),
   // and the picture itself shows as it is: never "No piece yet" for a piece that exists
   useEffect(() => {
@@ -490,6 +580,7 @@ function PieceCard({ k, name, asset, onSaved, toast }: { k: LibKey; name: string
           : <div style={{ ...tile, background: "#000", display: "flex", alignItems: "center", justifyContent: "center", color: "#aaa", fontSize: 12 }}>No piece yet</div>}
       </div>
       {why && <p className="small" role="alert" style={{ color: "#8a2c1c", margin: "6px 0 0" }}>{why}</p>}
+      {shown && <Checks report={report} />}
       {views.length > 1 && (
         <div style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 6, marginTop: 6 }}>
           {views.slice(1).map((v, i) => <img key={i} src={v} alt={`Recoloured ${SAMPLES[i]}`} style={{ ...tile, background: "#000" }} />)}
@@ -503,7 +594,7 @@ function PieceCard({ k, name, asset, onSaved, toast }: { k: LibKey; name: string
       </div>
       <div style={{ display: "flex", gap: 6, marginTop: 8, flexWrap: "wrap" }}>
         <button type="button" className="btn sm" onClick={make} disabled={!!busy}>{shown ? "Remake" : "Make"}</button>
-        {(made || (asset && !asset.approved)) && <button type="button" className="btn sm" onClick={() => save(true)} disabled={!!busy}>Approve</button>}
+        {(made || (asset && !asset.approved)) && <button type="button" className="btn sm" onClick={() => save(true)} disabled={!!busy || !passed(report)} title={passed(report) ? undefined : "It has to pass the checks first"}>Approve</button>}
         {made && <button type="button" className="btn ghost sm" onClick={() => save(false)} disabled={!!busy}>Save without approving</button>}
         {asset?.approved && !made && <button type="button" className="btn ghost sm" onClick={() => save(false)} disabled={!!busy}>Unapprove</button>}
       </div>

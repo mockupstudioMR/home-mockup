@@ -195,7 +195,7 @@ export type PieceInput = {
 export type PieceStage = { step: number; name: string; layer: Layer };
 
 /** One piece through steps 4 (scale), 2, 6, 5, 4 (order, edges): its layer, and each stage when asked. */
-export function pieceLayer(p: PieceInput): Layer & { stages: PieceStage[] } {
+export function pieceLayer(p: PieceInput): Layer & { stages: PieceStage[]; /** Where the whole piece stands, before the pieces in front are taken out (placementCheck.ts). */ placed: Float32Array } {
   const stages: PieceStage[] = [];
   const keep = (step: number, name: string, layer: Layer) => { if (p.stages) stages.push({ step, name, layer: { colour: { ...layer.colour, data: new Uint8ClampedArray(layer.colour.data) }, alpha: Float32Array.from(layer.alpha), shadow: { ...layer.shadow, data: new Uint8ClampedArray(layer.shadow.data) } } }); };
   const blank = (): Rgba => ({ data: new Uint8ClampedArray(p.W * p.H * 4).fill(255), width: p.W, height: p.H });
@@ -216,5 +216,5 @@ export function pieceLayer(p: PieceInput): Layer & { stages: PieceStage[] } {
     keep(4, "kept off the pieces in front", layer);
   }
   if (p.edges) { layer = step4Edges(layer, typeof p.edges === "function" ? p.edges : undefined); keep(4, "soft edges", layer); }
-  return { ...layer, stages };
+  return { ...layer, stages, placed: placed.alpha };
 }

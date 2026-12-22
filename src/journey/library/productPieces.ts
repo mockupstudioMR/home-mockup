@@ -3,9 +3,9 @@
  * the library's own pieces (stretched to its outline box, its shadow drawn from its outline, Generator PRO's format),
  * only it is the real product in its own colours (never recoloured). Made once per product, library category and
  * side by `make-product-piece` (one billed picture, from the 3D sketch at the room piece's size and the product's
- * photos). A new piece is the person's own ("product:<id>:<category>:<view>:<their id>", unapproved, only they get it,
- * through the function); once an admin approves it, it is the shared piece ("product:<id>:<category>:<view>",
- * approved) everyone who picks the product gets at no cost.
+ * photos). A new piece waits for an admin ("product:<id>:<category>:<view>:<their id>", unapproved): until then the wall
+ * shows the library's own piece and says the product is being prepared, also to the person who picked it. Approved, it is
+ * the shared piece ("product:<id>:<category>:<view>") everyone who picks the product gets at no cost.
  */
 import { supabase } from "@/lib/looseDb";
 import { invokeAi } from "@/lib/invokeAi";
@@ -17,6 +17,9 @@ export type ProductPiece = { productId: string; key: LibKey; pieceUrl: string; r
 
 /** Reasons make-product-piece gives that trying again can't change. */
 export const PERMANENT = /withdrew|isn't available|photos couldn't be loaded|no photo/i;
+
+/** Why a piece that is made isn't on the wall yet: an admin hasn't approved it. */
+export const WAITING = "being prepared";
 
 export const productKeyOf = (productId: string, k: Pick<LibKey, "category" | "view">) => `product:${productId}:${k.category}:${k.view}`;
 /** A product piece's key: shared (approved by an admin), or one person's own (`by`: their id). */
@@ -53,8 +56,8 @@ export async function loadProductPieces(keys: string[]): Promise<Map<string, { p
  * already without making it again). The sketch is the room's own piece at the library's camera, at its size (the
  * product's real size when its page gave one: the 3D room took it). Throws with the function's own reason.
  */
-export async function makeProductPiece(productId: string, k: LibKey, p: Pick<PieceModel, "w" | "d" | "h">): Promise<{ pieceUrl: string; referenceUrl: string }> {
-  type Answer = { asset?: { pieceUrl: string; referenceUrl: string }; needsSketch?: boolean; error?: string };
+export async function makeProductPiece(productId: string, k: LibKey, p: Pick<PieceModel, "w" | "d" | "h">): Promise<{ pieceUrl: string; referenceUrl: string; /** Approved by an admin: only then may a wall show it. */ shared: boolean }> {
+  type Answer = { asset?: { pieceUrl: string; referenceUrl: string; shared?: boolean }; needsSketch?: boolean; error?: string };
   const call = (reference?: string) => invokeAi<Answer>("make-product-piece", { body: { productId, category: k.category, view: k.view, ...(reference ? { reference } : {}) }, timeoutMs: 150_000 });
   // first without the sketch: a piece made already (shared, or this person's own) comes back at no cost
   let { data, error } = await call();
@@ -65,12 +68,13 @@ export async function makeProductPiece(productId: string, k: LibKey, p: Pick<Pie
   }
   if (error || !data?.asset) throw error ?? new Error(data?.error ?? "The shop piece couldn't be made.");
   const [signed] = await signAssets(supabase as never, [{ key: k, pieceUrl: storedUrl(data.asset.pieceUrl), referenceUrl: storedUrl(data.asset.referenceUrl), width: 1024, height: 1024, approved: true }]);
-  return { pieceUrl: signed.pieceUrl, referenceUrl: signed.referenceUrl };
+  return { pieceUrl: signed.pieceUrl, referenceUrl: signed.referenceUrl, shared: data.asset.shared === true };
 }
 
 /**
  * The pieces of the products picked on a wall, made where missing, one at a time (each new one is a billed picture,
- * never retried by itself). A product whose piece can't be made is left to the library (`failed`, with the reason).
+ * never retried by itself). A product whose piece can't be made, or waits for an admin's approval (WAITING), is left to
+ * the library (`failed`, with the reason): only approved pieces are ever drawn on a wall.
  */
 export async function productPiecesFor(
   picked: Map<string, { productId: string; name: string }>,
@@ -90,7 +94,9 @@ export async function productPiecesFor(
       try {
         onMake?.(pr.name);
         if (!p) throw new Error("its piece isn't in the room");
-        got = await makeProductPiece(pr.productId, k, p);
+        const made = await makeProductPiece(pr.productId, k, p);
+        if (!made.shared) { failed.push({ name: pr.name, reason: WAITING }); continue; }
+        got = { pieceUrl: made.pieceUrl, referenceUrl: made.referenceUrl };
       } catch (e) {
         const reason = (e as Error).message || "it couldn't be made";
         // what trying again can't change: withdrawn by an admin, the product gone, no photo to make it from

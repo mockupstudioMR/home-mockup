@@ -32,8 +32,9 @@ import { buildModel, seenOn, type ShowroomModel } from "@/journey/showroom3d/mod
 import { buildScene, elevationCamera, floorDepthFor, keepInFrame, outlineBox, pitchFor, screenBox, wallViewExtent } from "@/journey/showroom3d/scene";
 import { canvasFor, composeWall, wallLength } from "@/journey/wallScenes/composition";
 import { addedByEdit, drawPro, notPieceMask, pasteRegion, proPiece } from "@/journey/wallScenes/proLayers";
-import { FILLS_PLACE, cleanPiece, exactBox, keepOffOthers, matteToSketch, opaqueBox } from "@/journey/library/compose";
+import { FILLS_PLACE, cleanPiece, coreBox, exactBox, keepOffOthers, matteToSketch, opaqueBox } from "@/journey/library/compose";
 import { pieceLayer } from "@/journey/wallScenes/layerAlgorithm";
+import { checkPlacement } from "@/journey/wallScenes/placementCheck";
 import { LIB_CAMERA, LIB_LIGHT, keyFor } from "@/journey/library/pieceLibrary";
 import { sampleRoom } from "@/journey/library/reference";
 import { morph, pxBox, type PctBox, type Rgba } from "@/journey/wallScenes/layers";
@@ -45,7 +46,7 @@ export const WEIGHTS = { wrongOwner: 0.25, orderInversion: 0.15, overlapPieces: 
 export type Metrics = Record<keyof typeof WEIGHTS, number>;
 /** How the layers are made (runner.ts's Method): cut out of one photo, or built up from the empty room piece by piece. */
 export type BenchMethod = "taken-apart" | "built" | "library" | "realistic";
-export type WallResult = { room: string; wall: Wall; pieces: number; metrics: Metrics; score: number; worst: string[]; image?: Rgba };
+export type WallResult = { room: string; wall: Wall; pieces: number; metrics: Metrics; score: number; worst: string[]; image?: Rgba; /** The wall check each library piece gets in the app (placementCheck.ts): reported beside the score, never part of it. */ placement?: { id: string; name: string; check: ReturnType<typeof checkPlacement> }[] };
 
 const WIDTH = 240;
 export const ROOM_OLD = { wall: [214, 204, 190], floor: [150, 110, 80] }, ROOM_NEW = { wall: [120, 138, 150], floor: [92, 64, 46] };
@@ -235,7 +236,7 @@ export function benchWall(s: JourneyState, roomName: string, wall: Wall, keepIma
 
   // the pipeline: one layer per piece
   type Layer = Piece & { alpha: Float32Array; shadow: Uint8ClampedArray; colour: Rgba; z: number };
-  const layers: Layer[] = [];
+  const layers: Layer[] = [], placement: NonNullable<WallResult["placement"]> = [];
   const boxes: Record<string, [number, number, number, number]> = Object.fromEntries(pieces.map((q) => [q.id, q.box]));
   const comp = composeWall(m, wall, boxes, canvasFor(Math.round(wallLength(m, wall) * 100), Math.round(m.room.h * 100)), []);
   const zOf = (id: string) => comp.items.find((it) => it.key === id)?.zOrder ?? 10;
@@ -292,12 +293,15 @@ export function benchWall(s: JourneyState, roomName: string, wall: Wall, keepIma
       // realistic: the ideal pieces are lit by the room's own light already), its contact shadow (step 5), kept off
       // the pieces in front (step 4). Recolour, the room's light level, sun, finish, 3D shadows and soft edges need
       // WebGL or are colour-only, as before
+      const target = exactBox((obj && outlineBox(obj, camera)) || q.box, W, H);
       const kept = pieceLayer({
-        src: asset, target: exactBox((obj && outlineBox(obj, camera)) || q.box, W, H), W, H, outline: within, fill: FILLS_PLACE.has(q.category),
+        src: asset, target, W, H, outline: within, fill: FILLS_PLACE.has(q.category),
         light: real ? { normals: tPhoto.normal, light: roomCam, studio: LIB_LIGHT } : undefined,
         order: { ids: idsOf, id: q.id, isStanding: (id) => standing.some((p) => p.id === id), own: within },
       });
       layers.push(asLayer(q, kept));
+      const core = coreBox(asset);
+      if (core) placement.push({ id: q.id, name: `${pm.category}:${pm.shape}`, check: checkPlacement({ placed: kept.placed, visible: kept.alpha, shadow: kept.shadow, target, outline: within, src: core, W, H, floorTop }) });
     }
   } else if (method === "built") {
     // runner.ts's buildUp: the empty room, then every piece added back to front by an edit limited to its 3D
@@ -393,7 +397,7 @@ export function benchWall(s: JourneyState, roomName: string, wall: Wall, keepIma
   };
   const score = scoreOf(metrics);
   const worst = [...worstBy.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([id, n]) => `${m.pieces.find((p) => p.id === id)?.name ?? id} (${pct(n, piecePx).toFixed(1)}%)`);
-  return { room: roomName, wall, pieces: layers.length, metrics, score, worst, image: keepImage ? sideBySide(truthNew, rebuilt, problems(truthOwner, owner, W, H)) : undefined };
+  return { room: roomName, wall, pieces: layers.length, metrics, score, worst, ...(lib ? { placement } : {}), image: keepImage ? sideBySide(truthNew, rebuilt, problems(truthOwner, owner, W, H)) : undefined };
 }
 type PxBox0 = { x0: number; y0: number; x1: number; y1: number };
 

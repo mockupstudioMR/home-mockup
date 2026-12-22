@@ -24,6 +24,8 @@ import { useWalls, WALLS } from "./Step8";
 import { PlanDrawing } from "./Step4";
 import { WallElevation } from "./WallElevation";
 import { useRoomPictures, type WallStatus } from "../wallScenes/useRoomPictures";
+import { LIBRARY_ONLY, WHOLE_ROOM_PICTURE, type Pic } from "../wallScenes/runner";
+import { WAITING } from "../library/productPieces";
 import { LayeredWall } from "../wallScenes/LayeredWall";
 import { downloadWallLayers } from "../wallScenes/downloadLayers";
 import { LightControl } from "../wallScenes/LightControl";
@@ -75,8 +77,8 @@ const STATUS_TEXT: Record<WallStatus, string> = {
 /** The room's hyper-realistic pictures: one per wall, every piece swappable. Made for all walls up front. */
 function RoomPictures() {
   const { status, error, progress, running, start, stop, ready, scenes } = useRoomPictures(true);
-  const all = [...WALLS, "room"] as const;
-  // the walls (no image AI); the whole-room picture uses the image AI, so it has its own button and is never made with them
+  // the whole-room picture is off until it can be built from the approved pieces too (WHOLE_ROOM_PICTURE)
+  const all: Pic[] = WHOLE_ROOM_PICTURE ? [...WALLS, "room"] : [...WALLS];
   const again = WALLS.filter((w) => status(w) !== "ready" && status(w) !== "making" && status(w) !== "waiting");
   const roomTodo = status("room") !== "ready" && status("room") !== "making" && status("room") !== "waiting";
   // anyone can download one picture's layers as a ZIP (see downloadLayers.ts)
@@ -133,7 +135,8 @@ function RoomPictures() {
                 {!p && (st === "ready" || st === "incomplete") && !!scenes[w]?.leftOut?.length && <small>Not in the piece library yet, left out: {scenes[w]!.leftOut!.join(", ")}.</small>}
                 {!p && (st === "ready" || st === "incomplete") && scenes[w]?.strays && <small>Check this picture: {scenes[w]!.strays}.</small>}
                 {!p && (st === "ready" || st === "incomplete") && !!scenes[w]?.facingWrong?.length && <small>Facing front, its side isn't in the piece library yet: {scenes[w]!.facingWrong!.join(", ")}.</small>}
-                {!p && (st === "ready" || st === "incomplete") && !!scenes[w]?.productsMissing?.length && <small>Shown as a similar piece, your pick couldn't be drawn yet: {scenes[w]!.productsMissing!.map((x) => `${x.name} (${x.reason})`).join(", ")}.</small>}
+                {!p && (st === "ready" || st === "incomplete") && !!scenes[w]?.productsMissing?.some((x) => x.reason === WAITING) && <small>Your product is being prepared, a similar piece shows until then: {scenes[w]!.productsMissing!.filter((x) => x.reason === WAITING).map((x) => x.name).join(", ")}.</small>}
+                {!p && (st === "ready" || st === "incomplete") && !!scenes[w]?.productsMissing?.some((x) => x.reason !== WAITING) && <small>Shown as a similar piece, your pick couldn't be drawn yet: {scenes[w]!.productsMissing!.filter((x) => x.reason !== WAITING).map((x) => `${x.name} (${x.reason})`).join(", ")}.</small>}
                 </span>
               </Go>
               {w === "room" && roomTodo && !running && ready === true && (
@@ -157,10 +160,10 @@ function RoomPictures() {
                     {k.note && <small role="status">{k.note}</small>}
                     {k.err && <small role="alert">{k.err}</small>}
                     {w !== "room" && !running && (<>
-                      {/* walls are made from the piece library by default; the other two ways stay as tests */}
+                      {/* walls are made only from the approved piece library; the other two ways use the image AI */}
                       <button type="button" className="link-btn" onClick={() => start([w], "library")}>Remake from the piece library</button>
-                      <button type="button" className="link-btn" onClick={() => start([w], "built")}>Remake with the new layers (test)</button>
-                      <button type="button" className="link-btn" onClick={() => start([w], "taken-apart")}>Make from one AI photo (old way, test)</button>
+                      {!LIBRARY_ONLY && <button type="button" className="link-btn" onClick={() => start([w], "built")}>Remake with the new layers (test)</button>}
+                      {!LIBRARY_ONLY && <button type="button" className="link-btn" onClick={() => start([w], "taken-apart")}>Make from one AI photo (old way, test)</button>}
                     </>)}
                   </div>
                 );
