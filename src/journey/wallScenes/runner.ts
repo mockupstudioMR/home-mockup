@@ -17,7 +17,7 @@ import { buildModel, seenOn, type ShowroomModel } from "../showroom3d/model";
 import { addedByEdit, blackOut, drawPro, flatIntrusion, growByColours, layerOnBlack, notPieceMask, onBlack, pasteRegion, proPiece, type ProPiece } from "./proLayers";
 import { LIB_CAMERA, LIB_LIGHT, keyFor, keyOf, type LibKey } from "../library/pieceLibrary";
 import { loadLibrary } from "../library/loadLibrary";
-import { FILLS_PLACE, RECOLOURED, cleanPiece, matteToSketch, exactBox, keepOffOthers, photoFinish, placePiece, recolour } from "../library/compose";
+import { RECOLOURED, fillsPlace, cleanPiece, matteToSketch, exactBox, keepOffOthers, photoFinish, placePiece, recolour } from "../library/compose";
 import { referenceBox, referenceSilhouette } from "../library/reference";
 import { libraryChoices, type LibOption } from "../library/choose";
 import { pickedProducts, productPiecesFor } from "../library/productPieces";
@@ -615,7 +615,7 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
       const gi = guide.ids;
       const outline = guide.alone?.[it.id];
       const { alpha, colour, shadow } = pieceLayer({
-        src, target, W, H, flip: !!o.flip, outline, flat, fill: FILLS_PLACE.has(p.category),
+        src, target, W, H, flip: !!o.flip, outline, flat, fill: fillsPlace(p),
         colourTo: o.product || !RECOLOURED.has(p.category) ? null : o.colour,
         light: { normals: guide.normals, light: guide.light, tint: guide.lightTint, materials: guide.materials, positions: guide.positions, detail: detailMaps, floor: [1, 3, 5].map((i) => parseInt(m.surfaces.floor.slice(i, i + 2), 16)) as [number, number, number], studio: o.flip ? [-LIB_LIGHT[0], LIB_LIGHT[1], LIB_LIGHT[2]] : LIB_LIGHT, level: (a) => lightAt(a) * (guide.lightLevel ?? 1), sun: flat ? sunRoom ?? undefined : sunOnPieces ?? undefined, flat, finish: true },
         roomShadows: [shadows3d.get(it.id), sunShadows?.get(it.id)],

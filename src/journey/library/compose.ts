@@ -252,6 +252,16 @@ export const MAX_STRETCH = 0.25;
  * in a longer or taller plan). Sofas, chairs, beds, lamps and plants keep their photo's proportions.
  */
 export const FILLS_PLACE: ReadonlySet<string> = new Set(["shelf", "console", "media", "wardrobe", "dining", "desk"]);
+/**
+ * Pieces round in plan (a round coffee table, a drum, a pouf) whose library sample is made at its type's typical,
+ * longer footprint (a coffee table 2 : 1, a bench 3 : 1): the sample is an oval, lower than the round piece in the
+ * room, and kept in its proportions it leaves the round piece's place a band short (the floor where the top's back
+ * and the pouf's top should be). A round body stretched to its place stays a round body in perspective, so these
+ * fill their place too.
+ */
+export const ROUND_IN_PLAN: ReadonlySet<string> = new Set(["table:round", "table:drums", "table:nest", "bench:pouf"]);
+/** Whether a piece fills its whole planned place (FILLS_PLACE, ROUND_IN_PLAN) instead of keeping its photo's proportions. */
+export const fillsPlace = (p: { category: string; shape?: string | null }): boolean => FILLS_PLACE.has(p.category) || ROUND_IN_PLAN.has(`${p.category}:${p.shape ?? ""}`);
 
 /** Fit keeping the photo's proportions within MAX_STRETCH, bottom-centred for floor contact. */
 export function proportionateBox(src: PxBox, target: PxBox, maxStretch = MAX_STRETCH): PxBox {

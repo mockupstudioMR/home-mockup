@@ -32,7 +32,7 @@ import { buildModel, seenOn, type ShowroomModel } from "@/journey/showroom3d/mod
 import { buildScene, elevationCamera, floorDepthFor, keepInFrame, outlineBox, pitchFor, screenBox, wallViewExtent } from "@/journey/showroom3d/scene";
 import { canvasFor, composeWall, wallLength } from "@/journey/wallScenes/composition";
 import { addedByEdit, drawPro, notPieceMask, pasteRegion, proPiece } from "@/journey/wallScenes/proLayers";
-import { FILLS_PLACE, cleanPiece, exactBox, keepOffOthers, matteToSketch, opaqueBox } from "@/journey/library/compose";
+import { fillsPlace, cleanPiece, exactBox, keepOffOthers, matteToSketch, opaqueBox } from "@/journey/library/compose";
 import { pieceLayer } from "@/journey/wallScenes/layerAlgorithm";
 import { LIB_CAMERA, LIB_LIGHT, keyFor } from "@/journey/library/pieceLibrary";
 import { sampleRoom } from "@/journey/library/reference";
@@ -152,7 +152,7 @@ export function aiDrift(a: Rgba, id: string) {
   }
 }
 
-type Piece = { id: string; category: string; box: PctBox; depth: number; vis: Float32Array; blob: Float32Array; foot: { x0: number; x1: number; z0: number; z1: number } };
+type Piece = { id: string; category: string; shape?: string; box: PctBox; depth: number; vis: Float32Array; blob: Float32Array; foot: { x0: number; x1: number; z0: number; z1: number } };
 
 /** One wall of one room through the pipeline, measured. */
 export function benchWall(s: JourneyState, roomName: string, wall: Wall, keepImage = false, method: BenchMethod = "taken-apart"): WallResult | null {
@@ -203,7 +203,7 @@ export function benchWall(s: JourneyState, roomName: string, wall: Wall, keepIma
     if (k >= 0) for (let p = 0; p < vis.length; p++) if (tPhoto.id[p] === k) { vis[p] = 1; n++; }
     if (n < 30) continue; // hardly visible: not a layer worth measuring
     const blob = morph(morph(morph(vis, W, all, 2, true), W, all, 4, true), W, all, 4, false);
-    pieces.push({ id: id!, category: pm.category, box, depth, vis, blob, foot: { x0: bb.min.x, x1: bb.max.x, z0: bb.min.z, z1: bb.max.z } });
+    pieces.push({ id: id!, category: pm.category, shape: pm.shape, box, depth, vis, blob, foot: { x0: bb.min.x, x1: bb.max.x, z0: bb.min.z, z1: bb.max.z } });
   }
   if (!pieces.length) return null;
 
@@ -293,7 +293,7 @@ export function benchWall(s: JourneyState, roomName: string, wall: Wall, keepIma
       // the pieces in front (step 4). Recolour, the room's light level, sun, finish, 3D shadows and soft edges need
       // WebGL or are colour-only, as before
       const kept = pieceLayer({
-        src: asset, target: exactBox((obj && outlineBox(obj, camera)) || q.box, W, H), W, H, outline: within, fill: FILLS_PLACE.has(q.category),
+        src: asset, target: exactBox((obj && outlineBox(obj, camera)) || q.box, W, H), W, H, outline: within, fill: fillsPlace(q),
         light: real ? { normals: tPhoto.normal, light: roomCam, studio: LIB_LIGHT } : undefined,
         order: { ids: idsOf, id: q.id, isStanding: (id) => standing.some((p) => p.id === id), own: within },
       });
