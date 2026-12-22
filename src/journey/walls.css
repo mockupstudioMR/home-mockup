@@ -134,6 +134,7 @@
 .mu .lw-label{position:absolute;z-index:3;transform:translate(-50%,-190%);padding:5px 10px;border-radius:999px;background:var(--ink);color:#fff;font-size:12px;font-weight:600;white-space:nowrap;pointer-events:none}
 .mu .lw-bar{display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;align-items:center}
 .mu .lw-tabs,.mu .lw-tools{display:flex;flex-wrap:wrap;gap:6px}
+.mu .lw-err{flex-basis:100%;margin:2px 0 0;color:#8a2c1c}
 .mu .lw-tab{min-height:44px;padding:0 14px;border-radius:999px;border:1px solid var(--line2,#E2D2CA);background:#fff;font:600 14px inherit;font-family:inherit;color:var(--ink);cursor:pointer}
 .mu .lw-tab.on,.mu .lw-tab[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:#fff}
 .mu .lw-opts{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px}

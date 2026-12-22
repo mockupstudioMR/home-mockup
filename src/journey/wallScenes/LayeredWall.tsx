@@ -102,6 +102,16 @@ export function LayeredWall({ wall, scene }: { wall: Pic; scene: WallScene }) {
   const at = (n: string, l: Layer) => Math.min(picks[n] ?? 0, l.variations.length - 1);
   const final = s.showroom?.final?.[wall];
   const same = !!final && final.scene === scene.manifestUrl && JSON.stringify(final.picks) === JSON.stringify(picks);
+  /** The chosen options flattened into one final picture (as the showroom draws them), kept with the journey. */
+  const confirmNow = async (): Promise<string> => {
+    const url = await flatten(m, shown, at);
+    const sceneUrl = scene.manifestUrl ?? "", chosen = { ...picks };
+    set((p) => ({
+      showroom: { ...(p.showroom ?? { edits: {} }), edits: p.showroom?.edits ?? {}, final: { ...(p.showroom?.final ?? {}), [wall]: { url, scene: sceneUrl, picks: chosen, at: new Date().toISOString() } } },
+    }));
+    if (wall !== "room") void saveConfirmed(s, wall, chosen, url);
+    return url;
+  };
 
   return (
     <div className="lw">
@@ -129,10 +139,9 @@ export function LayeredWall({ wall, scene }: { wall: Pic; scene: WallScene }) {
         <div className="lw-tools">
           <button type="button" className="lw-tab" aria-pressed={hide} onClick={() => setHide(!hide)}>{hide ? "Show dots" : "Hide dots"}</button>
           <button type="button" className="lw-tab" aria-pressed={steps} onClick={() => setSteps(!steps)}>{steps ? "Hide step by step" : "Step by step"}</button>
-          <ConfirmButton wall={wall} sceneUrl={scene.manifestUrl ?? ""} m={m} layers={shown} at={at} picks={picks} done={same} />
-          {same && final
-            ? <PhotorealButton wall={wall} finalUrl={final.url} made={!!final.real} />
-            : <button type="button" className="lw-tab" disabled title="Confirm options first">Make it photoreal (1 AI picture)</button>}
+          <ConfirmButton confirm={confirmNow} done={same} />
+          {/* always works: options not confirmed yet (or changed since) are confirmed first, then the photograph is made */}
+          <PhotorealButton wall={wall} finalUrl={same && final ? final.url : null} confirm={confirmNow} made={same && !!final?.real} />
           {changed > 0 && <button type="button" className="lw-tab" onClick={backToPreview}>Back to my preview</button>}
         </div>
       </div>
@@ -169,18 +178,13 @@ export function LayeredWall({ wall, scene }: { wall: Pic; scene: WallScene }) {
 }
 
 /** Flattens the chosen options into one picture (as the showroom draws them) and keeps it with the journey. */
-function ConfirmButton({ wall, sceneUrl, m, layers, at, picks, done }: { wall: Pic; sceneUrl: string; m: Manifest; layers: [string, Layer][]; at: (n: string, l: Layer) => number; picks: Record<string, number>; done: boolean }) {
-  const { s, set } = useJourney();
+function ConfirmButton({ confirm: confirmNow, done }: { confirm: () => Promise<string>; done: boolean }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const confirm = async () => {
     setBusy(true); setErr("");
     try {
-      const url = await flatten(m, layers, at);
-      set((p) => ({
-        showroom: { ...(p.showroom ?? { edits: {} }), edits: p.showroom?.edits ?? {}, final: { ...(p.showroom?.final ?? {}), [wall]: { url, scene: sceneUrl, picks: { ...picks }, at: new Date().toISOString() } } },
-      }));
-      if (wall !== "room") void saveConfirmed(s, wall, picks, url);
+      await confirmNow();
     } catch {
       setErr("The final picture could not be made. Try again.");
     } finally { setBusy(false); }
@@ -196,13 +200,19 @@ function ConfirmButton({ wall, sceneUrl, m, layers, at, picks, done }: { wall: P
 }
 
 /** One AI picture, only on this button: the confirmed wall turned into a real photograph, kept with the journey. */
-function PhotorealButton({ wall, finalUrl, made }: { wall: Pic; finalUrl: string; made: boolean }) {
+function PhotorealButton({ wall, finalUrl: confirmed, confirm, made }: { wall: Pic; finalUrl: string | null; confirm: () => Promise<string>; made: boolean }) {
   const { s, set } = useJourney();
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState("");
   const [err, setErr] = useState("");
   const go = async () => {
-    setBusy(true); setErr("");
+    setErr("");
+    let finalUrl = confirmed;
     try {
+      if (!finalUrl) {
+        setBusy("Confirming your options…");
+        try { finalUrl = await confirm(); } catch { throw new Error("Your options couldn't be confirmed (the picture couldn't be saved). Try again."); }
+      }
+      setBusy("Making the photograph (up to 2 minutes)…");
       // step 7 is told the room's light (step 1) as this wall's camera sees it
       const { buildModel } = await import("../showroom3d/model"), { lightWordsFor } = await import("../showroom3d/scene");
       const real = await photorealWall(s, finalUrl, wall === "room" ? undefined : lightWordsFor(buildModel(s), wall));
@@ -213,14 +223,14 @@ function PhotorealButton({ wall, finalUrl, made }: { wall: Pic; finalUrl: string
       });
     } catch (e) {
       setErr((e as Error).message || "The photograph could not be made. Try again.");
-    } finally { setBusy(false); }
+    } finally { setBusy(""); }
   };
   return (
     <>
-      <button type="button" className="lw-tab" disabled={busy} onClick={go} aria-live="polite">
-        {busy ? "Making the photograph…" : made ? "Make the photograph again (1 AI picture)" : "Make it photoreal (1 AI picture)"}
+      <button type="button" className="lw-tab" disabled={!!busy} onClick={go} aria-live="polite">
+        {busy || (made ? "Make the photograph again (1 AI picture)" : "Make it photoreal (1 AI picture)")}
       </button>
-      {err && <span className="small" role="alert">{err}</span>}
+      {err && <p className="small lw-err" role="alert">{err}</p>}
     </>
   );
 }
