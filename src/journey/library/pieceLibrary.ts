@@ -82,6 +82,20 @@ export function fromRow(r: Row): LibAsset | null {
   return { id: r.id, key, pieceUrl: r.image_paths[0], referenceUrl: r.image_paths[1], width: r.width, height: r.height, approved: r.approved };
 }
 
+/**
+ * Which library pictures a wall is made from: a fingerprint of the approved picture (its stored address: a remake in
+ * Admin › Piece library saves it under a new name) for every key the wall's pieces need, or none yet. Stored with the
+ * wall when it is made; a different fingerprint later means a piece was remade, approved or unapproved since, so the
+ * wall shows as outdated (it is not remade by itself: the person asks).
+ */
+export function libraryStamp(m: ShowroomModel, wall: Wall, seen: (p: PieceModel) => boolean, lib: Map<string, LibAsset>): string {
+  const keys = [...new Set([...keysForWall(m, wall, seen).values()].map(keyOf))].sort();
+  const raw = keys.map((k) => { const a = lib.get(k); return `${k}=${a ? storedUrl(a.pieceUrl) : "-"}`; }).join("|");
+  let h = 2166136261;
+  for (let i = 0; i < raw.length; i++) h = Math.imul(h ^ raw.charCodeAt(i), 16777619);
+  return (h >>> 0).toString(36);
+}
+
 /** What a wall needs from the library: one key per piece seen on it. */
 export function keysForWall(m: ShowroomModel, wall: Wall, seen: (p: PieceModel) => boolean): Map<string, LibKey> {
   const out = new Map<string, LibKey>();

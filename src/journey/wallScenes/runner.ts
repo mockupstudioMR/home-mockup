@@ -15,7 +15,7 @@ import { storeDesignImage } from "../services";
 import type { JourneyState, Wall } from "../state";
 import { buildModel, seenOn, type ShowroomModel } from "../showroom3d/model";
 import { addedByEdit, blackOut, drawPro, flatIntrusion, growByColours, layerOnBlack, notPieceMask, onBlack, pasteRegion, proPiece, type ProPiece } from "./proLayers";
-import { LIB_CAMERA, LIB_LIGHT, keyFor, keyOf, type LibKey } from "../library/pieceLibrary";
+import { LIB_CAMERA, LIB_LIGHT, keyFor, keyOf, libraryStamp, type LibAsset, type LibKey } from "../library/pieceLibrary";
 import { loadLibrary } from "../library/loadLibrary";
 import { FILLS_PLACE, RECOLOURED, cleanPiece, matteToSketch, exactBox, keepOffOthers, photoFinish, placePiece, recolour } from "../library/compose";
 import { referenceBox, referenceSilhouette } from "../library/reference";
@@ -28,7 +28,7 @@ import { alphaBox, altMask, keepOff, limitAlpha, centreOf, composite, cutAlt, cu
 import { wallItems, type WallItem } from "./items";
 import { layerFacts } from "./layerFacts";
 import { asset } from "@/lib/asset";
-import { loadDetailMaps } from "../library/materials";
+import { MATERIAL_KINDS, loadDetailMaps } from "../library/materials";
 import { LAYER_ALGORITHM, pieceLayer } from "./layerAlgorithm";
 import { isCustomLight, softSun } from "../showroom3d/roomLight";
 import { strayThings, type Stray } from "./strays";
@@ -56,6 +56,9 @@ export type WallScene = {
   built?: boolean;
   /** Made from the piece library (ready-made pieces, sized and recoloured). */
   library?: boolean;
+  /** Which library pictures it was made from (libraryStamp): a different one now means a piece was remade or
+   *  approved in Admin › Piece library since, and the wall is outdated. Walls made before 22 Dec 2026 have none. */
+  libraryStamp?: string;
   /** Pieces left out of a picture made from the piece library: no approved library piece of their kind yet, or a
    *  wall item (art, curtains, mirrors) the library doesn't hold. By title. */
   leftOut?: string[];
@@ -90,7 +93,7 @@ export function whiteFirst(item: WallItem, own: string): WallItem {
   if (!white) alts.unshift({ name: item.mainName, paint: own, target: `the whole wall painted ${item.mainName.toLowerCase()} in smooth flat matt paint` });
   return { ...item, mainName: white?.name ?? "Plain white", alts };
 }
-const PICTURE_VERSION = 21; // 20: thin legs and rockers kept (cleanEdge); 21: camera angle per layout box. Walls made after 2026-12-02 have every layer on black and the floor as its own layer; older walls keep theirs until made again
+const PICTURE_VERSION = 22; // 20: thin legs and rockers kept (cleanEdge); 21: camera angle per layout box; 22: every layer fix since 2 Dec (3D sketch no longer drawn onto pieces, box-like pieces fill their place, glass see-through), walls shown outdated, remade only when the person asks. Walls made after 2026-12-02 have every layer on black and the floor as its own layer; older walls keep theirs until made again
 
 const previewImage = (s: JourneyState) => s.preview?.versions[s.preview.current]?.image;
 
@@ -404,6 +407,7 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
   /** Where each option of each item comes from (by item id, option by option), for the manifest. */
   const sources = new Map<string, string[]>();
   let productsMissing: { name: string; reason: string; permanent?: boolean }[] = [];
+  let libStamp: string | undefined;
   /** (declared before the pieces are made: roomFrom3D sets it) The floor in a library style laid in the 3D room's light. */
   let floorIn: ((style: string, hex?: string, finish?: boolean) => Promise<Rgba | null>) | undefined;
   /** (set by roomFrom3D) The 3D room's light on the empty room, plain white: each piece is lit like where it stands. */
@@ -553,6 +557,7 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
   async function fromTheLibrary(): Promise<Built> {
     const W = canvas.width, H = canvas.height;
     const lib = await loadLibrary(true);
+    libStamp = libraryStamp(m, wall as Wall, (p) => seenOn(p, wall), lib);
     // only the library's pieces, resized and recoloured: a kind with no approved piece yet, and what hangs on the
     // wall, is left out (libraryChoices), never made by the AI
     const pieceModels = new Map(m.pieces.map((p) => [p.id, p]));
@@ -614,13 +619,16 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
       const flat = p.category === "rug";
       const gi = guide.ids;
       const outline = guide.alone?.[it.id];
+      // where the front-most surface is glass: a piece behind a glass table shows through it, never cut away
+      const glassAt = MATERIAL_KINDS.indexOf("glass");
+      const seeThrough = guide.materials ? Uint8Array.from(guide.materials, (v) => (v === glassAt ? 1 : 0)) : undefined;
       const { alpha, colour, shadow } = pieceLayer({
         src, target, W, H, flip: !!o.flip, outline, flat, fill: FILLS_PLACE.has(p.category),
         colourTo: o.product || !RECOLOURED.has(p.category) ? null : o.colour,
         light: { normals: guide.normals, light: guide.light, tint: guide.lightTint, materials: guide.materials, positions: guide.positions, detail: detailMaps, floor: [1, 3, 5].map((i) => parseInt(m.surfaces.floor.slice(i, i + 2), 16)) as [number, number, number], studio: o.flip ? [-LIB_LIGHT[0], LIB_LIGHT[1], LIB_LIGHT[2]] : LIB_LIGHT, level: (a) => lightAt(a) * (guide.lightLevel ?? 1), sun: flat ? sunRoom ?? undefined : sunOnPieces ?? undefined, flat, finish: true },
         roomShadows: [shadows3d.get(it.id), sunShadows?.get(it.id)],
         othersShadows: [...shadows3d.entries(), ...(sunShadows ? [...sunShadows.entries()] : [])].filter(([id]) => id !== it.id).map(([, v]) => v),
-        order: gi && !flat ? { ids: gi, id: it.id, isStanding, own: outline } : undefined,
+        order: gi && !flat ? { ids: gi, id: it.id, isStanding, own: outline, seeThrough } : undefined,
         edges: gi ? (q) => { const k = gi.data[q]; return !!k && gi.keys[k - 1] !== it.id && isStanding(gi.keys[k - 1]); } : true,
       });
       let n = 0, x0 = W, y0 = H, x1 = 0, y1 = 0, black = 0;
@@ -1024,7 +1032,7 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
     const manifestUrl = await up.put("manifest.json", new Blob([JSON.stringify(manifest)], { type: "application/json" }), "application/json");
     if (wall !== "room") void saveComposition(s, comp, { sceneKey: key, guideUrl, background: plateUrl, manifestUrl, assets });
     tick("Done");
-    return { status: "ready", key, manifestUrl, assetsUrl: up.assetsUrl, background: plateUrl, layers: saved, skipped, ...(fromLibrary ? { library: true, ...(leftOut.length ? { leftOut } : {}), ...(facingWrong.length ? { facingWrong } : {}), ...(productsMissing.length ? { productsMissing } : {}) } : built ? { built: true } : {}), ...(strays ? { strays } : {}), timings: timings(), canvas: { preset: canvas.preset, width: W, height: H, pxPerCm: canvas.pxPerCm }, at: new Date().toISOString() };
+    return { status: "ready", key, manifestUrl, assetsUrl: up.assetsUrl, background: plateUrl, layers: saved, skipped, ...(fromLibrary ? { library: true, ...(libStamp ? { libraryStamp: libStamp } : {}), ...(leftOut.length ? { leftOut } : {}), ...(facingWrong.length ? { facingWrong } : {}), ...(productsMissing.length ? { productsMissing } : {}) } : built ? { built: true } : {}), ...(strays ? { strays } : {}), timings: timings(), canvas: { preset: canvas.preset, width: W, height: H, pxPerCm: canvas.pxPerCm }, at: new Date().toISOString() };
   }
 
   // every alternative of every item, a few at a time
@@ -1182,15 +1190,20 @@ export function onProgress(l: Listener) { listeners.add(l); return () => { liste
 export function stopMaking() { if (running) running.stop = true; }
 
 /** Which walls still need a picture: never made, failed, or made from an older version of the room. */
-export function wallsToMake(s: JourneyState): Pic[] {
+export function wallsToMake(s: JourneyState, lib?: Map<string, LibAsset>): Pic[] {
   const m = buildModel(s);
   // the four walls only: the whole-room picture is still made with the image AI (some 15–25 calls), so it is made
   // only when the person asks for it by its own button, never with the walls
   return WALLS.filter((w) => {
     const sc = s.showroom?.scenes?.[w];
     // a wall where a picked shop product couldn't be drawn yet is made again too (when the person asks)
-    return !sc || sc.status !== "ready" || sc.key !== wallKey(s, m, w) || !!sc.productsMissing?.some((x) => !x.permanent);
+    return !sc || sc.status !== "ready" || sc.key !== wallKey(s, m, w) || !!sc.productsMissing?.some((x) => !x.permanent) || libraryChanged(sc, m, w, lib);
   });
+}
+
+/** A library wall whose library pictures were remade, approved or unapproved since it was made (see libraryStamp). */
+export function libraryChanged(sc: WallScene | undefined, m: ShowroomModel, wall: Pic, lib?: Map<string, LibAsset>): boolean {
+  return !!(lib && sc?.library && sc.libraryStamp && wall !== "room" && libraryStamp(m, wall, (p) => seenOn(p, wall), lib) !== sc.libraryStamp);
 }
 
 /**

@@ -18,7 +18,7 @@
  * kept off the pieces in front (4: order: the shadows too) and its edges softened (4). The layer quality benchmark
  * runs the same function (quality/layerBench.ts), so what is measured is what the app does.
  */
-import { castShadow, combineShade, featherEdge, keepOffOthers, mendNotches, photoFinish, placePiece, recolour, relightBySurface, relit, withRoomShadow } from "../library/compose";
+import { castShadow, combineShade, featherEdge, keepOffOthers, mendNotches, photoFinish, placePiece, recolour, relightBySurface, relit, seeThroughGlass, withRoomShadow } from "../library/compose";
 import { inSun, PIECE_SUN } from "./roomFrom3D";
 import { MATERIAL_KINDS, dyeMaterial, materialDetail, materialLook, type DetailMap, type MaterialKind } from "../library/materials";
 import type { PxBox, Rgba } from "./layers";
@@ -89,7 +89,9 @@ export function pieceScale(l: LightInput, alpha: Float32Array, W: number, H: num
     const count = new Map<number, number>();
     for (let p = 0; p < alpha.length; p++) if (alpha[p] >= 0.5) count.set(l.materials[p], (count.get(l.materials[p]) ?? 0) + 1);
     const fabric = [...count].filter(([k]) => ["velvet", "leather", "linen", "boucle", "rug"].includes(MATERIAL_KINDS[k] ?? "")).sort((a, b) => b[1] - a[1])[0];
-    const kind = fabric && fabric[1] >= n * 0.25 ? fabric[0] : [...count].sort((a, b) => b[1] - a[1])[0][0];
+    // glass is made see-through on its own (seeThroughGlass): the rest of the piece answers as its frame or base
+    const solid = [...count].filter(([k]) => MATERIAL_KINDS[k] !== "glass"), pool = solid.length ? solid : [...count];
+    const kind = fabric && fabric[1] >= n * 0.25 ? fabric[0] : pool.sort((a, b) => b[1] - a[1])[0][0];
     out.materials = new Uint8Array(alpha.length).fill(kind);
   }
   if (l.normals) {
@@ -147,9 +149,9 @@ export function step5Shadows(alpha: Float32Array, W: number, H: number, flat: bo
   return sh;
 }
 
-export type OrderInput = { ids: { data: Uint16Array; keys: string[] }; id: string; isStanding: (id: string) => boolean; own?: Uint8Array };
+export type OrderInput = { ids: { data: Uint16Array; keys: string[] }; id: string; isStanding: (id: string) => boolean; own?: Uint8Array; /** Where the front-most surface is glass (a piece behind shows through it). */ seeThrough?: ArrayLike<number> };
 /** Step 4 (order): kept off the pieces in front of it, as the 3D room shows them, inside its own whole outline. */
-export const step4Order = (layer: Layer, o: OrderInput) => keepOffOthers(layer, o.ids, o.id, o.isStanding, o.own);
+export const step4Order = (layer: Layer, o: OrderInput) => keepOffOthers(layer, o.ids, o.id, o.isStanding, o.own, o.seeThrough);
 
 /** Step 4 (edges): soft edges against the room, never against another piece. */
 export const step4Edges = (layer: Layer, others?: (p: number) => boolean) => featherEdge(layer, others);
@@ -216,5 +218,15 @@ export function pieceLayer(p: PieceInput): Layer & { stages: PieceStage[] } {
     keep(4, "kept off the pieces in front", layer);
   }
   if (p.edges) { layer = step4Edges(layer, typeof p.edges === "function" ? p.edges : undefined); keep(4, "soft edges", layer); }
+  // its glass see-through (the room and the pieces behind it showing, its reflections kept): where the 3D room has
+  // glass inside this piece's own outline. Read from the 3D room's material pass pixel by pixel, before pieceScale
+  // keeps one material for the whole piece
+  const glassAt = MATERIAL_KINDS.indexOf("glass");
+  if (p.edges && p.light?.materials && p.outline && !p.flat) {
+    const mats = p.light.materials, own = p.outline;
+    const glass = Uint8Array.from({ length: layer.alpha.length }, (_, q) => (own[q] && mats[q] === glassAt ? 1 : 0));
+    const seen = seeThroughGlass(layer, glass);
+    if (seen !== layer) { layer = seen; keep(6, "its glass see-through", layer); }
+  }
   return { ...layer, stages };
 }
