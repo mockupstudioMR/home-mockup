@@ -631,12 +631,16 @@ export function keepOffOthers(
   self: string,
   standing: (id: string) => boolean,
   within?: ArrayLike<number>,
+  seeThrough?: ArrayLike<number>,
 ): { colour: Rgba; alpha: Float32Array; shadow: Rgba } {
   const alpha = new Float32Array(piece.alpha), colour: Rgba = { ...piece.colour, data: new Uint8ClampedArray(piece.colour.data) }, shadow: Rgba = { ...piece.shadow, data: new Uint8ClampedArray(piece.shadow.data) };
   const other = ids.keys.map((k) => k !== self && standing(k));
   for (let p = 0; p < alpha.length; p++) {
     const n = ids.data[p];
     if (!n || !other[n - 1]) continue;
+    // the piece in front is glass there (`seeThrough`: the 3D room's material pass): this piece shows through it,
+    // so it keeps its pixels (a glass coffee table no longer cuts a hole in the sofa behind it)
+    if (seeThrough?.[p]) continue;
     const i = p * 4;
     const W = piece.colour.width, x = p % W;
     // just outside its own outline (1 px: where a stretched picture's edge rounds past the 3D outline) it is that
@@ -649,6 +653,46 @@ export function keepOffOthers(
     if (alpha[p] < 0.5) shadow.data[i] = shadow.data[i + 1] = shadow.data[i + 2] = 255;
   }
   return { colour, alpha, shadow };
+}
+
+/** How much light a glass part lets through (the room behind it, a little darker), and how much of the picture's own
+ *  glass is kept as its reflection. */
+export const GLASS_THROUGH = 0.82, GLASS_REFLECTION = 0.1;
+/**
+ * A piece's glass made see-through (`glass`: 1 where the 3D room has this piece's glass, Guide.materials). The library
+ * picture's glass shows whatever the AI painted behind it (its studio floor, a grey board), which travelled with the
+ * piece to every wall: a glass table top full of another floor. In the "pro-soft" format (room · shadow + colour) a
+ * glass pixel lets the room and the pieces behind through, a little darker (GLASS_THROUGH), and brings only the
+ * picture's reflections: a faint share of it (GLASS_REFLECTION) and its highlights (brighter than the glass's middle).
+ * One pixel in from the piece's edge and from its other parts stays as drawn: the glass's rim and the frame. `alpha`
+ * is unchanged (the glass is still the piece: hotspot, order). Fewer than 30 glass pixels: left as drawn.
+ */
+export function seeThroughGlass(piece: { colour: Rgba; alpha: Float32Array; shadow: Rgba }, glass: ArrayLike<number>): { colour: Rgba; alpha: Float32Array; shadow: Rgba } {
+  const { width: W, height: H } = piece.colour, A = piece.alpha;
+  const inner = new Uint8Array(W * H);
+  let n = 0;
+  for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
+    const p = y * W + x;
+    if (A[p] < 0.5 || !glass[p]) continue;
+    let all = true;
+    for (let dy = -1; dy <= 1 && all; dy++) for (let dx = -1; dx <= 1; dx++) { const q = p + dy * W + dx; if (A[q] < 0.5 || !glass[q]) { all = false; break; } }
+    if (all) { inner[p] = 1; n++; }
+  }
+  if (n < 30) return piece;
+  const d = piece.colour.data, L = (p: number) => d[p * 4] * 0.299 + d[p * 4 + 1] * 0.587 + d[p * 4 + 2] * 0.114;
+  const ls: number[] = [];
+  for (let p = 0; p < W * H; p++) if (inner[p]) ls.push(L(p));
+  ls.sort((a, b) => a - b);
+  const mid = ls[ls.length >> 1];
+  const colour: Rgba = { ...piece.colour, data: new Uint8ClampedArray(d) }, shadow: Rgba = { ...piece.shadow, data: new Uint8ClampedArray(piece.shadow.data) };
+  for (let p = 0; p < W * H; p++) {
+    if (!inner[p]) continue;
+    const i = p * 4, hi = Math.max(0, Math.min(1, (L(p) - mid - 12) / Math.max(20, 255 - mid)));
+    const k = GLASS_REFLECTION + 0.7 * hi;
+    for (let c = 0; c < 3; c++) colour.data[i + c] = d[i + c] * k;
+    shadow.data[i] = shadow.data[i + 1] = shadow.data[i + 2] = Math.round(255 * GLASS_THROUGH * (1 - k));
+  }
+  return { colour, alpha: piece.alpha, shadow };
 }
 
 /**

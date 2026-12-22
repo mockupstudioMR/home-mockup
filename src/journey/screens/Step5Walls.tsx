@@ -71,7 +71,7 @@ function wallLine(wp: WallPlan) {
 }
 
 const STATUS_TEXT: Record<WallStatus, string> = {
-  ready: "Ready", making: "Making now", waiting: "Waiting", failed: "Couldn't be made", outdated: "Room changed · make again", incomplete: "Your pick not shown yet · make again", stopped: "Stopped", none: "Not made yet",
+  ready: "Ready", making: "Making now", waiting: "Waiting", failed: "Couldn't be made", outdated: "Out of date · make again", incomplete: "Your pick not shown yet · make again", stopped: "Stopped", none: "Not made yet",
 };
 
 /** The room's hyper-realistic pictures: one per wall, every piece swappable. Made for all walls up front. */
@@ -532,7 +532,7 @@ function OneWall({ param }: { param?: string }) {
           ) : own?.status === "ready" && own.manifestUrl && own.assetsUrl && !made ? (
             // The person's own wall: a photograph in their preview's style, every piece swappable.
             <div className="ws-scene">
-              {ownStatus === "outdated" && <p className="ws-sample" role="note">Your room changed since this picture was made. Make it again from "All walls".</p>}
+              {ownStatus === "outdated" && <p className="ws-sample" role="note">This picture is out of date: your room, its pieces or the way pictures are made changed since. Make it again from "All walls".</p>}
               {ownStatus === "incomplete" && <p className="ws-sample" role="note">A product you picked couldn't be drawn yet, so a similar piece shows. Make it again from "All walls" to try once more.</p>}
               <LayeredWall wall={w} scene={own} />
             </div>

@@ -8,7 +8,9 @@ import { saveStyleRecord } from "../sync";
 import { useJourney, type JourneyState } from "../state";
 import { buildModel } from "../showroom3d/model";
 import { buildRecord, sameRecord } from "../showroom3d/record";
-import { currentProgress, isRunning, makeRoomPictures, onProgress, stopMaking, wallKey, PICTURES, wallsToMake, type Method, type Pic, type Progress, type WallScene } from "./runner";
+import { loadLibrary } from "../library/loadLibrary";
+import type { LibAsset } from "../library/pieceLibrary";
+import { currentProgress, isRunning, libraryChanged, makeRoomPictures, onProgress, stopMaking, wallKey, PICTURES, wallsToMake, type Method, type Pic, type Progress, type WallScene } from "./runner";
 
 /** What a wall's picture is doing, for display. */
 /** "incomplete": made, but a shop product picked for it couldn't be drawn yet (a similar piece shows): make again. */
@@ -26,7 +28,13 @@ export function useRoomPictures(autoStart = false) {
   const save = useCallback((wall: Pic, scene: WallScene) => set((p) => ({
     showroom: { ...(p.showroom ?? { edits: {} }), edits: p.showroom?.edits ?? {}, scenes: { ...(p.showroom?.scenes ?? {}), [wall]: scene } },
   })), [set]);
-  const start = useCallback((walls?: Pic[], method?: Method) => void makeRoomPictures(() => latest.current, save, walls ?? wallsToMake(latest.current), method), [save]);
+  // the piece library as it is now (read fresh when the walls open): a wall made from library pictures that were
+  // remade or approved since in Admin › Piece library shows as outdated
+  const [lib, setLib] = useState<Map<string, LibAsset> | undefined>(undefined);
+  useEffect(() => { let on = true; loadLibrary(true).then((l) => { if (on) setLib(l); }).catch(() => undefined); return () => { on = false; }; }, []);
+  const libRef = useRef(lib);
+  libRef.current = lib;
+  const start = useCallback((walls?: Pic[], method?: Method) => void makeRoomPictures(() => latest.current, save, walls ?? wallsToMake(latest.current, libRef.current), method), [save]);
 
   const model = useMemo(() => buildModel(s), [s]);
   const keys = useMemo(() => Object.fromEntries(PICTURES.map((w) => [w, wallKey(s, model, w)])) as Record<Pic, string>, [s, model]);
@@ -39,7 +47,7 @@ export function useRoomPictures(autoStart = false) {
     // two walls can be made at once: a wall marked as being made while the run goes on is being made
     if (sc.status === "making") return running ? "making" : "stopped";
     if (sc.status === "failed") return sc.key === keys[w] ? "failed" : running ? "waiting" : "outdated";
-    if (sc.key !== keys[w]) return running ? "waiting" : "outdated";
+    if (sc.key !== keys[w] || libraryChanged(sc, model, w, lib)) return running ? "waiting" : "outdated";
     return sc.productsMissing?.some((x) => !x.permanent) ? "incomplete" : "ready";
   };
   const ready = canMake(s);

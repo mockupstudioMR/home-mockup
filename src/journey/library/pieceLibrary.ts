@@ -47,6 +47,15 @@ export const SAMPLE: Record<string, { kind: string; w: number; h: number }> = {
 
 /** Which way a piece faces in a wall's picture: its rotation against the rotation that faces that wall's camera. */
 const FACING: Record<Wall, number> = { A: 0, B: -Math.PI / 2, C: Math.PI, D: Math.PI / 2 };
+/**
+ * The piece turned to exactly `view` on `wall` (0 front, 90 / 270 a side, 180 its back), by the smallest turn from
+ * where it stands: the same piece, never at an angle between two of the library's views.
+ */
+export function rotForView(rot: number, wall: Wall, view: View): number {
+  const target = FACING[wall] + (view * Math.PI) / 180;
+  const d = Math.atan2(Math.sin(target - rot), Math.cos(target - rot));
+  return Math.abs(d) < 1e-9 ? rot : rot + d;
+}
 export function viewOf(p: Pick<PieceModel, "rot">, wall: Wall): View {
   const t = Math.round(((p.rot - FACING[wall]) * 180) / Math.PI / 90) * 90;
   return ((((t % 360) + 360) % 360) as View);
@@ -80,6 +89,20 @@ export function fromRow(r: Row): LibAsset | null {
   const key = parseKey(r.asset_key);
   if (!key || r.camera_key !== LIB_CAMERA.key || (r.image_paths ?? []).length < 2) return null;
   return { id: r.id, key, pieceUrl: r.image_paths[0], referenceUrl: r.image_paths[1], width: r.width, height: r.height, approved: r.approved };
+}
+
+/**
+ * Which library pictures a wall is made from: a fingerprint of the approved picture (its stored address: a remake in
+ * Admin › Piece library saves it under a new name) for every key the wall's pieces need, or none yet. Stored with the
+ * wall when it is made; a different fingerprint later means a piece was remade, approved or unapproved since, so the
+ * wall shows as outdated (it is not remade by itself: the person asks).
+ */
+export function libraryStamp(m: ShowroomModel, wall: Wall, seen: (p: PieceModel) => boolean, lib: Map<string, LibAsset>): string {
+  const keys = [...new Set([...keysForWall(m, wall, seen).values()].map(keyOf))].sort();
+  const raw = keys.map((k) => { const a = lib.get(k); return `${k}=${a ? storedUrl(a.pieceUrl) : "-"}`; }).join("|");
+  let h = 2166136261;
+  for (let i = 0; i < raw.length; i++) h = Math.imul(h ^ raw.charCodeAt(i), 16777619);
+  return (h >>> 0).toString(36);
 }
 
 /** What a wall needs from the library: one key per piece seen on it. */

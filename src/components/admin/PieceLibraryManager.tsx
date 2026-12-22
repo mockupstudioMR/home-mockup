@@ -18,6 +18,7 @@ import { isTextureUsable } from "@/journey/wallScenes/roomFrom3D";
 import { parseProductKey } from "@/journey/library/productPieces";
 import { checkPiece, type PieceReport } from "@/journey/library/pieceCheck";
 import { cleanPiece, opaqueBox, placePiece, recolour } from "@/journey/library/compose";
+import { PREVIEW_ROOM, queuedWallPreviews } from "@/journey/library/wallPreview";
 import type { Rgba } from "@/journey/wallScenes/layers";
 
 const NAMES: Record<string, string> = {
@@ -524,6 +525,10 @@ function PieceCard({ k, name, asset, onSaved, toast }: { k: LibKey; name: string
   const [ref, setRef] = useState<string | null>(null);
   const [made, setMade] = useState<string | null>(null);
   const [views, setViews] = useState<string[]>([]);
+  // the piece as a wall shows it (the wall's own steps, in a grey-floored room): replaces the quick on-black views
+  const [onWall, setOnWall] = useState(false);
+  const keyRef = useRef(k);
+  keyRef.current = k;
   const [why, setWhy] = useState("");
   const [busy, setBusy] = useState("");
   const [frame, setFrame] = useState(FRAMES[0]);
@@ -535,7 +540,14 @@ function PieceCard({ k, name, asset, onSaved, toast }: { k: LibKey; name: string
   useEffect(() => {
     let live = true;
     setWhy("");
-    if (shown) previews(shown).then((v) => { if (!live) return; setViews(v); if (!v.length) setWhy("Nothing of the piece is left after cleaning: its background isn't see-through, or it is empty. Remake it."); }, (e: Error) => { if (live) { setViews([]); setWhy(`The preview couldn't be made: ${e.message || "the picture didn't load"}.`); } });
+    setOnWall(false);
+    if (shown) previews(shown).then((v) => {
+      if (!live) return;
+      setViews(v);
+      if (!v.length) { setWhy("Nothing of the piece is left after cleaning: its background isn't see-through, or it is empty. Remake it."); return; }
+      // then as walls show it: cut to its sketch, placed on its 3D outline, relit, its shadow and glass (wallPreview.ts)
+      queuedWallPreviews(keyRef.current, shown, [null, ...SAMPLES]).then((w) => { if (live && w.length) { setViews(w); setOnWall(true); } }, () => undefined);
+    }, (e: Error) => { if (live) { setViews([]); setWhy(`The preview couldn't be made: ${e.message || "the picture didn't load"}.`); } });
     else setViews([]);
     return () => { live = false; };
   }, [shown]);
@@ -575,7 +587,7 @@ function PieceCard({ k, name, asset, onSaved, toast }: { k: LibKey; name: string
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
         {ref || asset?.referenceUrl ? <img src={ref ?? asset!.referenceUrl} alt="3D sketch" style={{ ...tile, background: "#EEEAE4" }} /> : <button type="button" className="btn ghost sm" style={tile} onClick={draw} disabled={!!busy}>Draw the 3D sketch</button>}
-        {views[0] ? <img src={views[0]} alt="The piece on black" style={{ ...tile, background: "#000" }} />
+        {views[0] ? <img src={views[0]} alt={onWall ? "The piece as a wall shows it" : "The piece on black"} title={onWall ? "As a wall shows it: the wall's own steps, in a grey-floored room" : "On black (the wall preview is on its way)"} style={{ ...tile, background: onWall ? PREVIEW_ROOM.wall : "#000" }} />
           : shown ? <img src={shown} alt="The piece as made" title="The picture as made (no preview)" style={{ ...tile, background: "repeating-conic-gradient(#ddd 0 25%,#fff 0 50%) 0 0/16px 16px" }} />
           : <div style={{ ...tile, background: "#000", display: "flex", alignItems: "center", justifyContent: "center", color: "#aaa", fontSize: 12 }}>No piece yet</div>}
       </div>
@@ -583,7 +595,7 @@ function PieceCard({ k, name, asset, onSaved, toast }: { k: LibKey; name: string
       {shown && <Checks report={report} />}
       {views.length > 1 && (
         <div style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 6, marginTop: 6 }}>
-          {views.slice(1).map((v, i) => <img key={i} src={v} alt={`Recoloured ${SAMPLES[i]}`} style={{ ...tile, background: "#000" }} />)}
+          {views.slice(1).map((v, i) => <img key={i} src={v} alt={`Recoloured ${SAMPLES[i]}`} style={{ ...tile, background: onWall ? PREVIEW_ROOM.wall : "#000" }} />)}
         </div>
       )}
       <div style={{ display: "flex", gap: 6, marginTop: 8, flexWrap: "wrap", alignItems: "center" }}>
