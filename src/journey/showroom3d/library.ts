@@ -162,19 +162,29 @@ export function fabricIn(text: string): Fabric | undefined {
 /** What a layout piece is, from its kind and label. `wM`/`dM` are its footprint in metres. */
 export function categoryOf(kind: string, label: string, wM = 1, dM = 1): Category {
   const t = `${kind} ${label}`.toLowerCase();
+  // the piece is named first; what follows "at", "of", "with", "by", a bracket… only says where it stands or what it
+  // goes with: "Bench at the foot of the bed" is a bench and "nightstand (left of bed)" a nightstand, never a bed
+  // (both were drawn as a second bed). Only when that first part names nothing is the whole name read
+  const head = t.split(/\s(?:at|of|with|by|beside|near|next to|in front|behind|under|for|on|and)\s|\s[–-]\s|[(,;:]/)[0];
+  const own = classify(head, wM, dM);
+  return own !== "other" ? own : classify(t, wM, dM);
+}
+
+function classify(t: string, wM: number, dM: number): Category {
   if (/piano/.test(t)) return "piano";
   if (/\brug\b|carpet/.test(t)) return "rug";
   if (/sofa|couch|sectional|settee|loveseat/.test(t)) return "sofa";
-  if (/\bbed\b|bedframe/.test(t) && !/bedside/.test(t)) return "bed";
+  // a bed's companions before the bed itself ("bed bench", "bedside table"; a bedside lamp is a lamp)
+  if (/bench|ottoman|pouf/.test(t)) return "bench";
+  if (/bedside|nightstand|side table|end table/.test(t) && !/lamp/.test(t)) return "side";
+  if (/\bbed\b|bedframe/.test(t)) return "bed";
   if (/lamp|light/.test(t)) return "lamp";
   if (/plant|tree/.test(t)) return "plant";
   if (/desk/.test(t) && !/chair/.test(t)) return "desk";
   if (/dining/.test(t) && /table/.test(t)) return "dining";
   if (/(dining|desk|office|side) chair|stool/.test(t)) return "dchair";
-  if (/bedside|nightstand|side table|end table/.test(t)) return "side";
   if (/table/.test(t)) return Math.max(wM, dM) < 0.75 ? "side" : "table";
   if (/chair|armchair/.test(t)) return "chair";
-  if (/bench|ottoman|pouf|stool/.test(t)) return "bench";
   if (/shel|bookcase|[eé]tag/.test(t)) return "shelf";
   if (/wardrobe|closet|armoire/.test(t)) return "wardrobe";
   if (/\btv\b|media/.test(t)) return "media";

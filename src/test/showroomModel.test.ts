@@ -168,6 +168,18 @@ describe("the shape library", () => {
     expect(categoryOf("keep", "Upright piano")).toBe("piano");
     expect(categoryOf("other", "Thing")).toBe("other");
   });
+  it("a bed's bench and nightstands are never beds (Monica's wall, 22 Dec 2026: a second bed at the bed's foot)", () => {
+    expect(categoryOf("bench", "Bench at the foot of the bed", 1.4, 0.4)).toBe("bench");
+    expect(categoryOf("bench", "Bed bench", 1.4, 0.4)).toBe("bench");
+    expect(categoryOf("table", "nightstand (left of bed)", 0.5, 0.4)).toBe("side");
+    expect(categoryOf("table", "Bedside table", 0.5, 0.4)).toBe("side");
+    expect(categoryOf("other", "Bedside lamp")).toBe("lamp");
+    expect(categoryOf("bed", "Bed with two nightstands", 1.6, 2)).toBe("bed");
+    expect(categoryOf("bed", "Double bed")).toBe("bed");
+    expect(categoryOf("storage", "Wall-mounted TV unit")).toBe("media");
+    expect(categoryOf("sofa", "L-shape sofa")).toBe("sofa");
+    expect(categoryOf("other", "Light oak bed")).toBe("bed");
+  });
   it("has a default and unique ids in every category", () => {
     for (const [cat, shapes] of Object.entries(LIBRARY)) {
       expect(shapes.length, cat).toBeGreaterThan(0);
