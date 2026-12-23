@@ -336,7 +336,8 @@ export function benchWall(s: JourneyState, roomName: string, wall: Wall, keepIma
     for (const o of pieces) if (o !== q) for (let p = 0; p < others.length; p++) if (o.blob[p] > others[p]) others[p] = o.blob[p];
     // the app's own rule (runner.ts → notPieceMask); the wall here is the true wall (runner.ts finds it by colour)
     const notPiece = notPieceMask(photo, plate, q.blob, area, wallTruth, { surface, standingOthers: others, anyPiece });
-    layers.push(asLayer(q, proPiece(photo, plate, q.blob, core, area, others, notPiece)));
+    // runner.ts: a cut-out kept off the pieces in front of it, as the 3D room's id render shows them, inside its whole outline
+    layers.push(asLayer(q, keepOffOthers(proPiece(photo, plate, q.blob, core, area, others, notPiece), idsOf, q.id, (id) => standing.some((p) => p.id === id), aloneOf(q.id))));
   }
   layers.sort((a, b) => a.z - b.z);
 
