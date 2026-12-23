@@ -1,4 +1,4 @@
-# Layer quality — 2026-12-22 (d4aee9a)
+# Layer quality — 2026-12-23 (e099195)
 
 **Realistic score 99.4 / 100** (the library method, the default for walls, under real conditions; see below). Cut-out method: **99.6 / 100** over 22 walls (100 = perfect). Lower is better for every metric (%).
 
