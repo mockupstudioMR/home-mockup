@@ -301,7 +301,44 @@ export function placePiece(piece: Rgba, target: PxBox, W: number, H: number, fli
     for (let c = 0; c < 3; c++) colour.data[i + c] = (at(ux, vy, c) * a00 * w00 + at(ux + 1, vy, c) * a10 * w10 + at(ux, vy + 1, c) * a01 * w01 + at(ux + 1, vy + 1, c) * a11 * w11) / aw;
     alpha[p] = 1;
   }
-  return { colour, alpha };
+  return shape && fills ? fitRowsToShape({ colour, alpha }, shape, target, W, H) : { colour, alpha };
+}
+
+/** How far a row's span may differ from the 3D outline's (ratio) and still be moved onto it. */
+const ROW_FIT = 0.45;
+/**
+ * Each row of a placed piece moved onto the 3D outline's own row (its outer ends, left and right): the columns line
+ * up for the piece as a whole only, so a part narrower or wider in the sample than in the plan (a round table's foot,
+ * a top's overhang) stayed off its place. A row whose span differs from the outline's by more than ROW_FIT (a leg
+ * the sample lacks or has elsewhere) is left as it is, so nothing is ever smeared across a gap.
+ */
+export function fitRowsToShape(placed: { colour: Rgba; alpha: Float32Array }, shape: ArrayLike<number>, target: PxBox, W: number, H: number): { colour: Rgba; alpha: Float32Array } {
+  const rows = fitLines(placed, shape, target, W, H, true);
+  return fitLines(rows, shape, target, W, H, false);
+}
+
+/** fitRowsToShape along one axis: every row (`rows`) or every column moved onto the outline's own ends. */
+function fitLines(placed: { colour: Rgba; alpha: Float32Array }, shape: ArrayLike<number>, target: PxBox, W: number, H: number, rows: boolean): { colour: Rgba; alpha: Float32Array } {
+  const { colour, alpha } = placed;
+  const x0 = Math.max(0, target.x0), x1 = Math.min(W, target.x1), y0 = Math.max(0, target.y0), y1 = Math.min(H, target.y1);
+  const [l0, l1, s0, s1] = rows ? [y0, y1, x0, x1] : [x0, x1, y0, y1];
+  const at = (line: number, k: number) => (rows ? line * W + k : k * W + line);
+  const outC = new Uint8ClampedArray(colour.data), outA = new Float32Array(alpha);
+  for (let line = l0; line < l1; line++) {
+    let a = -1, b = -1, c = -1, d = -1;
+    for (let k = s0; k < s1; k++) { const p = at(line, k); if (alpha[p] >= 0.5) { if (a < 0) a = k; b = k; } if (shape[p]) { if (c < 0) c = k; d = k; } }
+    if (a < 0 || c < 0 || (a === c && b === d)) continue;
+    const sw = b - a + 1, tw = d - c + 1;
+    if (sw < 3 || tw < 3 || Math.abs(tw / sw - 1) > ROW_FIT) continue;
+    for (let k = s0; k < s1; k++) { const p = at(line, k); outA[p] = 0; outC[p * 4] = outC[p * 4 + 1] = outC[p * 4 + 2] = 0; }
+    for (let k = c; k <= d; k++) {
+      const sk = Math.min(b, Math.max(a, Math.round(a + ((k - c + 0.5) * sw) / tw - 0.5))), q = at(line, sk), p = at(line, k);
+      if (alpha[q] < 0.5) continue;
+      outA[p] = 1;
+      for (let j = 0; j < 3; j++) outC[p * 4 + j] = colour.data[q * 4 + j];
+    }
+  }
+  return { colour: { data: outC, width: W, height: H }, alpha: outA };
 }
 
 /**
