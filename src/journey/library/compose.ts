@@ -822,5 +822,54 @@ export function mendNotches(placed: { colour: Rgba; alpha: Float32Array }, own: 
     if (!add.length) break;
     for (const [p, r, g, b] of add) { alpha[p] = 1; d[p * 4] = r; d[p * 4 + 1] = g; d[p * 4 + 2] = b; d[p * 4 + 3] = 255; }
   }
+  bridgeThinGaps(alpha, d, own, W, H);
   return { colour, alpha };
+}
+
+/** How wide (px across) a part of the 3D outline may be to count as thin (a pole, leg, rail, stem). */
+const THIN = 3;
+/** The longest break (px along the part) bridged in a thin part. */
+const THIN_GAP = 24;
+
+/**
+ * Breaks in a thin part closed (in place): the AI's rough edge nibbles a pole or leg one or two pixels wide all the
+ * way through, so a floor lamp's stem or a chair's leg came out dashed, the room showing through the breaks. Along a
+ * part of the 3D outline (`own`) at most THIN px across, a run of up to THIN_GAP transparent pixels with the piece
+ * right at both ends (in the same column for an upright part, the same row for a level one) takes the piece, its
+ * colour running from one end's to the other's. Only inside the 3D outline, so a gap the room's piece has (between
+ * legs, spindles) never closes.
+ */
+export function bridgeThinGaps(alpha: Float32Array, d: Uint8ClampedArray, own: ArrayLike<number>, W: number, H: number): void {
+  const across = (p: number, upright: boolean) => {
+    // the outline's width through p, across the part (level for an upright part)
+    const step = upright ? 1 : W, x = p % W, y = (p - x) / W;
+    let n = 1;
+    for (let k = 1; k <= THIN; k++) { const q = p - k * step; if ((upright ? x - k < 0 : y - k < 0) || !own[q]) break; n++; }
+    for (let k = 1; k <= THIN; k++) { const q = p + k * step; if ((upright ? x + k >= W : y + k >= H) || !own[q]) break; n++; }
+    return n;
+  };
+  const add: [number, number, number, number][] = [];
+  for (const upright of [true, false]) {
+    const lines = upright ? W : H, len = upright ? H : W;
+    const at = (line: number, k: number) => (upright ? k * W + line : line * W + k);
+    for (let line = 0; line < lines; line++) {
+      let k = 1;
+      while (k < len - 1) {
+        const p = at(line, k);
+        if (alpha[p] >= 0.5 || !own[p] || alpha[at(line, k - 1)] < 0.5) { k++; continue; }
+        // a break starts at k, the piece just before it: find its other end
+        let e = k;
+        while (e < len && e - k < THIN_GAP && alpha[at(line, e)] < 0.5 && own[at(line, e)] && across(at(line, e), upright) <= THIN) e++;
+        if (e < len && e > k && alpha[at(line, e)] >= 0.5) {
+          const a = at(line, k - 1), b = at(line, e);
+          for (let j = k; j < e; j++) {
+            const t = (j - k + 1) / (e - k + 1);
+            add.push([at(line, j), d[a * 4] * (1 - t) + d[b * 4] * t, d[a * 4 + 1] * (1 - t) + d[b * 4 + 1] * t, d[a * 4 + 2] * (1 - t) + d[b * 4 + 2] * t]);
+          }
+        }
+        k = Math.max(k + 1, e);
+      }
+    }
+  }
+  for (const [p, r, g, b] of add) { alpha[p] = 1; d[p * 4] = r; d[p * 4 + 1] = g; d[p * 4 + 2] = b; d[p * 4 + 3] = 255; }
 }
