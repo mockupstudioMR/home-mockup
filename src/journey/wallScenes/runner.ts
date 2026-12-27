@@ -972,7 +972,11 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
         // a piece is always drawn (the room underneath is empty), its main option cut from the photo itself
         const bm = baseMasks[item.id];
         const mArea = pxBox(box, W, H, (at?.cutPadding ?? 0.28) + 0.4);
-        const main = built ? built.mains.get(item.id)?.piece ?? null : bm ? proPiece(base, plate, bm, pxBox(box, W, H, 0.03), mArea, othersOf(item.id), notPiece(base, bm, item.id, mArea, baseWall ??= wallOf(base))) : null;
+        const isStanding = (id: string) => m.pieces.some((p) => p.id === id && p.category !== "rug");
+        const cutOut = !built && bm ? proPiece(base, plate, bm, pxBox(box, W, H, 0.03), mArea, othersOf(item.id), notPiece(base, bm, item.id, mArea, baseWall ??= wallOf(base))) : null;
+        // a cut-out is kept off the pieces in front of it too, as the 3D room's id render shows them (like built and
+        // library pieces): its outline reached over the chair in front, and its shadow darkened it
+        const main = built ? built.mains.get(item.id)?.piece ?? null : cutOut && guide.ids && isStanding(item.id) ? { ...cutOut, ...keepOffOthers(cutOut, guide.ids, item.id, isStanding, guide.alone?.[item.id]) } : cutOut;
         // never a gap where a piece stood: if one can't be cut, the whole wall uses the cut-outs over the photo
         if (!main || main.cover < 0.05) return giveUp(`${item.title} couldn't be cut out of the photo`);
         const variants = [{ px: base, piece: main, name: item.mainName, from: sourceFor(0) }, ...ok.filter((o) => o.piece).map((o) => ({ px: o.px, piece: o.piece!, name: o.name, from: sourceFor(o.alt + 1) }))];

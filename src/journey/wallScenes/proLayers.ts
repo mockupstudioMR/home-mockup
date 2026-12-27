@@ -497,7 +497,45 @@ export function notPieceMask(img: Rgba, plate: Rgba, blob: Float32Array, area: P
     if (wall[p] < 0.5) continue;
     if (off(p) <= T) out[p] = 1;
   }
-  return out;
+  return baseShadowWall(img, plate, blob, area, wall, out);
+}
+
+/**
+ * The wall in a piece's contact shadow, seen beside its feet, between its legs or under a raised bottom shelf (an
+ * etagère, a TV unit, a desk): darker than the empty room there, so `off` above doesn't count it as wall, and with
+ * multiply + lighten it would be drawn with the piece as a dark band of old wall. Taken out where `wall` has it and
+ * the photo is the empty room evenly darkened (same colour, scaled), in the outline's lower 40% only, grown from
+ * the wall already taken out, from the wall outside the outline, or from the picture's bottom edge (where the wall
+ * runs on out of the frame), so it is always joined to the bare wall. A piece whose own pixels (not wall) look like
+ * the room darkened (a grey cabinet on a grey wall: over a quarter of them) keeps every such pixel, as in `peelEdge`.
+ */
+function baseShadowWall(img: Rgba, plate: Rgba, blob: Float32Array, area: PxBox, wall: Float32Array, out: Float32Array): Float32Array {
+  const w = img.width;
+  let by0 = Infinity, by1 = -1, all = 0, like = 0;
+  for (let y = area.y0; y < area.y1; y++) for (let x = area.x0; x < area.x1; x++) {
+    const p = y * w + x;
+    if (blob[p] < 0.5) continue;
+    by0 = Math.min(by0, y); by1 = Math.max(by1, y);
+    if (out[p] || wall[p] >= 0.5) continue;
+    all++;
+    if (shaded(img, plate, p) <= 2 * SHADED_ROOM) like++;
+  }
+  if (by1 < 0 || like > 0.25 * all) return out;
+  const low = Math.round(by0 + (by1 - by0) * 0.6);
+  const can = (p: number) => blob[p] >= 0.5 && !out[p] && wall[p] >= 0.5 && shaded(img, plate, p) <= SHADED_ROOM;
+  const res = new Float32Array(out), stack: number[] = [];
+  for (let y = Math.max(area.y0, low); y < area.y1; y++) for (let x = area.x0; x < area.x1; x++) {
+    const p = y * w + x;
+    // on the picture's bottom edge the wall runs on out of the frame: joined to the bare wall there
+    if (y === img.height - 1 && can(p)) { res[p] = 1; stack.push(p); continue; }
+    if (!(out[p] || (blob[p] < 0.5 && wall[p] >= 0.5))) continue;
+    for (const q of [x > area.x0 ? p - 1 : -1, x < area.x1 - 1 ? p + 1 : -1, y > low ? p - w : -1, y < area.y1 - 1 ? p + w : -1]) if (q >= 0 && !res[q] && can(q)) { res[q] = 1; stack.push(q); }
+  }
+  while (stack.length) {
+    const p = stack.pop()!, x = p % w, y = (p - x) / w;
+    for (const q of [x > area.x0 ? p - 1 : -1, x < area.x1 - 1 ? p + 1 : -1, y > low ? p - w : -1, y < area.y1 - 1 ? p + w : -1]) if (q >= 0 && !res[q] && can(q)) { res[q] = 1; stack.push(q); }
+  }
+  return res;
 }
 
 /**
