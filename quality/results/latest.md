@@ -1,44 +1,44 @@
-# Layer quality — 2026-12-26 (18040dc)
+# Layer quality — 2026-12-27 (dd316cb)
 
-**Realistic score 99.5 / 100** (the library method, the default for walls, under real conditions; see below). Cut-out method: **99.6 / 100** over 22 walls (100 = perfect). Lower is better for every metric (%).
+**Realistic score 99.5 / 100** (the library method, the default for walls, under real conditions; see below). Cut-out method: **99.8 / 100** over 22 walls (100 = perfect). Lower is better for every metric (%).
 
 | Metric | All walls |
 |---|---|
-| wrongOwner | 1.0 |
+| wrongOwner | 0.5 |
 | orderInversion | 0.0 |
-| overlapPieces | 0.3 |
-| overlapRoom | 0.6 |
+| overlapPieces | 0.1 |
+| overlapRoom | 0.2 |
 | missing | 0.0 |
-| doubleCover | 0.3 |
-| shadowOnFront | 0.3 |
+| doubleCover | 0.1 |
+| shadowOnFront | 0.0 |
 | compositeError | 0.4 |
 
 ## Walls, worst first
 
 | Room · wall | Score | Layers | wrongOwner | orderInversion | overlapPieces | overlapRoom | missing | doubleCover | shadowOnFront | compositeError | Most wrong pixels |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| round-dining · D | 98.1 | 5 | 2.1 | 0.0 | 4.8 | 0.0 | 0.5 | 5.0 | 4.8 | 1.1 | Dining chair (1.2%), Dining chair (0.6%), Round dining table (0.3%) |
-| corner · D | 98.1 | 2 | 5.5 | 0.0 | 0.0 | 5.1 | 0.0 | 0.0 | 0.0 | 0.2 | Etagere shelf (5.1%), Olive tree plant (0.4%) |
-| suite · B | 98.9 | 3 | 2.8 | 0.0 | 0.6 | 1.7 | 0.0 | 0.5 | 0.3 | 0.6 | Desk (1.2%), Desk chair (1.2%), Floor lamp (0.4%) |
-| bedroom · A | 99.0 | 3 | 2.9 | 0.0 | 0.0 | 2.8 | 0.0 | 0.0 | 0.0 | 0.4 | Double bed (2.7%), Nightstand (0.1%), Nightstand (0.1%) |
-| dining · B | 99.4 | 5 | 0.9 | 0.0 | 1.5 | 0.1 | 0.0 | 1.4 | 0.1 | 0.9 | Dining chair (0.6%), Dining chair (0.1%), Dining chair (0.1%) |
+| bedroom · A | 99.0 | 3 | 2.8 | 0.0 | 0.0 | 2.7 | 0.0 | 0.0 | 0.0 | 0.4 | Double bed (2.7%), Nightstand (0.1%) |
+| round-dining · D | 99.3 | 5 | 2.0 | 0.0 | 0.1 | 0.0 | 0.5 | 0.1 | 0.0 | 1.1 | Dining chair (1.2%), Dining chair (0.7%), Dining chair (0.1%) |
+| suite · B | 99.4 | 3 | 1.6 | 0.0 | 0.3 | 0.4 | 0.0 | 0.3 | 0.0 | 0.6 | Desk chair (1.3%), Desk (0.3%) |
 | living-dining · B | 99.5 | 6 | 1.4 | 0.0 | 0.1 | 0.8 | 0.0 | 0.1 | 0.0 | 0.5 | Bookcase (0.8%), Dining chair (0.2%), Dining chair (0.2%) |
-| bedroom · C | 99.6 | 2 | 1.3 | 0.0 | 0.2 | 0.2 | 0.0 | 0.1 | 0.2 | 0.6 | Desk chair (0.9%), Desk (0.3%) |
-| living-dining · C | 99.7 | 1 | 0.9 | 0.0 | 0.0 | 0.9 | 0.0 | 0.0 | 0.0 | 0.1 | Tv unit (0.9%) |
-| living · A | 99.7 | 5 | 0.8 | 0.0 | 0.0 | 0.4 | 0.0 | 0.0 | 0.0 | 0.7 | 3-seat sofa (0.3%), Coffee table (0.2%), Floor lamp (0.1%) |
-| reference · A | 99.7 | 4 | 0.5 | 0.0 | 0.3 | 0.0 | 0.0 | 0.3 | 0.3 | 0.6 | Round coffee table (0.4%), Wingback armchair (0.1%), Wingback armchair (0.0%) |
-| living-dining · A | 99.9 | 2 | 0.3 | 0.0 | 0.0 | 0.2 | 0.0 | 0.0 | 0.0 | 0.6 | Corner sofa (0.2%), Coffee table (0.0%) |
-| suite · A | 99.9 | 4 | 0.2 | 0.0 | 0.1 | 0.1 | 0.0 | 0.1 | 0.1 | 0.6 | Bench (0.1%), Nightstand (0.0%), Nightstand (0.0%) |
-| terracotta · A | 99.9 | 4 | 0.3 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.4 | Drum coffee table (0.2%), Tub armchair (0.1%), Curved sofa (0.0%) |
-| bedroom · D | 99.9 | 1 | 0.3 | 0.0 | 0.0 | 0.3 | 0.0 | 0.0 | 0.0 | 0.1 | Wardrobe (0.3%) |
-| corner · A | 99.9 | 4 | 0.2 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.4 | Armchair (0.2%), L-shape sofa (0.0%), Pouf (0.0%) |
-| shop · A | 99.9 | 4 | 0.2 | 0.0 | 0.0 | 0.1 | 0.0 | 0.0 | 0.0 | 0.3 | Bookcase (0.1%), 3-seat sofa (0.1%), Armchair (0.0%) |
-| corner · C | 99.9 | 1 | 0.2 | 0.0 | 0.0 | 0.2 | 0.0 | 0.0 | 0.0 | 0.1 | Sideboard (0.2%) |
-| dining · A | 99.9 | 2 | 0.1 | 0.0 | 0.0 | 0.1 | 0.0 | 0.0 | 0.0 | 0.1 | Sideboard (0.1%), Plant (0.0%) |
-| living · C | 100.0 | 1 | 0.1 | 0.0 | 0.0 | 0.1 | 0.0 | 0.0 | 0.0 | 0.1 | Sideboard (0.1%) |
+| dining · B | 99.6 | 5 | 0.6 | 0.0 | 0.8 | 0.1 | 0.0 | 0.8 | 0.0 | 0.9 | Dining chair (0.3%), Dining chair (0.1%), Dining chair (0.1%) |
+| bedroom · C | 99.7 | 2 | 1.1 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.6 | Desk chair (1.0%), Desk (0.1%) |
+| reference · A | 99.8 | 4 | 0.5 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.6 | Round coffee table (0.4%), Wingback armchair (0.1%), Wingback armchair (0.0%) |
+| living · A | 99.8 | 5 | 0.4 | 0.0 | 0.0 | 0.1 | 0.0 | 0.0 | 0.0 | 0.7 | Coffee table (0.2%), 3-seat sofa (0.2%), Armchair (0.1%) |
+| terracotta · A | 99.9 | 4 | 0.3 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.4 | Drum coffee table (0.2%), Tub armchair (0.1%) |
+| suite · A | 99.9 | 4 | 0.2 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.6 | Bench (0.1%), Bed (0.0%), Nightstand (0.0%) |
+| corner · A | 99.9 | 4 | 0.2 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.4 | Armchair (0.2%), Round coffee table (0.0%), Pouf (0.0%) |
+| living-dining · A | 99.9 | 2 | 0.1 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.6 | Corner sofa (0.1%), Coffee table (0.0%) |
+| corner · D | 99.9 | 2 | 0.2 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.2 | Olive tree plant (0.2%) |
+| shop · A | 99.9 | 4 | 0.1 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.3 | Armchair (0.0%), Bookcase (0.0%), Coffee table (0.0%) |
 | round-dining · C | 100.0 | 1 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.5 |  |
-| suite · C | 100.0 | 1 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | Wardrobe (0.0%) |
+| living-dining · C | 100.0 | 1 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.1 |  |
+| dining · A | 100.0 | 2 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.1 |  |
+| living · C | 100.0 | 1 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.1 |  |
+| corner · C | 100.0 | 1 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.1 |  |
+| bedroom · D | 100.0 | 1 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.1 |  |
 | round-dining · B | 100.0 | 1 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 |  |
+| suite · C | 100.0 | 1 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 |  |
 
 Pictures: `quality/results/images/<room>-<wall>.png` — truth | rebuilt from the layers | problems (red: shows the wrong piece or the room; yellow: a piece's own pixels missing).
 
