@@ -413,7 +413,10 @@ export function growByColours(img: Rgba, isSource: (p: number) => boolean, canTa
     if (k < DEEP_SHADOW || k > 0.97) return Infinity;
     return Math.max(Math.abs(a[i] - k * c[j]), Math.abs(a[i + 1] - k * c[j + 1]), Math.abs(a[i + 2] - k * c[j + 2]));
   };
-  const plateShows = (i: number) => Math.min(...cs.map((c) => (c[0] - e![i]) ** 2 + (c[1] - e![i + 1]) ** 2 + (c[2] - e![i + 2]) ** 2)) < T2;
+  // "the empty room shows the surface": against the empty room's own colours at the sampled spots, not the photo's
+  // (those include the shadows round the piece, so a rug lit in the empty room fell outside them under a bed's foot)
+  const plateCs = e ? surfaceColours(alsoIn!, isSource, area, y0) : [];
+  const plateShows = (i: number) => Math.min(...cs.concat(plateCs).map((c) => (c[0] - e![i]) ** 2 + (c[1] - e![i + 1]) ** 2 + (c[2] - e![i + 2]) ** 2)) < T2;
   const shadowed = (p: number) => { const i = p * 4; return scaledOff(d, i, e!, i) <= 1.5 * SHADED_ROOM && plateShows(i); };
   const own = e ? paletteOf(img, (p) => canTake(p) && !(near(p) && there(p)) && !shadowed(p), area) : [];
   const darker = (p: number) => {
@@ -435,6 +438,26 @@ export function growByColours(img: Rgba, isSource: (p: number) => boolean, canTa
     }
   }
   return out;
+}
+
+/** A picture's few colours (k-means, as growByColours groups them) at the `isSource` pixels from row `y0` down. */
+function surfaceColours(img: Rgba, isSource: (p: number) => boolean, area: PxBox, y0: number): number[][] {
+  const { width: w, data: d } = img, samples: number[][] = [];
+  const stride = Math.max(1, Math.round(Math.sqrt(((area.x1 - area.x0) * (area.y1 - y0)) / 6000)));
+  for (let y = y0; y < area.y1; y += stride) for (let x = area.x0; x < area.x1; x += stride) { const p = y * w + x; if (isSource(p)) samples.push([d[p * 4], d[p * 4 + 1], d[p * 4 + 2]]); }
+  if (samples.length < 40) return [];
+  const k = Math.min(6, Math.floor(samples.length / 10));
+  let cs = Array.from({ length: k }, (_, i) => [...samples[Math.floor(((i + 0.5) * samples.length) / k)]]);
+  for (let it = 0; it < 8; it++) {
+    const sum = cs.map(() => [0, 0, 0, 0]);
+    for (const s of samples) {
+      let bi = 0, bd = Infinity;
+      cs.forEach((c, i) => { const dd = (c[0] - s[0]) ** 2 + (c[1] - s[1]) ** 2 + (c[2] - s[2]) ** 2; if (dd < bd) { bd = dd; bi = i; } });
+      sum[bi][0] += s[0]; sum[bi][1] += s[1]; sum[bi][2] += s[2]; sum[bi][3]++;
+    }
+    cs = cs.map((c, i) => (sum[i][3] ? [sum[i][0] / sum[i][3], sum[i][1] / sum[i][3], sum[i][2] / sum[i][3]] : c));
+  }
+  return cs;
 }
 
 /**
