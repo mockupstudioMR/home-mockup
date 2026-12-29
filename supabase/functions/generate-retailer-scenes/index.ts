@@ -35,6 +35,8 @@ interface SceneRequest {
     materials?: string[];
     url?: string;
   } | null;
+  /** One showroom: every product (up to 5) together in one styled room, instead of a room per group. */
+  showroom?: boolean;
 }
 
 const ROOM_BY_CATEGORY: Record<string, string> = {
@@ -125,7 +127,10 @@ Deno.serve(async (req) => {
     }
 
     const inlined = await Promise.all(images.map((u) => toDataUrl(u)));
-    const plans = planScenes(products);
+    // "What's your website?": the shop's 5 products together, one picture (one image call)
+    const plans = body.showroom
+      ? [{ room: "showroom living space", items: products.slice(0, 5).map((p, i) => ({ ...p, imageIndex: p.imageIndex ?? i })), isCombination: true, style: body.brand?.styleName ? `${body.brand.styleName}, the shop's own look` : STYLE_VARIANTS[0] }]
+      : planScenes(products);
 
     const SUPABASE_URL = Deno.env.get("SUPABASE_URL");
     const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");

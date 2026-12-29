@@ -5,7 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
-  ArrowLeft, ArrowRight, Upload, Link2, X, Loader2, Sparkles, Layers, Palette, Globe, Wand2,
+  ArrowLeft, ArrowRight, Upload, Link2, X, Loader2, Sparkles, Layers, Palette, Globe, Wand2, ExternalLink,
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import type { Json } from "@/integrations/supabase/types";
@@ -65,6 +65,25 @@ export interface RetailerScene {
   error?: string;
 }
 
+/** What the shop's website maps to in the app (map-shop-experience). */
+export interface ShopExperience {
+  site: string;
+  productPages: number;
+  categories: { name: string; count?: number }[];
+  rooms: { name: string; count?: number }[];
+  activities: string[];
+  styles: string[];
+  summary?: string;
+}
+/** One of the 5 products picked from the shop's website for its showroom. */
+export interface ShopPick {
+  url: string;
+  image: string | null;
+  name: string;
+  category: string;
+  room: string;
+}
+
 const RANGE_OPTIONS = [
   { id: "specialist", label: "Specialist", description: "One focused category (e.g. only sofas or only lighting)" },
   { id: "multi-category", label: "Multi-category", description: "Several categories across a few rooms" },
@@ -108,7 +127,7 @@ const RetailerStyleFlow = ({ onBack }: Props) => {
   const { toast } = useToast();
   const { user } = useAuth();
 
-  const [step, setStep] = useState<"range" | "types" | "channel" | "upload" | "result" | "posts">("range");
+  const [step, setStep] = useState<"range" | "types" | "site" | "channel" | "upload" | "result" | "posts">("range");
   const [productRange, setProductRange] = useState<string>("");
   const [productTypes, setProductTypes] = useState<string[]>([]);
   const [salesChannel, setSalesChannel] = useState<string>("");
@@ -126,6 +145,75 @@ const RetailerStyleFlow = ({ onBack }: Props) => {
   const [siteInput, setSiteInput] = useState("");
   const [brand, setBrand] = useState<RetailerBrand | null>(null);
   const [isReadingSite, setIsReadingSite] = useState(false);
+
+  // "What's your website?" (before "Where do you sell?"): what the shop maps to, and 5 of its products in a showroom
+  const [shopInput, setShopInput] = useState("");
+  const [experience, setExperience] = useState<ShopExperience | null>(null);
+  const [picks, setPicks] = useState<ShopPick[]>([]);
+  const [isMapping, setIsMapping] = useState(false);
+  const [showroom, setShowroom] = useState<string | null>(null);
+  const [isShowroomMaking, setIsShowroomMaking] = useState(false);
+
+  const makeShowroom = async (items: ShopPick[], look: RetailerBrand | null) => {
+    const withImage = items.filter((p) => p.image);
+    if (!withImage.length) return;
+    setIsShowroomMaking(true);
+    setShowroom(null);
+    try {
+      trackEvent("ai_call", "retailer-style", { fn: "generate-retailer-scenes", showroom: true });
+      const { data, error } = await supabase.functions.invoke("generate-retailer-scenes", {
+        body: {
+          images: withImage.map((p) => p.image),
+          products: withImage.map((p, i) => ({ imageIndex: i, name: p.name, category: p.category })),
+          overallStyle: look?.styleName,
+          palette: look?.palette || [],
+          brand: look,
+          showroom: true,
+        },
+      });
+      if (error) throw error;
+      if (data?.error) throw new Error(data.error);
+      const url = ((data?.scenes || []) as RetailerScene[]).find((x) => x.imageUrl)?.imageUrl;
+      if (!url) throw new Error("The showroom picture couldn't be made");
+      setShowroom(url);
+    } catch (err) {
+      toast({ title: "Couldn't make the showroom", description: getAiErrorMessage(err), variant: "destructive" });
+    } finally {
+      setIsShowroomMaking(false);
+    }
+  };
+
+  const mapShop = async () => {
+    const raw = shopInput.trim();
+    if (!raw) return;
+    setIsMapping(true);
+    setExperience(null);
+    setPicks([]);
+    setShowroom(null);
+    try {
+      trackEvent("ai_call", "retailer-style", { fn: "map-shop-experience" });
+      const { data, error } = await supabase.functions.invoke("map-shop-experience", { body: { url: raw } });
+      if (error) throw error;
+      if (data?.error) throw new Error(data.error);
+      if (!data?.experience) throw new Error("Nothing could be read from that website");
+      const found = (data.products || []) as ShopPick[];
+      const look = data.brand as RetailerBrand;
+      setExperience(data.experience as ShopExperience);
+      setPicks(found);
+      setBrand(look);
+      setSiteInput(look.url);
+      // the 5 products are the assortment to analyse later, unless photos were added already
+      if (!images.length && found.length) {
+        setImages(found.map((p) => p.image).filter((u): u is string => !!u).slice(0, MAX_ITEMS));
+        setLinks(found.filter((p) => p.image).map((p) => p.url).slice(0, MAX_ITEMS));
+      }
+      void makeShowroom(found, look);
+    } catch (err) {
+      toast({ title: "Couldn't read that website", description: getAiErrorMessage(err), variant: "destructive" });
+    } finally {
+      setIsMapping(false);
+    }
+  };
 
   const readWebsite = async () => {
     const raw = siteInput.trim();
@@ -278,7 +366,8 @@ const RetailerStyleFlow = ({ onBack }: Props) => {
   const stepBack = () => {
     if (step === "range") onBack();
     else if (step === "types") setStep("range");
-    else if (step === "channel") setStep(isFullHome ? "range" : "types");
+    else if (step === "site") setStep(isFullHome ? "range" : "types");
+    else if (step === "channel") setStep("site");
     else if (step === "upload") setStep("channel");
     else if (step === "posts") setStep("result");
     else setStep("upload");
@@ -303,7 +392,7 @@ const RetailerStyleFlow = ({ onBack }: Props) => {
                 key={o.id}
                 onClick={() => {
                   setProductRange(o.label);
-                  setStep(o.id === "full-home" ? "channel" : "types");
+                  setStep(o.id === "full-home" ? "site" : "types");
                 }}
                 className={`rounded-2xl border p-5 text-left transition-all hover:shadow-lg hover:border-primary/40 ${
                   productRange === o.label ? "border-primary bg-primary/5" : "border-border/50 bg-card"
@@ -336,9 +425,119 @@ const RetailerStyleFlow = ({ onBack }: Props) => {
             ))}
           </div>
           <div className="flex justify-center">
-            <Button onClick={() => setStep("channel")} disabled={productTypes.length === 0}>
+            <Button onClick={() => setStep("site")} disabled={productTypes.length === 0}>
               Continue <ArrowRight className="w-4 h-4 ml-2" />
             </Button>
+          </div>
+        </div>
+      )}
+
+      {step === "site" && (
+        <div className="space-y-6">
+          <div className="text-center space-y-2">
+            <h2 className="text-2xl font-bold tracking-tight">What's your shop's website?</h2>
+            <p className="text-muted-foreground">We read it and show what your Home Mockup experience would look like.</p>
+          </div>
+          <div className="flex gap-2 max-w-xl mx-auto">
+            <Input
+              value={shopInput}
+              placeholder="yourshop.com"
+              aria-label="Your shop's website"
+              onChange={(e) => setShopInput(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void mapShop(); } }}
+              disabled={isMapping}
+            />
+            <Button onClick={mapShop} disabled={isMapping || !shopInput.trim()}>
+              {isMapping ? <><Loader2 className="w-4 h-4 mr-2 animate-spin" /> Reading…</> : <><Sparkles className="w-4 h-4 mr-2" /> Analyze</>}
+            </Button>
+          </div>
+
+          {isMapping && (
+            <div className="space-y-3">
+              <p className="text-center text-sm text-muted-foreground">Reading your products, rooms and styles — about a minute…</p>
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-3">{[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-28 rounded-2xl" />)}</div>
+            </div>
+          )}
+
+          {experience && !isMapping && (
+            <div className="space-y-6">
+              <div className="text-center space-y-1">
+                <p className="text-xs uppercase tracking-[0.2em] text-muted-foreground">{brand?.brandName ?? experience.site}</p>
+                <h3 className="text-xl md:text-2xl font-semibold tracking-tight">Your experience looks like this</h3>
+                {experience.summary && <p className="text-muted-foreground max-w-2xl mx-auto">{experience.summary}</p>}
+              </div>
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                {[
+                  { label: "Products", n: experience.productPages, items: experience.categories.map((c) => (c.count ? `${c.name} · ${c.count}` : c.name)) },
+                  { label: "Rooms", n: experience.rooms.length, items: experience.rooms.map((r) => (r.count ? `${r.name} · ${r.count}` : r.name)) },
+                  { label: "Activities", n: experience.activities.length, items: experience.activities },
+                  { label: "Styles", n: experience.styles.length, items: experience.styles },
+                ].map((t) => (
+                  <Card key={t.label} className="border-border/50">
+                    <CardContent className="p-4 space-y-2">
+                      <p className="text-xs text-muted-foreground">{t.label}</p>
+                      <p className="text-3xl font-bold tracking-tight">{t.n}</p>
+                      <div className="flex flex-wrap gap-1">
+                        {t.items.slice(0, 6).map((x) => <Badge key={x} variant="secondary" className="text-[11px] font-normal">{x}</Badge>)}
+                      </div>
+                    </CardContent>
+                  </Card>
+                ))}
+              </div>
+              {brand && (
+                <div className="flex flex-wrap items-center justify-center gap-3 text-sm">
+                  <span className="font-medium">{brand.styleName}</span>
+                  {brand.palette?.length ? <Swatches colors={brand.palette} size={22} /> : null}
+                </div>
+              )}
+
+              {picks.length > 0 && (
+                <div className="space-y-3">
+                  <h3 className="text-lg font-semibold tracking-tight">{picks.length} of your products in a showroom</h3>
+                  <div className="relative rounded-2xl overflow-hidden border border-primary/30 bg-secondary">
+                    {showroom ? (
+                      <img src={showroom} alt={`Showroom with ${picks.map((p) => p.name).join(", ")}`} className="w-full aspect-[16/9] object-cover" />
+                    ) : isShowroomMaking ? (
+                      <div className="aspect-[16/9] flex flex-col items-center justify-center gap-2 text-muted-foreground">
+                        <Loader2 className="w-6 h-6 animate-spin" /> Styling your showroom…
+                      </div>
+                    ) : (
+                      <div className="aspect-[16/9] flex items-center justify-center">
+                        <Button variant="secondary" onClick={() => makeShowroom(picks, brand)}>
+                          <Sparkles className="w-4 h-4 mr-2" /> Make the showroom
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+                    {picks.map((p) => (
+                      <a key={p.url} href={p.url} target="_blank" rel="noreferrer" className="group rounded-xl border border-border/50 bg-card overflow-hidden hover:border-primary/40">
+                        <div className="aspect-square bg-secondary">
+                          {p.image && <img src={p.image} alt={p.name} className="w-full h-full object-cover" loading="lazy" />}
+                        </div>
+                        <div className="p-2 space-y-0.5">
+                          <p className="text-xs font-medium leading-tight line-clamp-2">{p.name}</p>
+                          <p className="text-[11px] text-muted-foreground inline-flex items-center gap-1">
+                            {p.room || prettyCategory(p.category || "")} <ExternalLink className="w-3 h-3 opacity-60 group-hover:opacity-100" />
+                          </p>
+                        </div>
+                      </a>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          <div className="flex flex-col items-center gap-2">
+            <Button onClick={() => setStep("channel")} disabled={isMapping}>
+              Continue <ArrowRight className="w-4 h-4 ml-2" />
+            </Button>
+            {!experience && !isMapping && (
+              <button type="button" className="text-sm text-muted-foreground hover:text-foreground" onClick={() => setStep("channel")}>
+                No website yet — skip
+              </button>
+            )}
           </div>
         </div>
       )}
