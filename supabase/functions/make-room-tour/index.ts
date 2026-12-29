@@ -120,7 +120,8 @@ Deno.serve(async (req) => {
               { type: "text", text: `[# Sources <FIRST_FRAME>@Image1 <LAST_FRAME>@Image2] ${promptFor(body)} The video starts exactly on <FIRST_FRAME> and ends exactly on <LAST_FRAME>.` },
             ],
             response_format: { type: "video", aspect_ratio: "16:9", resolution: "1080p", delivery: "uri" },
-            background: false, store: false, stream: false,
+            // a video sent back as a Google-hosted link must be stored (Google answers 400 "store=true is required" otherwise)
+            background: false, store: true, stream: false,
           }),
         });
         const data = await r.json().catch(() => ({}));
