@@ -3739,6 +3739,7 @@ export type Database = {
         Row: {
           ai_image_description: string | null
           ai_style_tags: string[] | null
+          connection_id: string | null
           created_at: string
           currency: string | null
           description: string | null
@@ -3760,6 +3761,7 @@ export type Database = {
         Insert: {
           ai_image_description?: string | null
           ai_style_tags?: string[] | null
+          connection_id?: string | null
           created_at?: string
           currency?: string | null
           description?: string | null
@@ -3780,6 +3782,7 @@ export type Database = {
         Update: {
           ai_image_description?: string | null
           ai_style_tags?: string[] | null
+          connection_id?: string | null
           created_at?: string
           currency?: string | null
           description?: string | null
@@ -3798,6 +3801,13 @@ export type Database = {
           updated_at?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "shop_products_connection_id_fkey"
+            columns: ["connection_id"]
+            isOneToOne: false
+            referencedRelation: "store_connections"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "shop_products_scheme_id_fkey"
             columns: ["scheme_id"]
@@ -4256,6 +4266,303 @@ export type Database = {
             columns: ["room_id"]
             isOneToOne: false
             referencedRelation: "rooms"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      store_connections: {
+        Row: {
+          created_at: string
+          credits: number
+          design_path: string
+          domain: string
+          embed_key: string
+          id: string
+          last_sync_at: string | null
+          last_sync_error: string | null
+          name: string
+          owner_user_id: string
+          plan: string | null
+          plan_credits: number
+          plan_period_end: string | null
+          plan_until: string | null
+          platform: string
+          platform_domain: string | null
+          product_count: number
+          shopper_daily_credits: number
+          status: string
+          sync_started_at: string | null
+          verified_at: string | null
+          video_enabled: boolean
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          credits?: number
+          design_path?: string
+          domain: string
+          embed_key?: string
+          id?: string
+          last_sync_at?: string | null
+          last_sync_error?: string | null
+          name: string
+          owner_user_id: string
+          plan?: string | null
+          plan_credits?: number
+          plan_period_end?: string | null
+          plan_until?: string | null
+          platform: string
+          platform_domain?: string | null
+          product_count?: number
+          shopper_daily_credits?: number
+          status?: string
+          sync_started_at?: string | null
+          verified_at?: string | null
+          video_enabled?: boolean
+        }
+        Update: {
+          created_at?: string
+          credits?: number
+          design_path?: string
+          domain?: string
+          embed_key?: string
+          id?: string
+          last_sync_at?: string | null
+          last_sync_error?: string | null
+          name?: string
+          owner_user_id?: string
+          plan?: string | null
+          plan_credits?: number
+          plan_period_end?: string | null
+          plan_until?: string | null
+          platform?: string
+          platform_domain?: string | null
+          product_count?: number
+          shopper_daily_credits?: number
+          status?: string
+          sync_started_at?: string | null
+          verified_at?: string | null
+          video_enabled?: boolean
+        }
+        Relationships: [
+          {
+            foreignKeyName: "store_connections_plan_fkey"
+            columns: ["plan"]
+            isOneToOne: false
+            referencedRelation: "store_credit_tiers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      store_credit_costs: {
+        Row: {
+          credits: number | null
+          fn: string
+        }
+        ComputedFields: never
+        Insert: {
+          credits?: number | null
+          fn: string
+        }
+        Update: {
+          credits?: number | null
+          fn?: string
+        }
+        Relationships: []
+      }
+      store_credit_ledger: {
+        Row: {
+          connection_id: string
+          cost: number
+          created_at: string
+          delta: number
+          fn: string | null
+          id: number
+          note: string | null
+          reason: string
+          user_id: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          connection_id: string
+          cost?: number
+          created_at?: string
+          delta: number
+          fn?: string | null
+          id?: number
+          note?: string | null
+          reason: string
+          user_id?: string | null
+        }
+        Update: {
+          connection_id?: string
+          cost?: number
+          created_at?: string
+          delta?: number
+          fn?: string | null
+          id?: number
+          note?: string | null
+          reason?: string
+          user_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "store_credit_ledger_connection_id_fkey"
+            columns: ["connection_id"]
+            isOneToOne: false
+            referencedRelation: "store_connections"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      store_credit_tiers: {
+        Row: {
+          active: boolean
+          credits: number
+          currency: string
+          id: string
+          kind: string
+          name: string
+          price_cents: number | null
+          sort: number
+        }
+        ComputedFields: never
+        Insert: {
+          active?: boolean
+          credits: number
+          currency?: string
+          id: string
+          kind?: string
+          name: string
+          price_cents?: number | null
+          sort?: number
+        }
+        Update: {
+          active?: boolean
+          credits?: number
+          currency?: string
+          id?: string
+          kind?: string
+          name?: string
+          price_cents?: number | null
+          sort?: number
+        }
+        Relationships: []
+      }
+      store_free_credits: {
+        Row: {
+          credits: number
+          domain: string
+          given_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          credits: number
+          domain: string
+          given_at?: string
+        }
+        Update: {
+          credits?: number
+          domain?: string
+          given_at?: string
+        }
+        Relationships: []
+      }
+      store_journeys: {
+        Row: {
+          connection_id: string
+          state: NonNullable<Json>
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          connection_id: string
+          state: NonNullable<Json>
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          connection_id?: string
+          state?: NonNullable<Json>
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "store_journeys_connection_id_fkey"
+            columns: ["connection_id"]
+            isOneToOne: false
+            referencedRelation: "store_connections"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      store_once: {
+        Row: {
+          clips: NonNullable<Json>
+          connection_id: string
+          created_at: string
+          done: boolean
+          ledger_id: number | null
+          user_id: string
+          what: string
+        }
+        ComputedFields: never
+        Insert: {
+          clips?: NonNullable<Json>
+          connection_id: string
+          created_at?: string
+          done?: boolean
+          ledger_id?: number | null
+          user_id: string
+          what: string
+        }
+        Update: {
+          clips?: NonNullable<Json>
+          connection_id?: string
+          created_at?: string
+          done?: boolean
+          ledger_id?: number | null
+          user_id?: string
+          what?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "store_once_connection_id_fkey"
+            columns: ["connection_id"]
+            isOneToOne: false
+            referencedRelation: "store_connections"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      store_sessions: {
+        Row: {
+          connection_id: string
+          created_at: string
+          session_id: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          connection_id: string
+          created_at?: string
+          session_id: string
+          user_id: string
+        }
+        Update: {
+          connection_id?: string
+          created_at?: string
+          session_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "store_sessions_connection_id_fkey"
+            columns: ["connection_id"]
+            isOneToOne: false
+            referencedRelation: "store_connections"
             referencedColumns: ["id"]
           },
         ]
@@ -4916,11 +5223,24 @@ export type Database = {
           url: string
         }[]
       }
+      add_store_credits: {
+        Args: {
+          _connection: string
+          _credits: number
+          _note?: string
+          _reason: string
+        }
+        Returns: number
+      }
       admin_refresh_scores: {
         Args: Record<PropertyKey, never>
         Returns: string
       }
       apply_scope_defaults: { Args: { _room_id: string }; Returns: undefined }
+      approve_store_piece: {
+        Args: { _category: string; _product: string; _view: number }
+        Returns: undefined
+      }
       can_access_project: { Args: { _project_id: string }; Returns: boolean }
       can_access_room: { Args: { _room_id: string }; Returns: boolean }
       can_edit_room: { Args: { _room_id: string }; Returns: boolean }
@@ -4928,9 +5248,59 @@ export type Database = {
         Args: { _shop: string; _user: string }
         Returns: boolean
       }
+      claim_store_once: {
+        Args: { _fn: string; _session: string; _user: string; _what: string }
+        Returns: string
+      }
+      claim_store_sync: {
+        Args: { _every: string; _id: string }
+        Returns: boolean
+      }
+      connect_store: {
+        Args: {
+          _domain: string
+          _name: string
+          _path?: string
+          _platform: string
+        }
+        Returns: {
+          created_at: string
+          credits: number
+          design_path: string
+          domain: string
+          embed_key: string
+          id: string
+          last_sync_at: string | null
+          last_sync_error: string | null
+          name: string
+          owner_user_id: string
+          plan: string | null
+          plan_credits: number
+          plan_period_end: string | null
+          plan_until: string | null
+          platform: string
+          platform_domain: string | null
+          product_count: number
+          shopper_daily_credits: number
+          status: string
+          sync_started_at: string | null
+          verified_at: string | null
+          video_enabled: boolean
+        }
+        SetofOptions: {
+          from: "*"
+          to: "store_connections"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
       deduct_credits: {
         Args: { _amount: number; _user_id: string }
         Returns: boolean
+      }
+      end_store_once: {
+        Args: { _made: boolean; _session: string; _user: string; _what: string }
+        Returns: undefined
       }
       get_user_role: {
         Args: { _user_id: string }
@@ -4948,10 +5318,22 @@ export type Database = {
         Returns: boolean
       }
       is_project_owner: { Args: { _project_id: string }; Returns: boolean }
+      join_store: { Args: { _key: string }; Returns: string }
       merge_terms: {
         Args: { _drop: string; _keep: string }
         Returns: undefined
       }
+      my_store_pieces: {
+        Args: { _connection: string }
+        Returns: {
+          approved: boolean
+          category: string
+          image_url: string
+          product_id: string
+          view: number
+        }[]
+      }
+      open_store: { Args: { _id: string }; Returns: undefined }
       project_shop_ids: { Args: { _project_id: string }; Returns: string[] }
       propose_term: {
         Args: {
@@ -4966,6 +5348,10 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: undefined
       }
+      reject_store_piece: {
+        Args: { _category: string; _product: string; _view: number }
+        Returns: undefined
+      }
       resolve_term: {
         Args: {
           _facet: Database["public"]["Enums"]["term_facet"]
@@ -4978,6 +5364,25 @@ export type Database = {
         Returns: string
       }
       save_ingest_combination: { Args: { _item: string }; Returns: string }
+      sell_store_tier: {
+        Args: { _connection: string; _tier: string }
+        Returns: undefined
+      }
+      set_store_clip: {
+        Args: {
+          _operation: string
+          _session: string
+          _state: string
+          _turn: string
+          _user: string
+          _value: string
+        }
+        Returns: boolean
+      }
+      set_store_video: {
+        Args: { _connection: string; _on: boolean }
+        Returns: undefined
+      }
       showroom_item_spec_defaults: {
         Args: {
           p: Omit<
@@ -5005,6 +5410,73 @@ export type Database = {
           isOneToOne: true
           isSetofReturn: false
         }
+      }
+      spend_connection_credits: {
+        Args: { _connection: string; _fn: string; _user: string }
+        Returns: string
+      }
+      spend_store_credits: {
+        Args: { _fn: string; _session: string; _user: string }
+        Returns: string
+      }
+      start_store_clip: {
+        Args: { _session: string; _turn: string; _user: string }
+        Returns: Json
+      }
+      store_balance: {
+        Args: { _connection: string }
+        Returns: {
+          extra: number
+          plan_left: number
+          plan_name: string
+          plan_until: string
+        }[]
+      }
+      store_by_key: {
+        Args: { _key: string }
+        Returns: {
+          domain: string
+          has_credits: boolean
+          id: string
+          name: string
+          platform: string
+          stale: boolean
+          video: boolean
+        }[]
+      }
+      store_products: {
+        Args: { _key: string; _words: string[] }
+        Returns: {
+          ai_image_description: string | null
+          ai_style_tags: string[] | null
+          connection_id: string | null
+          created_at: string
+          currency: string | null
+          description: string | null
+          id: string
+          image_urls: string[] | null
+          is_active: boolean | null
+          metadata: Json | null
+          name: string
+          price: number | null
+          scheme_id: string | null
+          shop_id: string
+          shop_ref: string | null
+          source_url: string | null
+          style: string | null
+          type: string
+          updated_at: string
+        }[]
+        SetofOptions: {
+          from: "*"
+          to: "shop_products"
+          isOneToOne: false
+          isSetofReturn: true
+        }
+      }
+      take_store_credits: {
+        Args: { _fn: string; _limited: boolean; _store: string; _user: string }
+        Returns: string
       }
       term: {
         Args: {
