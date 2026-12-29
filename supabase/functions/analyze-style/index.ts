@@ -3,6 +3,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { requireUser } from "../_shared/auth.ts";
 import { fetchWithTimeout } from "../_shared/http.ts";
 import { MODELS, useModels } from "../_shared/aiModels.ts";
+import { styleWordsPrompt } from "../_shared/styleText.ts";
 
 // which model does this function's work (see _shared/aiModels.ts)
 useModels({ "google/gemini-2.5-flash": MODELS.read, "google/gemini-2.5-pro": MODELS.read });
@@ -14,7 +15,10 @@ const corsHeaders = {
 
 interface AnalyzeRequest {
   images: string[];
+  /** The style in words: analysed on its own when there are no photos. */
   prompt?: string;
+  /** What the person wrote next to their photos: steers the conclusion, never replaces the photos. */
+  notes?: string;
   mode: "room" | "products";
   excludeStyles?: string[];
   onlyOneStyle?: boolean;
@@ -164,7 +168,7 @@ Deno.serve(async (req) => {
       throw new Error("LOVABLE_API_KEY is not configured");
     }
 
-    const { images, prompt: userPrompt, mode, excludeStyles, onlyOneStyle }: AnalyzeRequest = await req.json();
+    const { images, prompt: userPrompt, notes, mode, excludeStyles, onlyOneStyle }: AnalyzeRequest = await req.json();
 
     const hasImages = Array.isArray(images) && images.length > 0;
     const hasPrompt = typeof userPrompt === "string" && userPrompt.trim().length > 0;
@@ -201,14 +205,15 @@ Deno.serve(async (req) => {
     if (onlyOneStyle) {
       effectivePrompt += `\n\nReturn ONLY ONE style in the "styles" array (the single best new match).`;
     }
-    if (hasPrompt) {
-      effectivePrompt += `\n\nNO IMAGES are provided. Instead, base the entire analysis on this user-written style description:\n"""${userPrompt!.trim()}"""\nTreat it as if you were looking at rooms that perfectly match the description. Populate "perImage" with a single synthesized entry (imageIndex 0) reflecting the description.`;
-    }
+    const words = styleWordsPrompt({ hasImages, description: userPrompt, notes });
+    effectivePrompt += words;
     const content: any[] = [{ type: "text", text: effectivePrompt }];
     if (hasImages) {
       const inlined = await Promise.all(images.map((u) => toDataUrl(u)));
-      for (const imageUrl of inlined) {
+      for (const [i, imageUrl] of inlined.entries()) {
         if (!imageUrl) continue;
+        // notes can say "the sofa in photo 2": keep the person's numbering even when a photo couldn't be loaded
+        if (words) content.push({ type: "text", text: `Photo ${i + 1}:` });
         content.push({
           type: "image_url",
           image_url: { url: imageUrl }
@@ -217,7 +222,7 @@ Deno.serve(async (req) => {
     }
 
 
-    console.log(`Analyzing ${hasImages ? images.length : 0} images${hasPrompt ? " + prompt" : ""} in ${mode} mode`);
+    console.log(`Analyzing ${hasImages ? images.length : 0} images${words ? " + words" : ""} in ${mode} mode`);
 
     const response = await fetchWithTimeout("https://ai.gateway.lovable.dev/v1/chat/completions", {
       method: "POST",

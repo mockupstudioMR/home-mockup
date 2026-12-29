@@ -55,14 +55,16 @@ type Analysis = { styles?: AnalyzedStyle[]; moodboardDescription?: string; domin
 /** Read the inspiration photos (or a written description) into style matches, colours and cues. */
 export async function analyzeStyles(s: JourneyState, opts: { exclude?: string[] } = {}) {
   trackEvent("ai_call", "journey", { fn: "analyze-style" });
-  const prompt = [s.visionMode === "describe" ? s.note : null, s.note && s.visionMode !== "describe" ? `Notes: ${s.note}` : null, s.quickNotes.length ? s.quickNotes.join(", ") : null]
-    .filter(Boolean)
-    .join(". ");
+  const words = [s.note?.trim(), s.quickNotes.join(", ")].filter(Boolean).join(". ") || undefined;
+  // Uploading photos: the words go along as notes. A backend from before `notes` existed ignores them; sent as
+  // `prompt` it would tell the AI there are no photos.
+  const asNotes = s.photos.length > 0 && s.visionMode !== "describe";
   const { data, error } = await invokeAi<Analysis>("analyze-style", {
     body: {
       images: s.photos.map(getAiOptimizedImageUrl),
       mode: "room",
-      prompt: s.visionMode === "describe" || !s.photos.length ? prompt || undefined : undefined,
+      prompt: asNotes ? undefined : words,
+      notes: asNotes ? words : undefined,
       excludeStyles: opts.exclude,
       onlyOneStyle: opts.exclude ? true : undefined,
     },
