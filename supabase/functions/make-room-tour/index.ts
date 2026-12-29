@@ -66,6 +66,9 @@ async function frame(url: string) {
   return { bytesBase64Encoded: btoa(bin), mimeType };
 }
 
+/** One turn of the walk, from one wall's picture to the next's. */
+type Turn = { from: string; to: string } & Parameters<typeof promptFor>[0];
+
 const promptFor = (b: { fromWall?: string; toWall?: string; room?: { w?: number; l?: number; h?: number }; style?: string }) => {
   const r = b.room ?? {};
   const size = r.w && r.l ? ` The room is ${r.w.toFixed(2)} m by ${r.l.toFixed(2)} m${r.h ? ` with a ${r.h.toFixed(2)} m ceiling` : ""}: keep that real scale, furniture at its true size against it.` : "";
@@ -125,8 +128,7 @@ Deno.serve(async (req) => {
     return json({ error: (e as Error).message || "The 3D walk failed." }, 500);
   }
 
-  // deno-lint-ignore no-explicit-any
-  async function start(body: any): Promise<Response> {
+  async function start(body: Turn): Promise<Response> {
     const [first, last] = await Promise.all([frame(body.from), frame(body.to)]);
     const listed = await listModels(key);
     // ListModels unreadable: the default video model (aiModels.ts) is tried as it is
@@ -178,8 +180,7 @@ Deno.serve(async (req) => {
     return json({ error: `The video could not be started: Google no longer offers ${tried.join(", ")}.` }, 502);
   }
 
-  // deno-lint-ignore no-explicit-any
-  async function poll(body: any): Promise<Response> {
+  async function poll(body: { operation?: string }): Promise<Response> {
     const op = String(body.operation ?? "");
     // an Omni clip: a Google-hosted file, ready once ACTIVE
     if (/^files\/[\w-]+$/.test(op)) {
