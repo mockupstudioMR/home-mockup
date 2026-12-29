@@ -42,6 +42,10 @@ export const MODELS = {
   draft: "google/gemini-3.1-flash-lite-image",
   /** shop and retailer post pictures (Nano Banana Pro: strong typography; was bytedance/seedream, Lovable-only) */
   poster: "google/gemini-3-pro-image",
+  /** the 3D walk's video clips (make-room-tour): the best video model ListModels lists is taken live
+   *  (_shared/videoModel.ts: Veo 3.1+, then Omni Flash, then older Veo), because Google retires video ids
+   *  (veo-3.1-generate-preview, 22 Oct 2026); this one is used when the list can't be read */
+  video: "google/gemini-omni-1.1-flash",
 } as const;
 
 const GATEWAY = "https://ai.gateway.lovable.dev";

@@ -3,15 +3,21 @@
 // the clip's first frame, the next wall's picture its last frame, so the camera turns from one to the other and
 // every piece stays where (and how big) the confirmed pictures show it.
 //
-// Two actions, so no call runs longer than a few seconds:
-//   { action: "start", from, to, fromWall, toWall, room: { w, l, h }, style? } → { operation }
+// Two actions, so no call runs long:
+//   { action: "start", from, to, fromWall, toWall, room: { w, l, h }, style? } → { operation } (or { url })
 //   { action: "poll", operation }                                             → { done, url? }
 // The finished clip is copied into design-images (the caller's folder), because Google's link needs the API key.
 //
-// Secrets: GEMINI_API_KEY (required). TOUR_VIDEO_MODEL picks another Veo model without a redeploy
-// (default veo-3.1-generate-preview; veo-3.1-fast-generate-preview is cheaper).
+// Which model: Google retires video model ids (veo-3.1-generate-preview was shut down on 22 Oct 2026), so the
+// function asks the API which video models this key can use and takes the best (_shared/videoModel.ts): Veo 3.1+
+// through predictLongRunning, else Gemini Omni Flash through the Interactions API, else an older Veo. A model that
+// answers "not found" is skipped for the next one.
+//
+// Secrets: GEMINI_API_KEY (required). TOUR_VIDEO_MODEL puts one listed model first without a redeploy.
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { requireUser } from "../_shared/auth.ts";
+import { MODELS } from "../_shared/aiModels.ts";
+import { fileIdOf, modelGone, omniVideo, pickVideoModels, type ListedModel, type VideoModel } from "../_shared/videoModel.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -20,6 +26,33 @@ const corsHeaders = {
 };
 
 const API = "https://generativelanguage.googleapis.com/v1beta";
+
+/** Every model this key can use (ListModels, all pages). */
+async function listModels(key: string): Promise<ListedModel[]> {
+  const out: ListedModel[] = [];
+  let page = "";
+  for (let i = 0; i < 10; i++) {
+    const r = await fetch(`${API}/models?pageSize=1000${page ? `&pageToken=${encodeURIComponent(page)}` : ""}`, { headers: { "x-goog-api-key": key } });
+    if (!r.ok) break;
+    const d = await r.json().catch(() => ({}));
+    out.push(...((d.models ?? []) as ListedModel[]));
+    if (!d.nextPageToken) break;
+    page = d.nextPageToken;
+  }
+  return out;
+}
+
+/** The clip saved in design-images, in the caller's folder; its public address. */
+async function saveClip(bytes: Uint8Array, caller: { kind: string; userId?: string }) {
+  const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+  const folder = caller.kind === "user" ? caller.userId : "service";
+  const path = `${folder}/tour-${Date.now()}-${crypto.randomUUID().slice(0, 8)}.mp4`;
+  const up = await sb.storage.from("design-images").upload(path, bytes, { contentType: "video/mp4", upsert: false });
+  if (up.error) throw new Error(`The video could not be saved: ${up.error.message}`);
+  return sb.storage.from("design-images").getPublicUrl(path).data.publicUrl;
+}
+
+const fromBase64 = (b64: string) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
 
 /** A picture as the video model takes it: its bytes in base64, with its type. */
 async function frame(url: string) {
@@ -47,29 +80,75 @@ Deno.serve(async (req) => {
 
   const key = Deno.env.get("GEMINI_API_KEY");
   if (!key) return json({ error: "The 3D walk needs the GEMINI_API_KEY secret (Google AI Studio) on the functions." }, 503);
-  const model = Deno.env.get("TOUR_VIDEO_MODEL") || "veo-3.1-generate-preview";
+  const wanted = Deno.env.get("TOUR_VIDEO_MODEL") || undefined;
 
   try {
     const body = await req.json();
     if (body.action === "start") {
       if (!body.from || !body.to) return json({ error: "from and to pictures are required" }, 400);
       const [first, last] = await Promise.all([frame(body.from), frame(body.to)]);
-      const r = await fetch(`${API}/models/${model}:predictLongRunning`, {
-        method: "POST",
-        headers: { "x-goog-api-key": key, "Content-Type": "application/json" },
-        body: JSON.stringify({
-          instances: [{ prompt: promptFor(body), image: first, lastFrame: last }],
-          parameters: { aspectRatio: "16:9", durationSeconds: 8, resolution: "1080p", personGeneration: "allow_adult" },
-        }),
-      });
-      const data = await r.json().catch(() => ({}));
-      if (r.status === 429) return json({ error: "The video AI is busy. Try again in a minute." }, 429);
-      if (!r.ok || !data.name) return json({ error: `The video could not be started (${r.status}): ${data.error?.message ?? "no answer"}` }, 502);
-      return json({ operation: data.name });
+      const listed = await listModels(key);
+      // ListModels unreadable: the default video model (aiModels.ts) is tried as it is
+      const models: VideoModel[] = listed.length ? pickVideoModels(listed, wanted) : [{ id: MODELS.video.replace(/^google\//, ""), api: "omni" }];
+      if (!models.length) return json({ error: "No video model is available to this Gemini API key (ListModels lists no Veo or Omni model)." }, 502);
+      const tried: string[] = [];
+      for (const m of models) {
+        if (m.api === "veo") {
+          const r = await fetch(`${API}/models/${m.id}:predictLongRunning`, {
+            method: "POST",
+            headers: { "x-goog-api-key": key, "Content-Type": "application/json" },
+            body: JSON.stringify({
+              instances: [{ prompt: promptFor(body), image: first, lastFrame: last }],
+              parameters: { aspectRatio: "16:9", durationSeconds: 8, resolution: "1080p", personGeneration: "allow_adult" },
+            }),
+          });
+          const data = await r.json().catch(() => ({}));
+          if (r.status === 429) return json({ error: "The video AI is busy. Try again in a minute." }, 429);
+          if (modelGone(r.status, data.error?.message)) { tried.push(m.id); continue; }
+          if (!r.ok || !data.name) return json({ error: `The video could not be started (${m.id}, ${r.status}): ${data.error?.message ?? "no answer"}` }, 502);
+          return json({ operation: data.name, model: m.id });
+        }
+        // Gemini Omni Flash: both pictures as the first and last frame, the video as a Google-hosted file
+        const r = await fetch(`${API}/interactions`, {
+          method: "POST",
+          headers: { "x-goog-api-key": key, "Content-Type": "application/json" },
+          body: JSON.stringify({
+            model: m.id,
+            input: [
+              { type: "image", data: first.bytesBase64Encoded, mime_type: first.mimeType },
+              { type: "image", data: last.bytesBase64Encoded, mime_type: last.mimeType },
+              { type: "text", text: `[# Sources <FIRST_FRAME>@Image1 <LAST_FRAME>@Image2] ${promptFor(body)} The video starts exactly on <FIRST_FRAME> and ends exactly on <LAST_FRAME>.` },
+            ],
+            response_format: { type: "video", aspect_ratio: "16:9", resolution: "1080p", delivery: "uri" },
+            background: false, store: false, stream: false,
+          }),
+        });
+        const data = await r.json().catch(() => ({}));
+        if (r.status === 429) return json({ error: "The video AI is busy. Try again in a minute." }, 429);
+        if (modelGone(r.status, data.error?.message)) { tried.push(m.id); continue; }
+        if (!r.ok) return json({ error: `The video could not be started (${m.id}, ${r.status}): ${data.error?.message ?? "no answer"}` }, 502);
+        const v = omniVideo(data);
+        if (v?.data) return json({ url: await saveClip(fromBase64(v.data), caller), model: m.id });
+        const id = v?.uri ? fileIdOf(v.uri) : null;
+        if (!id) return json({ error: `The video AI (${m.id}) gave no video.` }, 502);
+        return json({ operation: `files/${id}`, model: m.id });
+      }
+      return json({ error: `The video could not be started: Google no longer offers ${tried.join(", ")}.` }, 502);
     }
 
     if (body.action === "poll") {
       const op = String(body.operation ?? "");
+      // an Omni clip: a Google-hosted file, ready once ACTIVE
+      if (/^files\/[\w-]+$/.test(op)) {
+        const r = await fetch(`${API}/${op}`, { headers: { "x-goog-api-key": key } });
+        const f = await r.json().catch(() => ({}));
+        if (!r.ok) return json({ error: `The video could not be checked (${r.status})` }, 502);
+        if (f.state === "FAILED") return json({ done: true, error: f.error?.message ?? "The video could not be made." });
+        if (f.state && f.state !== "ACTIVE") return json({ done: false });
+        const v = await fetch(`${API}/${op}:download?alt=media`, { headers: { "x-goog-api-key": key }, redirect: "follow" });
+        if (!v.ok) return json({ done: true, error: `The video could not be downloaded (${v.status})` }, 502);
+        return json({ done: true, url: await saveClip(new Uint8Array(await v.arrayBuffer()), caller) });
+      }
       if (!/^models\/[\w.-]+\/operations\/[\w-]+$/.test(op)) return json({ error: "operation is required" }, 400);
       const r = await fetch(`${API}/${op}`, { headers: { "x-goog-api-key": key } });
       const data = await r.json().catch(() => ({}));
@@ -81,13 +160,7 @@ Deno.serve(async (req) => {
       if (!uri) return json({ done: true, error: res?.raiMediaFilteredReasons?.[0] ?? "The video AI gave no video." });
       const v = await fetch(uri, { headers: { "x-goog-api-key": key }, redirect: "follow" });
       if (!v.ok) return json({ done: true, error: `The video could not be downloaded (${v.status})` }, 502);
-      const bytes = new Uint8Array(await v.arrayBuffer());
-      const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
-      const folder = caller.kind === "user" ? caller.userId : "service";
-      const path = `${folder}/tour-${Date.now()}-${crypto.randomUUID().slice(0, 8)}.mp4`;
-      const up = await sb.storage.from("design-images").upload(path, bytes, { contentType: "video/mp4", upsert: false });
-      if (up.error) return json({ done: true, error: `The video could not be saved: ${up.error.message}` }, 500);
-      return json({ done: true, url: sb.storage.from("design-images").getPublicUrl(path).data.publicUrl });
+      return json({ done: true, url: await saveClip(new Uint8Array(await v.arrayBuffer()), caller) });
     }
 
     return json({ error: "action must be start or poll" }, 400);

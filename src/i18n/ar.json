@@ -4534,5 +4534,14 @@
   "Tap to undo": "اضغط للتراجع",
   "Tap to edit": "اضغط للتعديل",
   "W × D × H": "عرض × عمق × ارتفاع",
-  "The PDF couldn't be made": "ماقدرناش نعمل الـ PDF"
+  "The PDF couldn't be made": "ماقدرناش نعمل الـ PDF",
+  "Export video": "تصدير الفيديو",
+  "Making the video…": "بنعمل الفيديو…",
+  "Making your video…": "بنعمل الفيديو بتاعك…",
+  "This browser can't record video. Try Chrome, Edge or Safari.": "المتصفح ده مايقدرش يسجل فيديو. جرّب Chrome أو Edge أو Safari.",
+  "The video could not be made. Try again.": "ماقدرناش نعمل الفيديو. جرّب تاني.",
+  "A clip of the walk could not be loaded.": "ماقدرناش نحمّل جزء من الجولة.",
+  "A clip of the walk stopped playing.": "جزء من الجولة وقف وهو شغال.",
+  "A clip of the walk could not be played.": "ماقدرناش نشغّل جزء من الجولة.",
+  "This browser can't make the video.": "المتصفح ده مايقدرش يعمل الفيديو."
 }

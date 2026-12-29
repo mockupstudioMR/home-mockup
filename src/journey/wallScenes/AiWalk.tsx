@@ -4,8 +4,10 @@
  * AI only on this button (4 video clips).
  */
 import { useRef, useState } from "react";
-import { useJourney, type Wall } from "../state";
+import { curRoom, useJourney, type Wall } from "../state";
 import { makeRoomTour } from "../services";
+import { roomName } from "../data";
+import { joinClips, saveFile, walkFileName } from "./tourVideo";
 
 const WALLS: Wall[] = ["A", "B", "C", "D"];
 
@@ -15,6 +17,7 @@ export function AiWalk() {
   const [note, setNote] = useState("");
   const [err, setErr] = useState("");
   const [open, setOpen] = useState(false);
+  const [saving, setSaving] = useState("");
   // a wall's confirmed picture, while it still belongs to its current wall picture; its photoreal one if made
   const stops = WALLS.map((w) => {
     const f = s.showroom?.final?.[w], sc = s.showroom?.scenes?.[w];
@@ -36,6 +39,17 @@ export function AiWalk() {
       setErr((e as Error).message || "The 3D walk could not be made. Try again.");
     } finally { setBusy(false); setNote(""); }
   };
+  // the walk's clips joined into one video file, saved on the person's device (no AI: played and recorded here)
+  const exportVideo = async () => {
+    if (!tour) return;
+    setErr(""); setSaving("Making your video…");
+    try {
+      const { blob, ext } = await joinClips(tour.clips, (d, n) => setSaving(`Making your video… ${Math.round(d)} of ${Math.round(n)} s (keep this tab open)`));
+      saveFile(blob, walkFileName(roomName(curRoom(s)), ext));
+    } catch (e) {
+      setErr((e as Error).message || "The video could not be made. Try again.");
+    } finally { setSaving(""); }
+  };
 
   return (
     <div className="wo-tour">
@@ -47,11 +61,13 @@ export function AiWalk() {
             : `Confirm the options on all four walls first (${stops.filter(Boolean).length} of 4 confirmed).`}
         </span>
         {note && <span className="small" role="status">{note}</span>}
+        {saving && <span className="small" role="status">{saving}</span>}
         {err && <span className="small" role="alert">{err}</span>}
       </div>
       {current && !busy ? (
         <span style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           <button type="button" className="btn auto" onClick={() => setOpen(true)}>Play 3D walk</button>
+          <button type="button" className="btn ghost auto" disabled={!!saving} onClick={exportVideo}>{saving ? "Making the video…" : "Export video"}</button>
           <button type="button" className="link-btn" onClick={make}>Make it again</button>
         </span>
       ) : (

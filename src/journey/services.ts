@@ -214,7 +214,12 @@ export async function makeRoomTour(
   trackEvent("ai_call", "journey", { fn: "make-room-tour", clips: pairs.length });
   let done = 0;
   const one = async ([a, b]: readonly [{ wall: string; url: string }, { wall: string; url: string }]) => {
-    const st = await invokeAi<{ operation?: string; error?: string }>("make-room-tour", { body: { action: "start", from: a.url, to: b.url, fromWall: a.wall, toWall: b.wall, room, style }, timeoutMs: 90_000 });
+    // the video model may make the clip right away (Gemini Omni answers with it): up to a few minutes
+    const st = await invokeAi<{ operation?: string; url?: string; error?: string }>("make-room-tour", { body: { action: "start", from: a.url, to: b.url, fromWall: a.wall, toWall: b.wall, room, style }, timeoutMs: 300_000 });
+    if (st.data?.url) {
+      onClip(++done, pairs.length);
+      return st.data.url;
+    }
     if (!st.data?.operation) throw new Error(getAiErrorMessage(st.error ?? st.data, "The 3D walk could not be started."));
     for (let i = 0; i < 60; i++) {
       await new Promise((r) => setTimeout(r, 10_000));
