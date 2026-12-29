@@ -8,6 +8,8 @@ SQL checks for the Designing-my-home schema. Each file prints `PASS …` / `FAIL
 | `projects_rooms_rls.test.sql` | Projects, rooms, step progress, buying list view, collaborator access |
 | `furniture_schemes.test.sql` | Vocabulary, schemes, combinations, signals, scores |
 | `shops_sourcing_admin.test.sql` | Shops, step 5.0 shop choice, scan pipeline access, term merge, settings history, audit log |
+| `store_plugins.test.sql` | Shop plugins: credits, access, approval |
+| `store_choices.test.sql` | Shoppers' choices: recorded only with both yeses, no personal data, taking it back |
 
 Run them against a scratch database that has every migration applied (never against production):
 

@@ -20,6 +20,7 @@ export function StorePlugins() {
       return { stores: stores.data as Store[], tiers: tiers.data as Tier[] };
     },
   });
+  const { data: terms } = useQuery({ queryKey: ["admin-learning-terms"], queryFn: async () => ((await supabase.from("store_learning_terms").select("*").order("created_at")).data ?? []) as { version: string; body: string; offered: boolean }[] });
   const [amount, setAmount] = useState<Record<string, string>>({});
   const [sold, setSold] = useState<Record<string, string>>({});
   const [t, setT] = useState({ name: "", credits: "", price: "" });
@@ -80,6 +81,18 @@ export function StorePlugins() {
         <input aria-label="Price in EUR" placeholder="EUR plus VAT" inputMode="decimal" size={10} value={t.price} onChange={(e) => setT({ ...t, price: e.target.value })} />{" "}
         <button type="submit" className="link-btn">Add tier</button>
       </form>
+      {!!terms?.length && <h2 className="h3" style={{ marginTop: 32 }}>Learning from choices: terms for shops</h2>}
+      {terms?.map((x) => (
+        <section key={x.version} style={{ marginTop: 12, maxWidth: 720 }}>
+          <b>{x.version}</b> · {x.offered ? "offered to shops" : "not offered"}
+          <p>{x.body}</p>
+          <button type="button" className="link-btn" onClick={async () => {
+            if (!x.offered && !window.confirm("Offer these terms to every shop? Have them checked by a lawyer first.")) return;
+            done((await supabase.from("store_learning_terms").update({ offered: !x.offered }).eq("version", x.version)).error, "Changed");
+            void qc.invalidateQueries({ queryKey: ["admin-learning-terms"] });
+          }}>{x.offered ? "Stop offering" : "Offer to shops"}</button>
+        </section>
+      ))}
     </AdminShell>
   );
 }

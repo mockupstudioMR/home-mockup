@@ -33,7 +33,7 @@ const browser = await chromium.launch(process.env.CHROMIUM ? { executablePath: p
 
 async function shop(platform, { host = SHOP } = {}) {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 } });
-  const log = [], cart = [], errors = [];
+  const log = [], cart = [], errors = [], choices = [];
   await ctx.route("**/*", async (route) => {
     const req = route.request(), url = new URL(req.url()), p = url.pathname;
     const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "*" };
@@ -55,7 +55,8 @@ async function shop(platform, { host = SHOP } = {}) {
     if (req.method() === "OPTIONS") return route.fulfill({ status: 200, headers: cors });
     if (/^\/(rest|auth|functions|storage)\/v1\//.test(p)) {
       log.push(`${req.method()} ${p}`);
-      if (p.endsWith("/rpc/store_by_key")) return json([{ id: STORE, name: "Oak & Sons", domain: "shop.example", platform, stale: false, has_credits: true, video: platform !== "shopify" }]);
+      if (/rpc\/(record|forget)_store_choices$/.test(p)) { choices.push([p.split("/").pop(), req.postDataJSON()]); return json(p.includes("record") ? 1 : null); }
+      if (p.endsWith("/rpc/store_by_key")) return json([{ id: STORE, name: "Oak & Sons", domain: "shop.example", platform, stale: false, has_credits: true, video: platform !== "shopify", learning: platform !== "magento" }]);
       if (p.endsWith("/rpc/store_products")) { const words = req.postDataJSON()._words; return json(PRODUCTS.filter((x) => words.includes(x.metadata.kind))); }
       if (p.endsWith("/rpc/join_store")) return json(STORE);
       if (p.endsWith("/rpc/get_user_role")) return json("user");
@@ -70,7 +71,7 @@ async function shop(platform, { host = SHOP } = {}) {
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto(`${host}/plan`);
   const frame = page.frameLocator("iframe");
-  return { ctx, page, frame, log, cart, errors, inside: () => page.frames().find((f) => f.url().startsWith(APP)) };
+  return { ctx, page, frame, log, cart, errors, choices, inside: () => page.frames().find((f) => f.url().startsWith(APP)) };
 }
 const shot = (page, name) => (shots ? page.screenshot({ path: path.join(shots, `${name}.png`) }) : null);
 
@@ -107,6 +108,20 @@ for (const platform of Object.keys(SCRIPT).filter((x) => !only || x === only)) {
     ok((await t.frame.getByRole("button", { name: "3D walk", exact: true }).count()) === (platform === "shopify" ? 0 : 1), "the video walk shows only where the shop allows it");
     ok(!(await t.frame.getByText(/whole-room picture|old way, test|new layers \(test\)/).count()), "no test or whole-room pictures that use up credits");
     await shot(t.page, `${platform}-3-walls`);
+    // choices are recorded only where the shop takes part and the shopper says yes: yes for Shopify, no for WooCommerce,
+    // not answered for Shopware, and Magento's shop doesn't take part
+    const yes = t.frame.getByRole("button", { name: "Yes, share", exact: true });
+    ok((await yes.count()) === (platform === "magento" ? 0 : 1), "asked about sharing choices only where the shop takes part");
+    ok(!t.choices.length, "nothing is recorded before an answer");
+    if (platform === "shopify") {
+      await yes.click();
+      await t.frame.getByText("You share your furniture choices").waitFor({ timeout: 5000 });
+      await shot(t.page, `${platform}-3b-sharing`);
+    }
+    if (platform === "woocommerce") {
+      await t.frame.getByRole("button", { name: "No, thanks" }).click();
+      await t.frame.getByText("not shared").waitFor({ timeout: 5000 });
+    }
     await t.inside().goto(`${APP}/journey/6/buy`).catch(() => {});
     await t.frame.getByRole("button", { name: "Add all to cart" }).waitFor({ timeout: 20000 });
     ok((await t.frame.getByText("Not sold in this shop").count()) > 0, "pieces the shop doesn't sell are marked");
@@ -114,6 +129,19 @@ for (const platform of Object.keys(SCRIPT).filter((x) => !only || x === only)) {
     await t.frame.getByRole("button", { name: "Add all to cart" }).click();
     await t.frame.getByRole("button", { name: /go to cart/i }).waitFor({ timeout: 20000 });
     ok(t.cart.some((i) => i.id === "41" && i.q === 1) && t.cart.every((i) => ["41", "42", "43"].includes(i.id)), `the shop's cart got its own products: ${JSON.stringify(t.cart)}`);
+    await t.page.waitForTimeout(300);
+    const events = t.choices.flatMap(([, b]) => b._events.map((e) => e.event));
+    if (platform === "shopify") {
+      ok(["suggested", "missing", "cart"].every((e) => events.includes(e)), `after a yes: ${[...new Set(events)].join(", ")} recorded`);
+      ok(!/shopper@|oslo|oak/i.test(JSON.stringify(t.choices)), "without email, shop or product names");
+      await t.inside().goto(`${APP}/journey/5/walls`).catch(() => {});
+      await t.frame.getByRole("button", { name: "Stop and delete them" }).click({ timeout: 20000 });
+      await t.frame.getByText("not shared").waitFor({ timeout: 5000 });
+      ok(t.choices.at(-1)[0] === "forget_store_choices" && t.choices.at(-1)[1]._room === t.choices[0][1]._room, "taking it back deletes under the same code");
+      await t.inside().goto(`${APP}/journey/6/buy`).catch(() => {});
+      await t.frame.getByRole("button", { name: "Add all to cart" }).click({ timeout: 20000 });
+      await t.frame.getByRole("button", { name: /go to cart/i }).waitFor({ timeout: 20000 });
+    } else ok(!t.choices.length, "nothing is recorded without a yes");
     await t.frame.getByRole("button", { name: /go to cart/i }).click();
     await t.page.waitForURL(`${SHOP}/cart`, { timeout: 10000 });
     ok(true, "and opens");

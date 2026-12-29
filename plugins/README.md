@@ -18,6 +18,7 @@
 - **What it costs**: reading a photo or plan, making a layout 2; a room preview or a change to it 5; a photoreal wall 3; a product's wall picture 7; the video walk 210. Walls built from layers cost nothing. Based on at most about 1.5 cents of AI cost a credit (29 Dec 2026).
 - **Once per shopper** (`store_once`): one photoreal picture per wall and room, and one video walk where the shop switched it on (it doesn't count towards the 35). A picture that fails, or a video of which no clip could be made, is paid back.
 - **Packages** (`store_credit_tiers`, euros plus VAT): 300 credits free once per shop address; Monthly 49.00 with 1,500 a month and Pro 499.00 with 15,000 a month (unused ones expire); extra 600 for 19.99 or 1,200 for 39.99 (never expire, used after the monthly ones). An admin books each payment, also each month of a subscription, in Admin › Shop plugins.
+- **Learning from choices** (`src/embed/choices.ts`, `store_choices`): off by default. Recorded only when an admin offers the terms (Admin › Shop plugins), the shop's owner agrees in their dashboard, and the shopper presses "Yes, share". Fixed words, a size band and product numbers under a random code; no name, email, photo or free text. Either can take it back, which deletes the records; so does uninstalling. Not recorded: purchases (the plugin can't see orders) and looks swapped inside a wall picture.
 - **Approval**: a product's own picture shows on walls once the shop owner made and approved it in their dashboard. Until then a similar library piece shows.
 
 ## Change something
@@ -34,6 +35,8 @@ Never edit a plugin's `mockup-embed.js`: it is built.
 
 1. Apply `supabase/migrations/20261229140000_store_plugins.sql` and deploy **all** edge functions (they share `_shared/auth.ts`).
 2. Supabase › Authentication › Email templates: the "Magic link" and "Confirm signup" emails must contain `{{ .Token }}` (the code). Set up your own email sender (SMTP): the built-in one only sends a few emails an hour.
+
+3. To record choices: apply `supabase/migrations/20261229190000_store_choices.sql`, have the terms and the shopper's question checked by a lawyer, add the final terms as a new row in `store_learning_terms`, then offer them under Admin › Shop plugins. Records over two years old are deleted when new ones arrive: add a daily job for it before the first shop agrees.
 
 ## Shopify
 

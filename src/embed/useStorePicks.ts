@@ -8,6 +8,7 @@ import { buildModel } from "@/journey/showroom3d/model";
 import { useWalls, WALLS } from "@/journey/screens/Step8";
 import { useJourney, type WallItem } from "@/journey/state";
 import { choiceOf } from "@/journey/shopPieces";
+import { pieceWord, recordChoices } from "./choices";
 import { inStore } from "./store";
 import { findStorePieces } from "./storeProducts";
 
@@ -31,14 +32,18 @@ export function useStorePicks(): boolean {
     const words = [...(s.moodboard?.feels ?? []), ...s.styles.flatMap((x) => x.keywords.filter((k) => k.on).map((k) => k.word))];
     const base = walls;
     void Promise.all(todo.map(async (x) => ({ ...x, best: (await findStorePieces(x.it.name, words, x.it.ref ? pieces.get(x.it.ref) : undefined))[0] })))
-      .then((found) => set((cur) => {
-        const next = { ...cur.walls };
-        for (const { w, it, best } of found) {
-          const plan = next[w]?.items ? next[w]! : base[w];
-          next[w] = { ...plan, items: plan.items.map((i) => ((it.ref ? i.ref === it.ref : !i.ref && i.name === it.name) && wantsProduct(i) ? { ...i, storePick: true, ...(best ? { choice: choiceOf(best) } : {}) } : i)) };
-        }
-        return { walls: next, wallFlow: true };
-      }))
+      .then((found) => {
+        // only when shop and shopper agreed before (choices.ts); a shopper who agrees later sends these then
+        recordChoices(s, found.map(({ it, best }) => (best ? { event: "suggested", piece: pieceWord(it.name), product: best.id } : { event: "missing", piece: pieceWord(it.name) })));
+        set((cur) => {
+          const next = { ...cur.walls };
+          for (const { w, it, best } of found) {
+            const plan = next[w]?.items ? next[w]! : base[w];
+            next[w] = { ...plan, items: plan.items.map((i) => ((it.ref ? i.ref === it.ref : !i.ref && i.name === it.name) && wantsProduct(i) ? { ...i, storePick: true, ...(best ? { choice: choiceOf(best) } : {}) } : i)) };
+          }
+          return { walls: next, wallFlow: true };
+        });
+      })
       // the shop couldn't be asked: nothing is marked as missing, the next visit to the walls asks again
       .catch(() => todo.forEach((x) => tried.current.delete(x.id)))
       .finally(() => setReady(true));
