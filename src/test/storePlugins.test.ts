@@ -74,8 +74,8 @@ describe("picking the shop's products", () => {
 
 describe("packages", () => {
   it("read as a shop owner expects", () => {
-    expect(tierText({ id: "a", name: "Extra 1,200", kind: "pack", credits: 1200, price_cents: 3499, currency: "EUR" })).toBe("Extra 1,200: 1,200 credits for €34.99");
-    expect(tierText({ id: "b", name: "Unlimited", kind: "monthly", credits: null, price_cents: 49900, currency: "EUR" })).toBe("Unlimited: unlimited credits for €499.00 a month");
+    expect(tierText({ id: "a", name: "Extra 1,200", kind: "pack", credits: 1200, price_cents: 3999, currency: "EUR" })).toBe("Extra 1,200: 1,200 credits for €39.99");
+    expect(tierText({ id: "b", name: "Pro 15,000", kind: "monthly", credits: 15000, price_cents: 49900, currency: "EUR" })).toBe("Pro 15,000: 15,000 credits for €499.00 a month");
   });
 });
 

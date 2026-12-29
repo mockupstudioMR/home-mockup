@@ -180,7 +180,7 @@ export async function generatePreview(s: JourneyState, opts: { sourceImage?: str
  * "Make it photoreal": one AI picture from a confirmed wall. The layered wall goes in as the picture to keep; the
  * AI only redoes light, materials and shadows, so every piece stays where it is, its size and its colour.
  */
-export async function photorealWall(s: JourneyState, wallUrl: string, light = "one soft daylight from the upper left") {
+export async function photorealWall(s: JourneyState, wallUrl: string, light = "one soft daylight from the upper left", wall?: string) {
   const mb = s.moodboard;
   trackEvent("ai_call", "journey", { fn: "generate-design", what: "photoreal" });
   const { data, error } = await invokeAi<{ imageUrl?: string; error?: string }>("generate-design", {
@@ -192,6 +192,8 @@ export async function photorealWall(s: JourneyState, wallUrl: string, light = "o
       mustHaveElements: [],
       detectedColors: (mb?.palette ?? []).map((p) => p.hex),
       sourceImageUrl: wallUrl,
+      // in a shop: once per wall, at its own price
+      ...(wall ? { photorealWall: wall } : {}),
       modificationPrompt: `Turn this picture into a real photograph taken by an interior photographer with a full-frame camera. Keep EVERYTHING exactly as it is: every piece of furniture, rug, lamp, door and window in the same place, the same size, the same shape and the same colour; the same walls, floor, camera and framing. Add nothing and remove nothing. Only make it real: the room's light as it is in the picture (${light}), soft natural contact shadows under and behind each piece, real fabric weave, wood grain and stone, gentle light falloff across the wall, slight natural imperfections. No CGI look, no text, no watermark.`,
     },
     timeoutMs: 150_000,

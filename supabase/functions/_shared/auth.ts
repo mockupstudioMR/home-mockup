@@ -11,7 +11,7 @@ import { createClient } from "npm:@supabase/supabase-js@2";
  */
 
 export type AuthedCaller =
-  | { kind: "user"; userId: string; email: string | null }
+  | { kind: "user"; userId: string; email: string | null; /** The sign-in itself: a shop's shopper is known by it (storeOnce.ts). */ sessionId?: string }
   | { kind: "service" };
 
 const json = (body: unknown, status: number, headers: Record<string, string>) =>
@@ -26,7 +26,7 @@ const bearer = (req: Request) => {
   return match ? match[1].trim() : "";
 };
 
-const adminClient = () =>
+export const adminClient = () =>
   createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
@@ -38,6 +38,8 @@ const adminClient = () =>
 export async function requireUser(
   req: Request,
   corsHeaders: Record<string, string>,
+  /** charge "self": the function takes a shop's credits itself (storeOnce.ts); it must do so before any AI. */
+  opts: { charge?: "self" } = {},
 ): Promise<AuthedCaller | Response> {
   const token = bearer(req);
   if (!token) return json({ error: "Please sign in to continue." }, 401, corsHeaders);
@@ -64,9 +66,9 @@ export async function requireUser(
       console.error("[auth] token rejected", error?.message, claims?.role);
       return json({ error: "Your session has expired. Please sign in again." }, 401, corsHeaders);
     }
-    const refused = await chargeStore(req, claims.sub, claims.session_id, corsHeaders);
+    const refused = opts.charge === "self" ? null : await chargeStore(req, claims.sub, claims.session_id, corsHeaders);
     if (refused) return refused;
-    return { kind: "user", userId: claims.sub, email: claims.email ?? null };
+    return { kind: "user", userId: claims.sub, email: claims.email ?? null, sessionId: claims.session_id };
   } catch (e) {
     console.error("[auth] user verification failed", e);
     return json({ error: "Could not verify your session. Please try again." }, 401, corsHeaders);
@@ -77,7 +79,7 @@ export async function requireUser(
  * A sign-in made inside a shop's plugin (store_sessions) pays with that shop's credits: taken here, before any work,
  * so no function can forget it. MockUp Studio's own sign-ins are not charged. Returns the refusal, or null to go on.
  */
-async function chargeStore(req: Request, userId: string, sessionId: string | undefined, corsHeaders: Record<string, string>): Promise<Response | null> {
+export async function chargeStore(req: Request, userId: string, sessionId: string | undefined, corsHeaders: Record<string, string>): Promise<Response | null> {
   if (!sessionId) return null;
   const fn = new URL(req.url).pathname.split("/").filter(Boolean).pop() ?? "";
   const { data, error } = await adminClient().rpc("spend_store_credits", { _session: sessionId, _user: userId, _fn: fn });
@@ -87,7 +89,14 @@ async function chargeStore(req: Request, userId: string, sessionId: string | und
     console.error("[auth] store credits could not be checked", error.message);
     return json({ error: "Could not check this shop's credits. Please try again." }, 503, corsHeaders);
   }
+  return refusal(data as string, corsHeaders);
+}
+
+/** What a shop's credits answered, as the refusal the shopper reads; null = go on. */
+export function refusal(data: string, corsHeaders: Record<string, string>): Response | null {
   if (data === "none" || data === "ok") return null;
+  if (data === "used") return json({ error: "You've already made this one in this shop.", used: true }, 409, corsHeaders);
+  if (data === "busy") return json({ error: "This is being made already. Look again in a few minutes.", busy: true }, 409, corsHeaders);
   if (data === "limit") return json({ error: "You've reached today's limit for design pictures in this shop. You can go on tomorrow.", limit: true }, 429, corsHeaders);
   if (data === "blocked") return json({ error: "This isn't available in this shop." }, 403, corsHeaders);
   return json({ error: "This shop has no design credits left right now. Please tell the shop, or try again later." }, 402, corsHeaders);

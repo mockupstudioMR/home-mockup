@@ -15,7 +15,8 @@
 //
 // Secrets: GEMINI_API_KEY (required). TOUR_VIDEO_MODEL puts one listed model first without a redeploy.
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { requireUser } from "../_shared/auth.ts";
+import { requireUser, type AuthedCaller } from "../_shared/auth.ts";
+import { claimOnce, clipsOf, isShopper } from "../_shared/storeOnce.ts";
 import { MODELS } from "../_shared/aiModels.ts";
 import { fileIdOf, modelGone, omniVideo, pickVideoModels, type ListedModel, type VideoModel } from "../_shared/videoModel.ts";
 
@@ -73,99 +74,135 @@ const promptFor = (b: { fromWall?: string; toWall?: string; room?: { w?: number;
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
-  const caller = await requireUser(req, corsHeaders);
-  if (caller instanceof Response) return caller;
+  const auth = await requireUser(req, corsHeaders, { charge: "self" });
+  if (auth instanceof Response) return auth;
+  const caller: AuthedCaller = auth;
   const json = (body: unknown, status = 200) =>
     new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
 
-  const key = Deno.env.get("GEMINI_API_KEY");
-  if (!key) return json({ error: "The 3D walk needs the GEMINI_API_KEY secret (Google AI Studio) on the functions." }, 503);
+  const secret = Deno.env.get("GEMINI_API_KEY");
+  if (!secret) return json({ error: "The 3D walk needs the GEMINI_API_KEY secret (Google AI Studio) on the functions." }, 503);
+  const key: string = secret;
   const wanted = Deno.env.get("TOUR_VIDEO_MODEL") || undefined;
 
   try {
     const body = await req.json();
+    // in a shop: the whole walk is paid once per shopper, a clip made already comes back as it is, and one that fails
+    // may be tried once more. `go` makes the clip; on the main site that is all there is
     if (body.action === "start") {
       if (!body.from || !body.to) return json({ error: "from and to pictures are required" }, 400);
-      const [first, last] = await Promise.all([frame(body.from), frame(body.to)]);
-      const listed = await listModels(key);
-      // ListModels unreadable: the default video model (aiModels.ts) is tried as it is
-      const models: VideoModel[] = listed.length ? pickVideoModels(listed, wanted) : [{ id: MODELS.video.replace(/^google\//, ""), api: "omni" }];
-      if (!models.length) return json({ error: "No video model is available to this Gemini API key (ListModels lists no Veo or Omni model)." }, 502);
-      const tried: string[] = [];
-      for (const m of models) {
-        if (m.api === "veo") {
-          const r = await fetch(`${API}/models/${m.id}:predictLongRunning`, {
-            method: "POST",
-            headers: { "x-goog-api-key": key, "Content-Type": "application/json" },
-            body: JSON.stringify({
-              instances: [{ prompt: promptFor(body), image: first, lastFrame: last }],
-              parameters: { aspectRatio: "16:9", durationSeconds: 8, resolution: "1080p", personGeneration: "allow_adult" },
-            }),
-          });
-          const data = await r.json().catch(() => ({}));
-          if (r.status === 429) return json({ error: "The video AI is busy. Try again in a minute." }, 429);
-          if (modelGone(r.status, data.error?.message)) { tried.push(m.id); continue; }
-          if (!r.ok || !data.name) return json({ error: `The video could not be started (${m.id}, ${r.status}): ${data.error?.message ?? "no answer"}` }, 502);
-          return json({ operation: data.name, model: m.id });
-        }
-        // Gemini Omni Flash: both pictures as the first and last frame, the video as a Google-hosted file
-        const r = await fetch(`${API}/interactions`, {
+      const turn = `${body.fromWall ?? ""}${body.toWall ?? ""}`;
+      if (!/^(AB|BC|CD|DA)$/.test(turn) && (await isShopper(caller))) return json({ error: "The walk goes from one wall to the next." }, 400);
+      const once = await claimOnce(caller, "video", "make-room-tour", corsHeaders);
+      if (once.refused) return once.refused;
+      if (!once.inStore) return await start(body);
+      const clips = clipsOf(caller);
+      const had = await clips.start(turn);
+      if (had.url) return json({ url: had.url });
+      if (had.operation) return json({ operation: had.operation });
+      if (had.busy) return json({ error: "This part of the video is being made already. Look again in a few minutes.", busy: true }, 409);
+      if (!had.go) return json({ error: "This part of the video couldn't be made." }, 409);
+      let res: Response | null = null;
+      try {
+        res = await start(body);
+        return res;
+      } finally {
+        const d = res?.ok ? await res.clone().json() as { url?: string; operation?: string } : {};
+        await clips.set({ turn, state: d.url ? "done" : d.operation ? "running" : "failed", value: d.url ?? d.operation });
+      }
+    }
+    if (body.action === "poll") {
+      if (!(await isShopper(caller))) return await poll(body);
+      const clips = clipsOf(caller), operation = String(body.operation ?? "");
+      if (!(await clips.set({ operation, state: "check" }))) return json({ error: "That video isn't yours." }, 404);
+      const res = await poll(body);
+      const d = await res.clone().json().catch(() => ({})) as { done?: boolean; url?: string };
+      if (d.done) await clips.set({ operation, state: d.url ? "done" : "failed", value: d.url });
+      return res;
+    }
+    return json({ error: "action must be start or poll" }, 400);
+  } catch (e) {
+    return json({ error: (e as Error).message || "The 3D walk failed." }, 500);
+  }
+
+  // deno-lint-ignore no-explicit-any
+  async function start(body: any): Promise<Response> {
+    const [first, last] = await Promise.all([frame(body.from), frame(body.to)]);
+    const listed = await listModels(key);
+    // ListModels unreadable: the default video model (aiModels.ts) is tried as it is
+    const models: VideoModel[] = listed.length ? pickVideoModels(listed, wanted) : [{ id: MODELS.video.replace(/^google\//, ""), api: "omni" }];
+    if (!models.length) return json({ error: "No video model is available to this Gemini API key (ListModels lists no Veo or Omni model)." }, 502);
+    const tried: string[] = [];
+    for (const m of models) {
+      if (m.api === "veo") {
+        const r = await fetch(`${API}/models/${m.id}:predictLongRunning`, {
           method: "POST",
           headers: { "x-goog-api-key": key, "Content-Type": "application/json" },
           body: JSON.stringify({
-            model: m.id,
-            input: [
-              { type: "image", data: first.bytesBase64Encoded, mime_type: first.mimeType },
-              { type: "image", data: last.bytesBase64Encoded, mime_type: last.mimeType },
-              { type: "text", text: `[# Sources <FIRST_FRAME>@Image1 <LAST_FRAME>@Image2] ${promptFor(body)} The video starts exactly on <FIRST_FRAME> and ends exactly on <LAST_FRAME>.` },
-            ],
-            response_format: { type: "video", aspect_ratio: "16:9", resolution: "1080p", delivery: "uri" },
-            // a video sent back as a Google-hosted link must be stored (Google answers 400 "store=true is required" otherwise)
-            background: false, store: true, stream: false,
+            instances: [{ prompt: promptFor(body), image: first, lastFrame: last }],
+            parameters: { aspectRatio: "16:9", durationSeconds: 8, resolution: "1080p", personGeneration: "allow_adult" },
           }),
         });
         const data = await r.json().catch(() => ({}));
         if (r.status === 429) return json({ error: "The video AI is busy. Try again in a minute." }, 429);
         if (modelGone(r.status, data.error?.message)) { tried.push(m.id); continue; }
-        if (!r.ok) return json({ error: `The video could not be started (${m.id}, ${r.status}): ${data.error?.message ?? "no answer"}` }, 502);
-        const v = omniVideo(data);
-        if (v?.data) return json({ url: await saveClip(fromBase64(v.data), caller), model: m.id });
-        const id = v?.uri ? fileIdOf(v.uri) : null;
-        if (!id) return json({ error: `The video AI (${m.id}) gave no video.` }, 502);
-        return json({ operation: `files/${id}`, model: m.id });
+        if (!r.ok || !data.name) return json({ error: `The video could not be started (${m.id}, ${r.status}): ${data.error?.message ?? "no answer"}` }, 502);
+        return json({ operation: data.name, model: m.id });
       }
-      return json({ error: `The video could not be started: Google no longer offers ${tried.join(", ")}.` }, 502);
-    }
-
-    if (body.action === "poll") {
-      const op = String(body.operation ?? "");
-      // an Omni clip: a Google-hosted file, ready once ACTIVE
-      if (/^files\/[\w-]+$/.test(op)) {
-        const r = await fetch(`${API}/${op}`, { headers: { "x-goog-api-key": key } });
-        const f = await r.json().catch(() => ({}));
-        if (!r.ok) return json({ error: `The video could not be checked (${r.status})` }, 502);
-        if (f.state === "FAILED") return json({ done: true, error: f.error?.message ?? "The video could not be made." });
-        if (f.state && f.state !== "ACTIVE") return json({ done: false });
-        const v = await fetch(`${API}/${op}:download?alt=media`, { headers: { "x-goog-api-key": key }, redirect: "follow" });
-        if (!v.ok) return json({ done: true, error: `The video could not be downloaded (${v.status})` }, 502);
-        return json({ done: true, url: await saveClip(new Uint8Array(await v.arrayBuffer()), caller) });
-      }
-      if (!/^models\/[\w.-]+\/operations\/[\w-]+$/.test(op)) return json({ error: "operation is required" }, 400);
-      const r = await fetch(`${API}/${op}`, { headers: { "x-goog-api-key": key } });
+      // Gemini Omni Flash: both pictures as the first and last frame, the video as a Google-hosted file
+      const r = await fetch(`${API}/interactions`, {
+        method: "POST",
+        headers: { "x-goog-api-key": key, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model: m.id,
+          input: [
+            { type: "image", data: first.bytesBase64Encoded, mime_type: first.mimeType },
+            { type: "image", data: last.bytesBase64Encoded, mime_type: last.mimeType },
+            { type: "text", text: `[# Sources <FIRST_FRAME>@Image1 <LAST_FRAME>@Image2] ${promptFor(body)} The video starts exactly on <FIRST_FRAME> and ends exactly on <LAST_FRAME>.` },
+          ],
+          response_format: { type: "video", aspect_ratio: "16:9", resolution: "1080p", delivery: "uri" },
+          // a video sent back as a Google-hosted link must be stored (Google answers 400 "store=true is required" otherwise)
+          background: false, store: true, stream: false,
+        }),
+      });
       const data = await r.json().catch(() => ({}));
+      if (r.status === 429) return json({ error: "The video AI is busy. Try again in a minute." }, 429);
+      if (modelGone(r.status, data.error?.message)) { tried.push(m.id); continue; }
+      if (!r.ok) return json({ error: `The video could not be started (${m.id}, ${r.status}): ${data.error?.message ?? "no answer"}` }, 502);
+      const v = omniVideo(data);
+      if (v?.data) return json({ url: await saveClip(fromBase64(v.data), caller), model: m.id });
+      const id = v?.uri ? fileIdOf(v.uri) : null;
+      if (!id) return json({ error: `The video AI (${m.id}) gave no video.` }, 502);
+      return json({ operation: `files/${id}`, model: m.id });
+    }
+    return json({ error: `The video could not be started: Google no longer offers ${tried.join(", ")}.` }, 502);
+  }
+
+  // deno-lint-ignore no-explicit-any
+  async function poll(body: any): Promise<Response> {
+    const op = String(body.operation ?? "");
+    // an Omni clip: a Google-hosted file, ready once ACTIVE
+    if (/^files\/[\w-]+$/.test(op)) {
+      const r = await fetch(`${API}/${op}`, { headers: { "x-goog-api-key": key } });
+      const f = await r.json().catch(() => ({}));
       if (!r.ok) return json({ error: `The video could not be checked (${r.status})` }, 502);
-      if (!data.done) return json({ done: false });
-      if (data.error) return json({ done: true, error: data.error.message ?? "The video could not be made." });
-      const res = data.response?.generateVideoResponse;
-      const uri: string | undefined = res?.generatedSamples?.[0]?.video?.uri;
-      if (!uri) return json({ done: true, error: res?.raiMediaFilteredReasons?.[0] ?? "The video AI gave no video." });
-      const v = await fetch(uri, { headers: { "x-goog-api-key": key }, redirect: "follow" });
+      if (f.state === "FAILED") return json({ done: true, error: f.error?.message ?? "The video could not be made." });
+      if (f.state && f.state !== "ACTIVE") return json({ done: false });
+      const v = await fetch(`${API}/${op}:download?alt=media`, { headers: { "x-goog-api-key": key }, redirect: "follow" });
       if (!v.ok) return json({ done: true, error: `The video could not be downloaded (${v.status})` }, 502);
       return json({ done: true, url: await saveClip(new Uint8Array(await v.arrayBuffer()), caller) });
     }
-
-    return json({ error: "action must be start or poll" }, 400);
-  } catch (e) {
-    return json({ error: (e as Error).message || "The 3D walk failed." }, 500);
+    if (!/^models\/[\w.-]+\/operations\/[\w-]+$/.test(op)) return json({ error: "operation is required" }, 400);
+    const r = await fetch(`${API}/${op}`, { headers: { "x-goog-api-key": key } });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) return json({ error: `The video could not be checked (${r.status})` }, 502);
+    if (!data.done) return json({ done: false });
+    if (data.error) return json({ done: true, error: data.error.message ?? "The video could not be made." });
+    const res = data.response?.generateVideoResponse;
+    const uri: string | undefined = res?.generatedSamples?.[0]?.video?.uri;
+    if (!uri) return json({ done: true, error: res?.raiMediaFilteredReasons?.[0] ?? "The video AI gave no video." });
+    const v = await fetch(uri, { headers: { "x-goog-api-key": key }, redirect: "follow" });
+    if (!v.ok) return json({ done: true, error: `The video could not be downloaded (${v.status})` }, 502);
+    return json({ done: true, url: await saveClip(new Uint8Array(await v.arrayBuffer()), caller) });
   }
 });

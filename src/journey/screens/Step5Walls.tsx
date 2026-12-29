@@ -116,7 +116,8 @@ function RoomPictures() {
       {ready !== true && <p className="small" role="note">{ready}</p>}
       <LightControl disabled={running} />
       <ul className="wo-pics-l">
-        {all.map((w) => {
+        {/* a shop shows the four walls only: the whole-room picture takes 15–25 AI pictures */}
+        {all.filter((w) => w !== "room" || !inStore()).map((w) => {
           const st = status(w);
           const p = progress?.wall === w ? progress : null;
           return (
@@ -158,7 +159,7 @@ function RoomPictures() {
                       : <a href={k.link} download={k.name}>Not downloaded? Save the ZIP ({Math.max(1, Math.round((k.size ?? 0) / 1e6))} MB)</a>)}
                     {k.note && <small role="status">{k.note}</small>}
                     {k.err && <small role="alert">{k.err}</small>}
-                    {w !== "room" && !running && (<>
+                    {w !== "room" && !running && !inStore() && (<>
                       {/* walls are made from the piece library by default; the other two ways stay as tests */}
                       <button type="button" className="link-btn" onClick={() => start([w], "library")}>Remake from the piece library</button>
                       <button type="button" className="link-btn" onClick={() => start([w], "built")}>Remake with the new layers (test)</button>
@@ -238,7 +239,7 @@ export function YourWalls() {
         <button type="button" className="btn auto" onClick={() => setTouring(true)}>Start 3D walking tour</button>
       </div>
       {touring && <Suspense fallback={null}><WalkTour onClose={() => setTouring(false)} /></Suspense>}
-      {!inStore() && <AiWalk />}
+      {(!inStore() || storeInfo()!.video) && <AiWalk />}
       <RoomPictures />
       <div className="wo-before" aria-label="Carried over">
         <span>Carried over:</span>
@@ -559,7 +560,7 @@ function OneWall({ param }: { param?: string }) {
           )}
           <div className="ws-foot">
             <span><i className="k-dot" />Tap a number or a piece to choose it</span>
-            {picture && (
+            {picture && !inStore() && (
               <button type="button" className={`btn soft auto${busy ? " dis" : ""}`} onClick={makePicture}>
                 {busy ? "Making the picture…" : "Make a picture with my choices"}
               </button>

@@ -28,7 +28,9 @@ CREATE TABLE IF NOT EXISTS public.store_connections (
   plan_period_end timestamptz,
   plan_credits    integer NOT NULL DEFAULT 0 CHECK (plan_credits >= 0),
   -- the most one shopper can use in 24 hours, so nobody can empty a store's credits
-  shopper_daily_credits integer NOT NULL DEFAULT 30 CHECK (shopper_daily_credits >= 0),
+  shopper_daily_credits integer NOT NULL DEFAULT 35 CHECK (shopper_daily_credits >= 0),
+  -- the owner lets shoppers make the video walk (once each, 210 credits)
+  video_enabled   boolean NOT NULL DEFAULT false,
   verified_at     timestamptz,
   sync_started_at timestamptz,
   last_sync_at    timestamptz,
@@ -45,24 +47,23 @@ ALTER TABLE public.shop_products ADD COLUMN IF NOT EXISTS connection_id uuid REF
 CREATE INDEX IF NOT EXISTS idx_shop_products_connection ON public.shop_products (connection_id) WHERE connection_id IS NOT NULL;
 
 -- 2. Credits -----------------------------------------------------------
--- What stores can buy (prices set by Monica, 29 Dec 2026: euros, plus VAT). credits NULL = unlimited.
+-- What stores can buy (approved by Monica, 29 Dec 2026: euros, plus VAT; about 50 % margin at 1.5 cents of AI cost a credit).
 CREATE TABLE IF NOT EXISTS public.store_credit_tiers (
   id          text PRIMARY KEY,
   name        text NOT NULL,
   kind        text NOT NULL DEFAULT 'pack' CHECK (kind IN ('pack', 'monthly')),
-  credits     integer CHECK (credits > 0),
+  credits     integer NOT NULL CHECK (credits > 0),
   price_cents integer CHECK (price_cents >= 0),
   currency    char(3) NOT NULL DEFAULT 'EUR',
   active      boolean NOT NULL DEFAULT false,
   sort        integer NOT NULL DEFAULT 0,
-  CHECK (NOT active OR price_cents IS NOT NULL),
-  CHECK (credits IS NOT NULL OR kind = 'monthly')
+  CHECK (NOT active OR price_cents IS NOT NULL)
 );
 INSERT INTO public.store_credit_tiers (id, name, kind, credits, price_cents, active, sort) VALUES
-  ('monthly-1500', 'Monthly', 'monthly', 1500, 3000, true, 10),
+  ('monthly-1500', 'Monthly 1,500', 'monthly', 1500, 4900, true, 10),
   ('extra-600', 'Extra 600', 'pack', 600, 1999, true, 20),
-  ('extra-1200', 'Extra 1,200', 'pack', 1200, 3499, true, 30),
-  ('unlimited', 'Unlimited', 'monthly', NULL, 49900, true, 40)
+  ('extra-1200', 'Extra 1,200', 'pack', 1200, 3999, true, 30),
+  ('pro-15000', 'Pro 15,000', 'monthly', 15000, 49900, true, 40)
 ON CONFLICT (id) DO NOTHING;
 ALTER TABLE public.store_connections ADD CONSTRAINT store_connections_plan_fkey FOREIGN KEY (plan) REFERENCES public.store_credit_tiers(id);
 
@@ -79,20 +80,22 @@ CREATE TABLE IF NOT EXISTS public.store_credit_costs (
   credits integer CHECK (credits >= 0)
 );
 INSERT INTO public.store_credit_costs (fn, credits) VALUES
-  ('analyze-style', 1), ('read-design', 1), ('analyze-floorplan', 1), ('analyze-multiroom-plan', 1), ('extract-walls', 1),
-  ('extract-room-items', 1), ('identify-item', 1), ('detect-top-view', 1), ('generate-layout', 1), ('suggest-moodboard-item', 1),
-  ('segment-photo', 1),
+  ('analyze-style', 2), ('read-design', 2), ('analyze-floorplan', 2), ('analyze-multiroom-plan', 2), ('extract-walls', 2),
+  ('extract-room-items', 2), ('identify-item', 2), ('detect-top-view', 2), ('generate-layout', 2), ('suggest-moodboard-item', 2),
+  ('segment-photo', 2),
   ('generate-design', 5), ('generate-highlight-visuals', 5), ('generate-wall-scene', 5), ('replace-wall', 5), ('isolate-product-photos', 5),
-  ('make-product-piece', 5),
-  -- read products of other shops, or are expensive video: never inside a store
-  ('scrape-shop', NULL), ('import-product-link', NULL), ('search-products', NULL), ('scrape-product-image', NULL), ('make-room-tour', NULL)
+  ('photoreal', 3),        -- generate-design for "Make it photoreal": once per wall and shopper
+  ('make-product-piece', 7),
+  ('make-room-tour', 210), -- the whole video walk: once per shopper, only where the shop switched it on
+  -- read products of other shops: never inside a store
+  ('scrape-shop', NULL), ('import-product-link', NULL), ('search-products', NULL), ('scrape-product-image', NULL)
 ON CONFLICT (fn) DO NOTHING;
 
 CREATE TABLE IF NOT EXISTS public.store_credit_ledger (
   id            bigserial PRIMARY KEY,
   connection_id uuid NOT NULL REFERENCES public.store_connections(id) ON DELETE CASCADE,
   delta         integer NOT NULL,              -- change to the credits that don't expire
-  cost          integer NOT NULL DEFAULT 0,    -- what the use was worth, whoever paid (subscription, unlimited or these)
+  cost          integer NOT NULL DEFAULT 0,    -- what the use was worth, whoever paid (subscription or these)
   reason        text NOT NULL CHECK (reason IN ('purchase', 'gift', 'use', 'subscription', 'correction')),
   fn            text,
   user_id       uuid REFERENCES auth.users(id) ON DELETE SET NULL,
@@ -100,6 +103,18 @@ CREATE TABLE IF NOT EXISTS public.store_credit_ledger (
   created_at    timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_store_credit_ledger ON public.store_credit_ledger (connection_id, created_at DESC);
+
+-- What a shopper gets only once in a shop: a photoreal picture per wall ('photoreal:living-room:A'), the video ('video').
+CREATE TABLE IF NOT EXISTS public.store_once (
+  connection_id uuid NOT NULL REFERENCES public.store_connections(id) ON DELETE CASCADE,
+  user_id       uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  what          text NOT NULL CHECK (length(what) <= 80),
+  ledger_id     bigint,                              -- what was paid, so a failure can be paid back
+  done          boolean NOT NULL DEFAULT false,
+  clips         jsonb NOT NULL DEFAULT '{}'::jsonb,  -- the video's clips by turn: {"AB": {"state","value","at","tries"}}
+  created_at    timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (connection_id, user_id, what)
+);
 
 -- 3. Shoppers ----------------------------------------------------------
 -- A sign-in made inside a store belongs to that store: the AI it uses is paid by it. Bound to the auth session,
@@ -123,12 +138,13 @@ CREATE TABLE IF NOT EXISTS public.store_journeys (
 -- 4. Functions ---------------------------------------------------------
 -- What the embed may know about a store before anyone signs in.
 CREATE OR REPLACE FUNCTION public.store_by_key(_key text)
-RETURNS TABLE (id uuid, name text, domain text, platform text, stale boolean, has_credits boolean)
+RETURNS TABLE (id uuid, name text, domain text, platform text, stale boolean, has_credits boolean, video boolean)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
   SELECT c.id, c.name, c.domain, c.platform,
          c.last_sync_at IS NULL OR c.last_sync_at < now() - interval '6 hours',
-         c.credits > 0 OR (c.plan_until > now() AND (t.credits IS NULL OR c.plan_credits > 0 OR c.plan_period_end <= now()))
-  FROM store_connections c LEFT JOIN store_credit_tiers t ON t.id = c.plan WHERE c.embed_key = _key AND c.status = 'active' AND c.verified_at IS NOT NULL;
+         c.credits > 0 OR (c.plan_until > now() AND (c.plan_credits > 0 OR c.plan_period_end <= now())),
+         c.video_enabled
+  FROM store_connections c WHERE c.embed_key = _key AND c.status = 'active' AND c.verified_at IS NOT NULL;
 $$;
 
 -- The store's own products for the kinds asked for ("sofa", "couch"). Never another store's.
@@ -163,8 +179,8 @@ BEGIN
 END $$;
 
 -- Takes the credits for one use of _fn from a store: its subscription's first, then the ones that don't expire. All in
--- one locked step, so parallel calls can't overspend. _limited: a shopper, held to the store's daily limit (also on
--- Unlimited). Only the two functions below call it.
+-- one locked step, so parallel calls can't overspend. _limited: a shopper, held to the store's daily limit (the video,
+-- once per shopper, doesn't count towards it). Only the functions below call it.
 CREATE OR REPLACE FUNCTION public.take_store_credits(_store uuid, _user uuid, _fn text, _limited boolean)
 RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 DECLARE c store_connections; t store_credit_tiers; _cost integer; _used integer; _from_plan integer := 0;
@@ -175,15 +191,11 @@ BEGIN
   IF c.id IS NULL THEN RETURN 'empty'; END IF;
   IF _limited AND _cost > 0 THEN
     SELECT coalesce(sum(cost), 0) INTO _used FROM store_credit_ledger
-     WHERE connection_id = _store AND user_id = _user AND reason = 'use' AND created_at > now() - interval '24 hours';
+     WHERE connection_id = _store AND user_id = _user AND reason = 'use' AND fn <> 'make-room-tour' AND created_at > now() - interval '24 hours';
     IF _used + _cost > c.shopper_daily_credits THEN RETURN 'limit'; END IF;
   END IF;
   IF c.plan_until > now() THEN
     SELECT * INTO t FROM store_credit_tiers WHERE id = c.plan;
-    IF t.credits IS NULL THEN
-      INSERT INTO store_credit_ledger (connection_id, delta, cost, reason, fn, user_id) VALUES (_store, 0, _cost, 'use', _fn, _user);
-      RETURN 'ok';
-    END IF;
     -- a new month of the subscription has begun: full again, nothing carried over
     WHILE c.plan_period_end <= now() LOOP
       c.plan_period_end := c.plan_period_end + interval '1 month';
@@ -206,6 +218,106 @@ BEGIN
   SELECT connection_id INTO _store FROM store_sessions WHERE session_id = _session AND user_id = _user;
   IF _store IS NULL THEN RETURN 'none'; END IF;
   RETURN take_store_credits(_store, _user, _fn, true);
+END $$;
+
+-- Starts something a shopper gets once, and takes its credits. 'none' = not a store sign-in, 'ok' = go on (paid),
+-- 'used' = had already, 'busy' = being made, else the reason take_store_credits gives. Server only.
+CREATE OR REPLACE FUNCTION public.claim_store_once(_session uuid, _user uuid, _what text, _fn text)
+RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE _store uuid; _paid text; o store_once;
+BEGIN
+  SELECT connection_id INTO _store FROM store_sessions WHERE session_id = _session AND user_id = _user;
+  IF _store IS NULL THEN RETURN 'none'; END IF;
+  IF _what = 'video' AND NOT (SELECT video_enabled FROM store_connections WHERE id = _store) THEN RETURN 'blocked'; END IF;
+  INSERT INTO store_once (connection_id, user_id, what) VALUES (_store, _user, _what) ON CONFLICT DO NOTHING;
+  IF FOUND THEN
+    _paid := take_store_credits(_store, _user, _fn, _what <> 'video');
+    IF _paid <> 'ok' THEN
+      DELETE FROM store_once WHERE connection_id = _store AND user_id = _user AND what = _what;
+      RETURN _paid;
+    END IF;
+    -- the store's row is still locked by take_store_credits: the newest row is ours
+    UPDATE store_once SET ledger_id = (SELECT max(id) FROM store_credit_ledger WHERE connection_id = _store AND user_id = _user AND fn = _fn)
+     WHERE connection_id = _store AND user_id = _user AND what = _what;
+    RETURN 'ok';
+  END IF;
+  IF _what = 'video' THEN RETURN 'ok'; END IF; -- its clips have their own state (start_store_clip)
+  SELECT * INTO o FROM store_once WHERE connection_id = _store AND user_id = _user AND what = _what FOR UPDATE;
+  IF o.done THEN RETURN 'used'; END IF;
+  IF o.created_at > now() - interval '5 minutes' THEN RETURN 'busy'; END IF;
+  -- cut off while being made: paid already, made again
+  UPDATE store_once SET created_at = now() WHERE connection_id = _store AND user_id = _user AND what = _what;
+  RETURN 'ok';
+END $$;
+
+-- How it ended: made (kept as used), or failed (its credits go back and the shopper may try again). Server only.
+CREATE OR REPLACE FUNCTION public.end_store_once(_session uuid, _user uuid, _what text, _made boolean)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE _store uuid; o store_once; l store_credit_ledger;
+BEGIN
+  SELECT connection_id INTO _store FROM store_sessions WHERE session_id = _session AND user_id = _user;
+  IF _made THEN
+    UPDATE store_once SET done = true WHERE connection_id = _store AND user_id = _user AND what = _what;
+    RETURN;
+  END IF;
+  DELETE FROM store_once WHERE connection_id = _store AND user_id = _user AND what = _what AND NOT done RETURNING * INTO o;
+  IF o.ledger_id IS NULL THEN RETURN; END IF;
+  SELECT * INTO l FROM store_credit_ledger WHERE id = o.ledger_id;
+  -- back to where they came from; a subscription month that has ended meanwhile gets nothing back
+  UPDATE store_connections SET credits = credits - l.delta,
+         plan_credits = plan_credits + CASE WHEN l.created_at >= plan_period_end - interval '1 month' THEN l.cost + l.delta ELSE 0 END
+   WHERE id = _store;
+  INSERT INTO store_credit_ledger (connection_id, delta, cost, reason, fn, user_id, note) VALUES (_store, -l.delta, -l.cost, 'use', l.fn, _user, 'Failed, paid back');
+END $$;
+
+-- One clip of the shopper's video, by turn ('AB', 'BC', 'CD', 'DA'). Tells what to do: {"go": true}, {"url"} (made
+-- already), {"operation"} (being made: ask for it), {"busy"} or {"spent"} (tried twice). Server only.
+CREATE OR REPLACE FUNCTION public.start_store_clip(_session uuid, _user uuid, _turn text)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE o store_once; k jsonb;
+BEGIN
+  IF _turn NOT IN ('AB', 'BC', 'CD', 'DA') THEN RETURN '{"spent": true}'; END IF;
+  SELECT x.* INTO o FROM store_once x JOIN store_sessions s ON s.connection_id = x.connection_id AND s.user_id = x.user_id
+   WHERE s.session_id = _session AND s.user_id = _user AND x.what = 'video' FOR UPDATE OF x;
+  IF o.what IS NULL THEN RETURN '{"spent": true}'; END IF;
+  k := o.clips -> _turn;
+  IF k ->> 'state' = 'done' THEN RETURN jsonb_build_object('url', k ->> 'value'); END IF;
+  IF k ->> 'state' = 'running' AND (k ->> 'at')::timestamptz > now() - interval '15 minutes' THEN
+    RETURN CASE WHEN k ->> 'value' IS NULL THEN '{"busy": true}'::jsonb ELSE jsonb_build_object('operation', k ->> 'value') END;
+  END IF;
+  IF coalesce((k ->> 'tries')::int, 0) >= 2 THEN RETURN '{"spent": true}'; END IF;
+  UPDATE store_once SET clips = clips || jsonb_build_object(_turn, jsonb_build_object('state', 'running', 'value', NULL, 'at', now(), 'tries', coalesce((k ->> 'tries')::int, 0) + 1))
+   WHERE connection_id = o.connection_id AND user_id = o.user_id AND what = 'video';
+  RETURN '{"go": true}';
+END $$;
+
+-- What became of a clip that was running: 'running' (its operation), 'done' (its address) or 'failed'. When every clip
+-- failed and none is left running, the video is paid back. By turn, or by operation (_turn NULL); false = not theirs.
+CREATE OR REPLACE FUNCTION public.set_store_clip(_session uuid, _user uuid, _turn text, _operation text, _state text, _value text)
+RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE o store_once; _t text := _turn; _next jsonb;
+BEGIN
+  SELECT x.* INTO o FROM store_once x JOIN store_sessions s ON s.connection_id = x.connection_id AND s.user_id = x.user_id
+   WHERE s.session_id = _session AND s.user_id = _user AND x.what = 'video' FOR UPDATE OF x;
+  IF o.what IS NULL THEN RETURN false; END IF;
+  IF _t IS NULL THEN SELECT key INTO _t FROM jsonb_each(o.clips) WHERE value ->> 'value' = _operation AND value ->> 'state' = 'running'; END IF;
+  IF _t IS NULL OR o.clips -> _t IS NULL THEN RETURN false; END IF;
+  IF _state = 'check' THEN RETURN true; END IF;
+  IF o.clips -> _t ->> 'state' <> 'running' THEN RETURN true; END IF;
+  _next := o.clips || jsonb_build_object(_t, (o.clips -> _t) || jsonb_build_object('state', _state, 'value', _value));
+  UPDATE store_once SET clips = _next, done = done OR _state = 'done' WHERE connection_id = o.connection_id AND user_id = o.user_id AND what = 'video';
+  IF _state = 'failed' AND NOT EXISTS (SELECT 1 FROM jsonb_each(_next) WHERE value ->> 'state' <> 'failed') THEN
+    PERFORM end_store_once(_session, _user, 'video', false);
+  END IF;
+  RETURN true;
+END $$;
+
+-- The owner switches the video walk on or off for their shoppers.
+CREATE OR REPLACE FUNCTION public.set_store_video(_connection uuid, _on boolean)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+BEGIN
+  UPDATE store_connections SET video_enabled = _on WHERE id = _connection AND owner_user_id = auth.uid();
+  IF NOT FOUND THEN RAISE EXCEPTION 'not your shop'; END IF;
 END $$;
 
 -- The owner preparing a product's wall picture pays with the store's credits too. Server only.
@@ -328,25 +440,29 @@ BEGIN
     UPDATE store_connections SET plan_until = plan_until + interval '1 month' WHERE id = _connection;
   ELSE
     UPDATE store_connections SET plan = t.id, plan_until = now() + interval '1 month', plan_period_end = now() + interval '1 month',
-           plan_credits = coalesce(t.credits, 0) WHERE id = _connection;
+           plan_credits = t.credits WHERE id = _connection;
   END IF;
   INSERT INTO store_credit_ledger (connection_id, delta, reason, user_id, note)
   VALUES (_connection, CASE WHEN t.kind = 'pack' THEN t.credits ELSE 0 END, CASE WHEN t.kind = 'pack' THEN 'purchase' ELSE 'subscription' END, auth.uid(), t.name);
 END $$;
 
--- What a store has right now, for its owner and admins. credits_left NULL = unlimited.
+-- What a store has right now, for its owner and admins.
 CREATE OR REPLACE FUNCTION public.store_balance(_connection uuid)
-RETURNS TABLE (plan_name text, plan_until timestamptz, plan_left integer, extra integer, unlimited boolean)
+RETURNS TABLE (plan_name text, plan_until timestamptz, plan_left integer, extra integer)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
   SELECT CASE WHEN c.plan_until > now() THEN t.name END, CASE WHEN c.plan_until > now() THEN c.plan_until END,
          CASE WHEN c.plan_until > now() THEN CASE WHEN c.plan_period_end <= now() THEN t.credits ELSE c.plan_credits END ELSE 0 END,
-         c.credits, coalesce(c.plan_until > now() AND t.credits IS NULL, false)
+         c.credits
   FROM store_connections c LEFT JOIN store_credit_tiers t ON t.id = c.plan
   WHERE c.id = _connection AND (c.owner_user_id = auth.uid() OR has_role(auth.uid(), 'admin'));
 $$;
 
-REVOKE EXECUTE ON FUNCTION public.take_store_credits(uuid, uuid, text, boolean), public.open_store(uuid) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.open_store(uuid) TO service_role;
+REVOKE EXECUTE ON FUNCTION public.take_store_credits(uuid, uuid, text, boolean), public.open_store(uuid), public.claim_store_once(uuid, uuid, text, text),
+  public.end_store_once(uuid, uuid, text, boolean), public.start_store_clip(uuid, uuid, text), public.set_store_clip(uuid, uuid, text, text, text, text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.open_store(uuid), public.claim_store_once(uuid, uuid, text, text), public.end_store_once(uuid, uuid, text, boolean),
+  public.start_store_clip(uuid, uuid, text), public.set_store_clip(uuid, uuid, text, text, text, text) TO service_role;
+REVOKE EXECUTE ON FUNCTION public.set_store_video(uuid, boolean) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.set_store_video(uuid, boolean) TO authenticated;
 REVOKE EXECUTE ON FUNCTION public.sell_store_tier(uuid, text), public.store_balance(uuid) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.sell_store_tier(uuid, text), public.store_balance(uuid) TO authenticated;
 REVOKE EXECUTE ON FUNCTION public.spend_store_credits(uuid, uuid, text), public.spend_connection_credits(uuid, uuid, text),
@@ -364,6 +480,7 @@ ALTER TABLE public.store_connections   ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.store_credit_tiers  ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.store_credit_costs  ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.store_credit_ledger ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.store_once          ENABLE ROW LEVEL SECURITY; -- no policies: only the functions above touch it
 ALTER TABLE public.store_free_credits  ENABLE ROW LEVEL SECURITY; -- no policies: only open_store touches it
 ALTER TABLE public.store_sessions      ENABLE ROW LEVEL SECURITY; -- no policies: only the functions above touch it
 ALTER TABLE public.store_journeys      ENABLE ROW LEVEL SECURITY;
@@ -386,10 +503,10 @@ CREATE POLICY "Shoppers keep their room" ON public.store_journeys FOR ALL TO aut
   USING (user_id = auth.uid()) WITH CHECK (user_id = auth.uid());
 
 REVOKE ALL ON public.store_connections, public.store_credit_tiers, public.store_credit_costs, public.store_credit_ledger,
-  public.store_sessions, public.store_free_credits, public.store_journeys FROM anon, authenticated;
+  public.store_sessions, public.store_free_credits, public.store_once, public.store_journeys FROM anon, authenticated;
 GRANT SELECT, UPDATE ON public.store_connections TO authenticated;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.store_credit_tiers, public.store_credit_costs, public.store_journeys TO authenticated;
 GRANT SELECT ON public.store_credit_ledger TO authenticated;
 GRANT ALL ON public.store_connections, public.store_credit_tiers, public.store_credit_costs, public.store_credit_ledger,
-  public.store_sessions, public.store_free_credits, public.store_journeys TO service_role;
+  public.store_sessions, public.store_free_credits, public.store_once, public.store_journeys TO service_role;
 GRANT USAGE ON SEQUENCE public.store_credit_ledger_id_seq TO service_role;

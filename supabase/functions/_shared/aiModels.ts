@@ -63,6 +63,11 @@ export function useModels(map: Record<string, string>) {
 
 const urlOf = (input: RequestInfo | URL) => (typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
 
+/** What a call really used, one line per answer in the function's log ("[ai-usage] …"): the basis for credit prices. */
+export function logUsage(model: string, usage: unknown) {
+  if (usage) console.log(`[ai-usage] ${JSON.stringify({ model, usage })}`);
+}
+
 /** The chat-style picture request as an images-API request for a GPT Image model. */
 function toImagesRequest(body: Record<string, unknown>, model: string, hm: Hm) {
   const parts: Part[] = [];
@@ -85,9 +90,10 @@ function toImagesRequest(body: Record<string, unknown>, model: string, hm: Hm) {
 }
 
 /** An images-API answer in both shapes the functions read. */
-async function fromImagesAnswer(res: Response, background?: string): Promise<Response | null> {
+async function fromImagesAnswer(res: Response, background?: string, model = ""): Promise<Response | null> {
   try {
     const data = await res.json();
+    logUsage(model, data?.usage);
     const item = data?.data?.[0];
     const url: string | undefined = item?.b64_json ? `data:image/${background === "transparent" ? "png" : "jpeg"};base64,${item.b64_json}` : item?.url;
     if (!url) return null;
@@ -164,6 +170,7 @@ async function googleImage(model: string, body: Record<string, unknown>, key: st
   });
   if (!res.ok) return res;
   const data = await res.json();
+  logUsage(model, data?.usageMetadata);
   const out = data?.candidates?.[0]?.content?.parts ?? [];
   const img = out.find((p: { inlineData?: { data?: string } }) => p.inlineData?.data);
   if (!img) return new Response("no image", { status: 422 });
@@ -185,11 +192,13 @@ async function googleChat(model: string, body: Record<string, unknown>, key: str
     }
     messages.push({ ...m, content });
   }
-  return inner(`${GOOGLE}/openai/chat/completions`, {
+  const res = await inner(`${GOOGLE}/openai/chat/completions`, {
     method: "POST", signal: signal ?? undefined,
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
     body: JSON.stringify({ ...body, model: bare(model), messages }),
   });
+  if (res.ok && !body.stream) void res.clone().json().then((d) => logUsage(model, d?.usage)).catch(() => undefined);
+  return res;
 }
 
 /** An OpenAI call straight to OpenAI: pictures through the images API, text through chat. */
@@ -207,7 +216,7 @@ async function openaiCall(model: string, body: Record<string, unknown>, hm: Hm, 
   let res = await send(r.body);
   if (!res.ok && res.status === 400 && r.body.size !== "auto") res = await send({ ...r.body, size: "auto" });
   if (!res.ok) return res;
-  return (await fromImagesAnswer(res, hm.background)) ?? new Response("no image", { status: 422 });
+  return (await fromImagesAnswer(res, hm.background, model)) ?? new Response("no image", { status: 422 });
 }
 
 /** One model through the Lovable gateway (GPT Image translated to the images API there too). */

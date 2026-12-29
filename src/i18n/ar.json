@@ -4566,5 +4566,8 @@
   "The shop's cart shows the final price, delivery and availability.": "عربة المحل فيها السعر النهائي والتوصيل والمتاح.",
   "Opening your room planner…": "بنفتح مخطط الأوضة…",
   "Go to the shop": "روح للمحل",
-  "That code isn't right, or it has expired.": "الكود غلط أو انتهت مدته."
+  "That code isn't right, or it has expired.": "الكود غلط أو انتهت مدته.",
+  "Make it photoreal (once per wall)": "خليها صورة حقيقية (مرة واحدة لكل حيطة)",
+  "✓ Photoreal picture made": "✓ الصورة الحقيقية اتعملت",
+  "Once per wall: choose your pieces first": "مرة واحدة لكل حيطة: اختار القطع الأول"
 }

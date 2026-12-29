@@ -13,7 +13,7 @@ export const PROTOCOL = 1;
 export const SOURCE = "mockup-studio";
 const KEY = "hm_store";
 
-export type StoreInfo = { key: string; id: string; name: string; domain: string; platform: string; /** The shop page's own origin: the only place messages go to and are taken from. */ origin: string };
+export type StoreInfo = { key: string; id: string; name: string; domain: string; platform: string; /** The shop lets shoppers make the video walk. */ video?: boolean; /** The shop page's own origin: the only place messages go to and are taken from. */ origin: string };
 
 function read(): StoreInfo | null {
   try {

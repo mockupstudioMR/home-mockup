@@ -55,7 +55,7 @@ async function shop(platform, { host = SHOP } = {}) {
     if (req.method() === "OPTIONS") return route.fulfill({ status: 200, headers: cors });
     if (/^\/(rest|auth|functions|storage)\/v1\//.test(p)) {
       log.push(`${req.method()} ${p}`);
-      if (p.endsWith("/rpc/store_by_key")) return json([{ id: STORE, name: "Oak & Sons", domain: "shop.example", platform, stale: false, has_credits: true }]);
+      if (p.endsWith("/rpc/store_by_key")) return json([{ id: STORE, name: "Oak & Sons", domain: "shop.example", platform, stale: false, has_credits: true, video: platform !== "shopify" }]);
       if (p.endsWith("/rpc/store_products")) { const words = req.postDataJSON()._words; return json(PRODUCTS.filter((x) => words.includes(x.metadata.kind))); }
       if (p.endsWith("/rpc/join_store")) return json(STORE);
       if (p.endsWith("/rpc/get_user_role")) return json("user");
@@ -103,6 +103,9 @@ for (const platform of Object.keys(SCRIPT).filter((x) => !only || x === only)) {
     await t.page.waitForFunction(() => true);
     await t.frame.getByText(/oslo sofa/i).first().waitFor({ timeout: 20000 });
     ok(true, "the shop's sofa is on the wall by itself");
+    // the shop's video switch: off for Shopify in this test, on for the others
+    ok((await t.frame.getByRole("button", { name: "3D walk", exact: true }).count()) === (platform === "shopify" ? 0 : 1), "the video walk shows only where the shop allows it");
+    ok(!(await t.frame.getByText(/whole-room picture|old way, test|new layers \(test\)/).count()), "no test or whole-room pictures that use up credits");
     await shot(t.page, `${platform}-3-walls`);
     await t.inside().goto(`${APP}/journey/6/buy`).catch(() => {});
     await t.frame.getByRole("button", { name: "Add all to cart" }).waitFor({ timeout: 20000 });

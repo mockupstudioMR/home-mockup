@@ -13,7 +13,7 @@ import { LIB_CATEGORIES, SAMPLE, signAssets, type LibKey, type View } from "@/jo
 import { makeProductPiece } from "@/journey/library/productPieces";
 import { categoryOf, LIBRARY, matchShape } from "@/journey/showroom3d/library";
 
-type Connection = { id: string; embed_key: string; platform: string; name: string; domain: string; design_path: string; status: string; credits: number; verified_at: string | null; last_sync_at: string | null; last_sync_error: string | null; product_count: number };
+type Connection = { id: string; embed_key: string; platform: string; name: string; domain: string; design_path: string; status: string; credits: number; verified_at: string | null; last_sync_at: string | null; last_sync_error: string | null; product_count: number; video_enabled: boolean };
 type Product = { id: string; name: string; image_urls: string[] | null; metadata: { kind?: string; size_cm?: { w: number; d: number; h: number | null } | null; gone?: boolean } };
 type PieceRow = { product_id: string; category: string; view: number; approved: boolean; image_url: string };
 
@@ -112,6 +112,14 @@ function Store({ c }: { c: Connection }) {
     onError: (e: Error) => toast({ title: "Your shop couldn't be read", description: e.message, variant: "destructive" }),
     onSettled: () => { void qc.invalidateQueries({ queryKey: ["store-connections"] }); void qc.invalidateQueries({ queryKey: ["store-products", c.id] }); },
   });
+  const video = useMutation({
+    mutationFn: async (on: boolean) => {
+      const { error } = await supabase.rpc("set_store_video", { _connection: c.id, _on: on });
+      if (error) throw new Error("The setting couldn't be saved. Try again.");
+    },
+    onError: (e: Error) => toast({ title: "That didn't work", description: e.message, variant: "destructive" }),
+    onSettled: () => void qc.invalidateQueries({ queryKey: ["store-connections"] }),
+  });
   const live = c.status === "active" && !!c.verified_at;
   return (
     <Card>
@@ -129,16 +137,20 @@ function Store({ c }: { c: Connection }) {
         {c.last_sync_error && <p role="alert" className="text-sm text-destructive">{c.last_sync_error}</p>}
         {!live && <ol className="list-decimal pl-5 text-sm">{p.steps.map((s) => <li key={s}>{s}</li>)}</ol>}
         <Credits c={c} />
+        <label className="flex items-start gap-3 text-sm">
+          <input type="checkbox" className="mt-1" checked={c.video_enabled} disabled={video.isPending} onChange={(e) => video.mutate(e.target.checked)} />
+          <span><b>Let customers make a video walk of their room.</b> One per customer, 210 credits each. A video that can't be made at all is paid back.</span>
+        </label>
         {live && <Pieces c={c} />}
       </CardContent>
     </Card>
   );
 }
 
-type Balance = { plan_name: string | null; plan_until: string | null; plan_left: number | null; extra: number; unlimited: boolean };
-export type Tier = { id: string; name: string; kind: "pack" | "monthly"; credits: number | null; price_cents: number; currency: string };
+type Balance = { plan_name: string | null; plan_until: string | null; plan_left: number | null; extra: number };
+export type Tier = { id: string; name: string; kind: "pack" | "monthly"; credits: number; price_cents: number; currency: string };
 /** A package in one line, as shops see it. */
-export const tierText = (t: Tier) => `${t.name}: ${t.credits == null ? "unlimited credits" : `${t.credits.toLocaleString("en")} credits`} for ${new Intl.NumberFormat("en", { style: "currency", currency: t.currency }).format(t.price_cents / 100)}${t.kind === "monthly" ? " a month" : ""}`;
+export const tierText = (t: Tier) => `${t.name}: ${t.credits.toLocaleString("en")} credits for ${new Intl.NumberFormat("en", { style: "currency", currency: t.currency }).format(t.price_cents / 100)}${t.kind === "monthly" ? " a month" : ""}`;
 
 function Credits({ c }: { c: Connection }) {
   const { data: b } = useQuery({
@@ -153,10 +165,10 @@ function Credits({ c }: { c: Connection }) {
   const left = b ? (b.plan_left ?? 0) + b.extra : null;
   return (
     <section aria-label="Design credits" className="rounded-lg border p-4">
-      {b && <p><b>{b.unlimited ? "Unlimited design credits." : `${left!.toLocaleString()} design credits left.`}</b> {!b.unlimited && left === 0 && "Customers can plan a room, but not make pictures until you add credits."}</p>}
-      {b?.plan_name && <p className="text-sm">{b.plan_name} until {new Date(b.plan_until!).toLocaleDateString()}{!b.unlimited && `: ${(b.plan_left ?? 0).toLocaleString()} left this month, plus ${b.extra.toLocaleString()} that don't expire`}</p>}
+      {b && <p><b>{left!.toLocaleString()} design credits left.</b> {left === 0 && "Customers can plan a room, but not make pictures until you add credits."}</p>}
+      {b?.plan_name && <p className="text-sm">{b.plan_name} until {new Date(b.plan_until!).toLocaleDateString()}{`: ${(b.plan_left ?? 0).toLocaleString()} left this month, plus ${b.extra.toLocaleString()} that don't expire`}</p>}
       {tiers.length > 0 && <ul className="mt-2 text-sm">{tiers.map((t) => <li key={t.id}>{tierText(t)}</li>)}</ul>}
-      {tiers.length > 0 && <p className="mt-1 text-xs text-muted-foreground">Prices plus VAT. Monthly credits start fresh each month. Free and extra credits don't expire. One customer can use up to 30 credits a day.</p>}
+      {tiers.length > 0 && <p className="mt-1 text-xs text-muted-foreground">Prices plus VAT. Monthly credits start fresh each month. Free and extra credits don't expire. One customer can use up to 35 credits a day, plus one video if you allow it.</p>}
       <p className="mt-2 text-sm">To add credits, write to <a className="underline" href={`mailto:monica@mockupstudio.io?subject=${encodeURIComponent(`Design credits for ${c.domain}`)}`}>monica@mockupstudio.io</a>.</p>
     </section>
   );

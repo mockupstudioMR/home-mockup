@@ -1,7 +1,8 @@
 import "../_shared/language.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { buildMoodboardDirective, PLAIN_WALLS, collectMoodboardReferences } from "../_shared/moodboardContext.ts";
-import { requireUser } from "../_shared/auth.ts";
+import { chargeStore, requireUser, type AuthedCaller } from "../_shared/auth.ts";
+import { claimOnce } from "../_shared/storeOnce.ts";
 import { fetchWithTimeout, UpstreamTimeoutError } from "../_shared/http.ts";
 import { MODELS, useModels } from "../_shared/aiModels.ts";
 
@@ -104,9 +105,27 @@ Deno.serve(async (req) => {
   }
 
   const startedAt = Date.now();
-  const caller = await requireUser(req, corsHeaders);
+  const caller = await requireUser(req, corsHeaders, { charge: "self" });
   if (caller instanceof Response) return caller;
 
+  // in a shop, "Make it photoreal" is once per wall and cheaper than a new picture, and paid back when it fails
+  const asked = (await req.clone().json().catch(() => ({}))) as { photorealWall?: string; roomType?: string };
+  if (typeof asked.photorealWall === "string" && /^[A-D]$/.test(asked.photorealWall)) {
+    const room = String(asked.roomType ?? "").toLowerCase().replace(/[^a-z-]/g, "").slice(0, 40);
+    const once = await claimOnce(caller, `photoreal:${room}:${asked.photorealWall}`, "photoreal", corsHeaders);
+    if (once.refused) return once.refused;
+    let made = false;
+    try {
+      const res = await generate(req, caller, startedAt);
+      made = res.ok;
+      return res;
+    } finally { await once.end(made); }
+  }
+  const refused = caller.kind === "user" ? await chargeStore(req, caller.userId, caller.sessionId, corsHeaders) : null;
+  return refused ?? generate(req, caller, startedAt);
+});
+
+async function generate(req: Request, caller: AuthedCaller, startedAt: number): Promise<Response> {
   try {
     const debugSteps: DebugStep[] = [];
     const addDebug = (step: string, detail: string, data?: unknown) => {
@@ -669,7 +688,7 @@ Deno.serve(async (req) => {
       { status: timedOut ? 504 : 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
     );
   }
-});
+}
 
 function buildImagePrompt(
   data: GenerateRequest,
