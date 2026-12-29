@@ -6,7 +6,9 @@ import { I, Ic, ROOM_ICON_SM } from "../icons";
 import { roomName } from "../data";
 import { EMPTY, ROOM_KEYS, curRoom, orderedRooms, useJourney, type JourneyState } from "../state";
 import { StepSummary } from "../Summary";
-import { SOURCES, buyList, tally, toCsv, type Action, type BuyRow } from "../buylist";
+import { SOURCES, buyList, hasNumbers, tally, toCsv, type Action, type BuyRow } from "../buylist";
+import { useItemImages } from "../itemImages";
+import { makeBuyingPdf, pdfName } from "../buyPdf";
 import { soFar, stepLine } from "../story";
 import { inviteCollaborator, saveBuyList, saveStepDone, startNextRoom } from "../sync";
 
@@ -36,16 +38,37 @@ function tagClass(a: Action) {
   return a === "Keep" ? "tag ok" : a === "Own or buy" || a === "Buy or keep" ? "tag line" : a === "Keep · yours" ? "tag ok" : "tag";
 }
 
+/** The buying list as a PDF, every item with its picture and size; saved to the person's device. */
+async function exportPdf(s: JourneyState, rows: BuyRow[], toast: ReturnType<typeof useToast>["toast"], extra?: { title?: string; intro?: string[]; tbc?: string[] }) {
+  const title = extra?.title ?? `${roomName(curRoom(s))} — buying list`;
+  try {
+    const doc = await makeBuyingPdf({
+      title,
+      subtitle: [s.projectName?.trim(), new Date().toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" })].filter(Boolean).join(" · "),
+      intro: extra?.intro,
+      rows,
+      tbc: extra?.tbc,
+    });
+    doc.save(pdfName(title));
+  } catch {
+    toast({ title: "The PDF couldn't be made", variant: "destructive" });
+  }
+}
+
 /** 9.1 · What to buy */
 export function BuyList() {
   const { s, set } = useJourney();
   const { toast } = useToast();
   const [tab, setTab] = useState<"furniture" | "finishes">("furniture");
   const [editing, setEditing] = useState<string | null>(null);
-  const rows = useMemo(() => buyList(s), [s]);
+  const [making, setMaking] = useState(false);
+  const composed = useMemo(() => buyList(s), [s]);
+  // each item's picture: the product picked for it, else the piece as it looks on the person's own wall
+  const rows = useItemImages(s, composed);
   const t = tally(rows);
   const shown = rows.filter((r) => r.tab === tab);
-  const edit = (id: string, patch: { size?: string; action?: string }) => set((x) => ({ buyEdits: { ...(x.buyEdits ?? {}), [id]: { ...(x.buyEdits?.[id] ?? {}), ...patch } } }));
+  const edit = (id: string, patch: { size?: string; action?: string; confirmed?: boolean }) => set((x) => ({ buyEdits: { ...(x.buyEdits ?? {}), [id]: { ...(x.buyEdits?.[id] ?? {}), ...patch } } }));
+  const confirmable = shown.filter((r) => !r.confirmed && hasNumbers(r.size));
   const cycle = (r: BuyRow) => {
     if (!SOURCES.includes(r.action)) return;
     const next = SOURCES[(SOURCES.indexOf(r.action) + 1) % SOURCES.length];
@@ -57,7 +80,7 @@ export function BuyList() {
       dock={
         <>
           <Back to="S5-Walls" label="My walls" />
-          <Go className="btn auto" to="S9-Sizes" onClick={() => void saveBuyList(s, rows)}>
+          <Go className="btn auto" to="S9-Sizes" onClick={() => void saveBuyList(s, composed)}>
             Next: confirm the sizes
             <I.next />
           </Go>
@@ -71,13 +94,26 @@ export function BuyList() {
             Your buying list
           </h1>
           <p className="sub" style={{ fontSize: "18px" }}>
-            Everything the design needs, wall by wall. Sizes start from standard ones in our database — edit any of them. They stay TBC until you've measured.
+            Everything the design needs, wall by wall, with its picture. Sizes come from your design — check each against your room or the product, edit it if needed, and confirm it.
           </p>
         </div>
         <div className="row" style={{ gap: "10px" }}>
-          <button className="btn ghost auto" type="button" style={{ minHeight: "52px", fontSize: "16px" }} onClick={() => download(`${roomName(curRoom(s)).toLowerCase().replace(/\s+/g, "-")}-buying-list.csv`, toCsv(rows))}>
+          <button
+            className="btn ghost auto"
+            type="button"
+            style={{ minHeight: "52px", fontSize: "16px" }}
+            disabled={making}
+            onClick={async () => {
+              setMaking(true);
+              await exportPdf(s, rows, toast);
+              setMaking(false);
+            }}
+          >
             <Ic>{p("M12 4v11M7 10l5 5 5-5M4 20h16")}</Ic>
-            Export
+            {making ? "Making the PDF…" : "Export PDF"}
+          </button>
+          <button className="link-btn" type="button" onClick={() => download(`${roomName(curRoom(s)).toLowerCase().replace(/\s+/g, "-")}-buying-list.csv`, toCsv(rows))}>
+            CSV
           </button>
           <button
             className="btn ghost auto"
@@ -103,6 +139,12 @@ export function BuyList() {
           <span>Custom-made</span>
           <b>{t.custom}</b>
         </div>
+        <div className={`tl${t.confirmed < rows.length ? " t" : ""}`}>
+          <span>Sizes confirmed</span>
+          <b>
+            {t.confirmed} / {rows.length}
+          </b>
+        </div>
         <div className={`tl${budgetOf(s) === "TBC" ? " t" : ""}`}>
           <span>Budget</span>
           <b>{budgetOf(s)}</b>
@@ -120,13 +162,27 @@ export function BuyList() {
           </a>
         ))}
       </nav>
+      {confirmable.length > 1 && (
+        <div className="row" style={{ marginTop: "14px", justifyContent: "flex-end" }}>
+          <button
+            className="link-btn"
+            type="button"
+            onClick={() => {
+              set((x) => ({ buyEdits: { ...(x.buyEdits ?? {}), ...Object.fromEntries(confirmable.map((r) => [r.id, { ...(x.buyEdits?.[r.id] ?? {}), confirmed: true }])) } }));
+              toast({ title: "Sizes confirmed" });
+            }}
+          >
+            Confirm all {confirmable.length} sizes shown
+          </button>
+        </div>
+      )}
       <div className="tbl-box" style={{ marginTop: "16px" }}>
         <table className="tbl">
           <thead>
             <tr>
               <th>Item</th>
               <th>Qty</th>
-              <th>Standard size (cm) · tap to edit</th>
+              <th>Size (cm) · tap to edit, then confirm</th>
               <th>Wall</th>
               <th>Action</th>
             </tr>
@@ -139,11 +195,42 @@ export function BuyList() {
                   <b>{r.name}</b>
                 </td>
                 <td>{r.qty}</td>
-                <td onClick={() => setEditing(r.id)} style={{ cursor: "text" }}>
+                <td>
                   {editing === r.id ? (
-                    <input className="input" style={{ minHeight: 40, fontSize: 15, padding: "6px 10px" }} defaultValue={r.size} autoFocus onBlur={(e) => (edit(r.id, { size: e.target.value }), setEditing(null))} onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()} />
+                    <input
+                      className="input"
+                      style={{ minHeight: 40, fontSize: 15, padding: "6px 10px" }}
+                      defaultValue={hasNumbers(r.size) ? r.size : ""}
+                      placeholder="W × D × H"
+                      aria-label={`Size of ${r.name}`}
+                      autoFocus
+                      onBlur={(e) => {
+                        const v = e.target.value.trim();
+                        // a changed size is confirmed again by the person, once they've checked it
+                        if (v && v !== r.size) edit(r.id, { size: v, confirmed: false });
+                        setEditing(null);
+                      }}
+                      onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
+                    />
                   ) : (
-                    r.size
+                    <div className="sz">
+                      <button type="button" className="sz-v" onClick={() => setEditing(r.id)} title="Tap to edit">
+                        {r.size}
+                      </button>
+                      {r.confirmed ? (
+                        <button type="button" className="tag ok" style={{ border: 0, cursor: "pointer" }} onClick={() => edit(r.id, { confirmed: false })} title="Tap to undo">
+                          ✓ Confirmed
+                        </button>
+                      ) : hasNumbers(r.size) ? (
+                        <button type="button" className="tag line" style={{ cursor: "pointer" }} onClick={() => edit(r.id, { confirmed: true })}>
+                          Confirm size
+                        </button>
+                      ) : (
+                        <button type="button" className="tag tbc" style={{ border: 0, cursor: "pointer" }} onClick={() => setEditing(r.id)}>
+                          Add the size
+                        </button>
+                      )}
+                    </div>
                   )}
                 </td>
                 <td>{r.wall}</td>
@@ -527,6 +614,7 @@ export function Step9Summary() {
   const go = useGo();
   const { toast } = useToast();
   const rows = useMemo(() => buyList(s), [s]);
+  const pictured = useItemImages(s, rows);
   const t = tally(rows);
   const lists = checklists(s);
   const measured = lists.reduce((n, l) => n + l.items.filter((_, i) => s.checks?.[l.id]?.[i] ?? l.auto?.[i] ?? false).length, 0);
@@ -567,36 +655,7 @@ export function Step9Summary() {
     });
     go("S2-Vision");
   };
-  const downloadFile = async () => {
-    try {
-      const { jsPDF } = await import("jspdf");
-      const doc = new jsPDF({ unit: "pt", format: "a4" });
-      let y = 56;
-      const line = (t: string, size = 11, bold = false) => {
-        doc.setFont("helvetica", bold ? "bold" : "normal").setFontSize(size);
-        for (const l of doc.splitTextToSize(t, 480)) {
-          if (y > 790) {
-            doc.addPage();
-            y = 56;
-          }
-          doc.text(l, 56, y);
-          y += size + 6;
-        }
-      };
-      line(`${roomName(room)} — project file`, 20, true);
-      y += 6;
-      for (let i = 1; i <= 6; i++) line(`Step ${i}: ${stepLine(s, i)}`);
-      y += 10;
-      line("Buying list", 15, true);
-      for (const r of rows) line(`• ${r.name} — ${r.qty} — ${r.size} — wall ${r.wall} — ${r.action}${r.status ? ` (${r.status})` : ""}`, 10);
-      y += 10;
-      line("Still TBC", 15, true);
-      for (const t of tbc) line(`• ${t}`, 10);
-      doc.save(`${roomName(room).toLowerCase().replace(/\s+/g, "-")}-project.pdf`);
-    } catch {
-      toast({ title: "The file couldn't be made", variant: "destructive" });
-    }
-  };
+  const downloadFile = () => exportPdf(s, pictured, toast, { title: `${roomName(room)} — project file`, intro: Array.from({ length: 6 }, (_, i) => `Step ${i + 1}: ${stepLine(s, i + 1)}`), tbc });
   const deliverables = [
     { k: "a", title: "Design review", text: "Keep the whole design, or adjust one wall or item.", ok: wallsReviewed === 4, tag: wallsReviewed === 4 ? "Ready" : `${wallsReviewed} of 4 walls`, to: "S5-Walls" as const, label: "Review", icon: () => <I.sparkle /> },
     { k: "b", title: "Buying pack", text: "Real sizes, chosen products, quantities, budget and lead times.", ok: measuredAll, tag: measuredAll ? "Ready" : "Needs sizes", to: "S9-BuyList" as const, label: "Open", icon: () => <Ic>{p("M6 6h15l-2 9H8zM6 6 5 3H2M9 20h.01M18 20h.01")}</Ic> },

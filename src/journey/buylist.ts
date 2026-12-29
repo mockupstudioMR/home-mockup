@@ -2,6 +2,7 @@
 import type { JourneyState, Wall, WallItem } from "./state";
 import { dims } from "./sizes";
 import { KEEP_FLOOR, decorFor, surfacesFor } from "./finishes";
+import { buildModel } from "./showroom3d/model";
 
 export type Action = "Buy" | "Keep" | "Custom" | "Keep · yours" | "Own or buy" | "Buy or keep";
 export type BuyRow = {
@@ -16,7 +17,16 @@ export type BuyRow = {
   status?: string;
   image?: string;
   colour?: string;
+  /** The 3D room's piece it stands for ("lay-3", "keep-<id>"), so its picture can be taken from its wall's layers. */
+  ref?: string;
+  /** The person has checked the size against their room (or the product) and confirmed it (step 6.1). */
+  confirmed?: boolean;
 };
+
+/** Whether a size is a real one (has a number), so it can be confirmed; "Example size" or "Measure first" can't. */
+export const hasNumbers = (size: string) => /\d/.test(size);
+/** A size in cm as the list writes it: W × D × H. */
+export const cmSize = (w: number, d: number, h?: number | null) => [w, d, h].filter((v): v is number => v != null && v > 0).map((v) => Math.round(v)).join(" × ");
 
 const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 const word = (m?: string) => (m ?? "").split(" ")[0].toLowerCase();
@@ -33,6 +43,20 @@ const ACTION_OF: Record<WallItem["action"], Action | undefined> = { Buy: "Buy", 
  */
 export function wallRows(s: JourneyState): BuyRow[] {
   const rows: BuyRow[] = [];
+  // the size each piece has in the design: the picked product's real size, else the 3D room's piece
+  let pieces = new Map<string, { w: number; d: number; h: number }>();
+  try {
+    pieces = new Map(buildModel(s, s.showroom?.edits ?? {}).pieces.map((p) => [p.id, p]));
+  } catch {
+    /* no room to build yet: the walls' own notes only */
+  }
+  const designSize = (it: WallItem) => {
+    const z = it.choice?.sizeCm;
+    if (z && z.w > 0 && z.d > 0) return cmSize(z.w, z.d, z.h);
+    if (/cm/.test(it.note)) return it.note.replace(/ cm.*$/, "");
+    const p = it.ref ? pieces.get(it.ref) : undefined;
+    return p && p.w > 0 && p.d > 0 ? cmSize(p.w * 100, p.d * 100, p.h * 100) : undefined;
+  };
   for (const w of ["A", "B", "C", "D"] as Wall[]) {
     for (const it of s.walls[w]?.items ?? []) {
       const fitting = it.group === "lighting" && !/socket|switch|dimmer|blind/i.test(it.name);
@@ -45,10 +69,11 @@ export function wallRows(s: JourneyState): BuyRow[] {
         tab: fitting ? "finishes" : "furniture",
         name: it.choice?.name ?? it.name,
         qty: "1",
-        size: /cm/.test(it.note) ? it.note.replace(/ cm.*$/, "") : keep && /measured/i.test(it.note) ? "Measured" : keep ? "Measure actual W × D × H" : "Example size",
+        size: (keep && !/cm|measured/i.test(it.note) ? undefined : designSize(it)) ?? (keep && /measured/i.test(it.note) ? "Measured" : keep ? "Measure actual W × D × H" : "Example size"),
         wall: w,
         action,
         status: it.choice ? "Chosen" : keep ? undefined : action === "Custom" ? "Quote TBC" : fitting ? "Spec TBC" : "Fit TBC",
+        ...(it.ref ? { ref: it.ref } : {}),
         ...(it.choice?.image ? { image: it.choice.image } : { colour: fitting ? "#B08D57" : keep ? "#4A3022" : "#9E8E7A" }),
       });
     }
@@ -161,12 +186,15 @@ export function buyList(s: JourneyState): BuyRow[] {
     const e = edits[r.id];
     if (!e) return r;
     const action = (e.action as Action) ?? r.action;
-    return { ...r, size: e.size ?? r.size, action, status: e.action ? statusFor(action, r) : r.status };
+    const size = e.size ?? r.size;
+    return { ...r, size, action, status: e.action ? statusFor(action, r) : r.status, confirmed: !!e.confirmed && hasNumbers(size) };
   });
 }
 
 export function tally(rows: BuyRow[]) {
   return {
+    /** Sizes confirmed, of the items on the list. */
+    confirmed: rows.filter((r) => r.confirmed).length,
     toBuy: rows.filter((r) => r.action === "Buy").length,
     keeping: rows.filter((r) => r.action === "Keep" || r.action === "Keep · yours" || r.action === "Buy or keep").length,
     custom: rows.filter((r) => r.action === "Custom").length,
@@ -174,4 +202,4 @@ export function tally(rows: BuyRow[]) {
 }
 
 export const toCsv = (rows: BuyRow[]) =>
-  ["Item,Qty,Size (cm),Wall,Action,Status", ...rows.map((r) => [r.name, r.qty, r.size, r.wall, r.action, r.status ?? ""].map((v) => `"${String(v).replace(/"/g, '""')}"`).join(","))].join("\n");
+  ["Item,Qty,Size (cm),Size confirmed,Wall,Action,Status", ...rows.map((r) => [r.name, r.qty, r.size, r.confirmed ? "Yes" : "No", r.wall, r.action, r.status ?? ""].map((v) => `"${String(v).replace(/"/g, '""')}"`).join(","))].join("\n");

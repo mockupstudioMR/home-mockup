@@ -468,7 +468,7 @@
 .mu.b-S8-Walls .bar{height:8px;border-radius:8px;background:#E4DAE2;overflow:hidden;width:220px}
 .mu.b-S8-Walls .bar span{display:block;height:100%;width:50%;background:#3E6B55}
 /* S9-BuyList */
-.mu.b-S9-BuyList .tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-top:28px}
+.mu.b-S9-BuyList .tiles{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:14px;margin-top:28px}
 @media (max-width:860px){.mu.b-S9-BuyList .tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .mu.b-S9-BuyList .tl{padding:18px 20px;border-radius:20px;background:#fff;border:1px solid #E2D8DC}
 .mu.b-S9-BuyList .tl span{display:block;font-size:13px;font-weight:600;color:#7C7090}
@@ -858,3 +858,7 @@
 .mu.b-S3-Activities .act{height:100%}
 .mu.b-S3-Activities .act-wait{background:#F0EAF1;border:0;animation:actpulse 1.2s ease-in-out infinite alternate}
 @keyframes actpulse{from{opacity:.55}to{opacity:1}}
+.mu.b-S9-BuyList .tbl td:first-child img{width:64px;height:64px;border-radius:12px;object-fit:cover;background:#F4F1EC}
+.mu.b-S9-BuyList .tbl .sw{width:64px;height:64px;border-radius:12px}
+.mu.b-S9-BuyList .sz{display:flex;flex-direction:column;align-items:flex-start;gap:6px}
+.mu.b-S9-BuyList .sz-v{border:0;background:none;padding:0;font:inherit;color:inherit;cursor:text;text-align:left}

@@ -225,7 +225,8 @@ export type JourneyState = {
   /** This room is designed wall by wall (step 5 "Your walls"): every choice lives on the walls, not in steps 5–8. */
   wallFlow?: boolean;
   // Step 9 — make it happen
-  buyEdits?: Record<string, { size?: string; action?: string }>;
+  /** Per buying-list row: the person's own size, where it comes from, and whether they confirmed the size. */
+  buyEdits?: Record<string, { size?: string; action?: string; confirmed?: boolean }>;
   /** Space available, per buying-list row (the second of the three sizes). */
   spaceAvail?: Record<string, string>;
   checks?: Record<string, boolean[]>;
