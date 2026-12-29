@@ -17,6 +17,8 @@ export type BuyRow = {
   status?: string;
   image?: string;
   colour?: string;
+  /** `image` is the palette's sample of its material, not a picture of the item itself. */
+  swatch?: boolean;
   /** The 3D room's piece it stands for ("lay-3", "keep-<id>"), so its picture can be taken from its wall's layers. */
   ref?: string;
   /** The person has checked the size against their room (or the product) and confirmed it (step 6.1). */
@@ -84,7 +86,7 @@ export function wallRows(s: JourneyState): BuyRow[] {
 export function composeBuyList(s: JourneyState): BuyRow[] {
   const rows: BuyRow[] = [];
   const pal = s.moodboard?.palette ?? [];
-  const sw = (i: number) => ({ image: pal[i]?.image, colour: pal[i]?.hex });
+  const sw = (i: number) => ({ image: pal[i]?.image, colour: pal[i]?.hex, swatch: !!pal[i]?.image });
   const byGroup = (re: RegExp) => pal.findIndex((p) => re.test((p.material ?? p.name).toLowerCase()));
   const woodI = byGroup(/walnut|oak|ash|teak|wood/);
   const metalI = byGroup(/brass|black|nickel|bronze|copper/);
@@ -102,7 +104,7 @@ export function composeBuyList(s: JourneyState): BuyRow[] {
       const colour = word(s.anchor.material);
       const generic = cap(`${colour && colour !== s.anchor.shape.toLowerCase() ? colour + " " : ""}${s.anchor.shape.toLowerCase()} ${s.anchor.kind}`);
       const product = s.anchor.product;
-      rows.push({ id: "anchor", tab: "furniture", name: product ? product.name : generic, qty: "1", size: dims(s.anchor), wall: anchorWall, action: "Buy", status: product ? "Chosen" : "Fit TBC", ...sw(0), ...(product?.image ? { image: product.image } : {}) });
+      rows.push({ id: "anchor", tab: "furniture", name: product ? product.name : generic, qty: "1", size: dims(s.anchor), wall: anchorWall, action: "Buy", status: product ? "Chosen" : "Fit TBC", ...sw(0), ...(product?.image ? { image: product.image, swatch: false } : {}) });
     }
     if (s.accent && s.accent.decision !== "skip")
       rows.push({ id: "accent", tab: "furniture", name: s.accent.name.replace("statement", "accent"), qty: "1", size: "80 × 85 × 85", wall: s.accent.wall ?? windowWall, action: "Buy", status: "Fit TBC", ...sw(1) });

@@ -858,7 +858,7 @@
 .mu.b-S3-Activities .act{height:100%}
 .mu.b-S3-Activities .act-wait{background:#F0EAF1;border:0;animation:actpulse 1.2s ease-in-out infinite alternate}
 @keyframes actpulse{from{opacity:.55}to{opacity:1}}
-.mu.b-S9-BuyList .tbl td:first-child img{width:64px;height:64px;border-radius:12px;object-fit:cover;background:#F4F1EC}
+.mu.b-S9-BuyList .tbl td:first-child img{width:64px;height:64px;border-radius:12px;object-fit:contain;background:#F4F1EC;padding:3px}
 .mu.b-S9-BuyList .tbl .sw{width:64px;height:64px;border-radius:12px}
 .mu.b-S9-BuyList .sz{display:flex;flex-direction:column;align-items:flex-start;gap:6px}
 .mu.b-S9-BuyList .sz-v{border:0;background:none;padding:0;font:inherit;color:inherit;cursor:text;text-align:left}

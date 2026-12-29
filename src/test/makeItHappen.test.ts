@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { EMPTY, type JourneyState, type WallPlan } from "@/journey/state";
 import { composeWalls } from "@/journey/screens/Step8";
 import { buyList, hasNumbers, tally, toCsv, wallRows, type BuyRow } from "@/journey/buylist";
-import { imageSources, layerName } from "@/journey/itemImages";
+import { imageSources, layerName, libraryPicture, pieceKinds } from "@/journey/itemImages";
+import type { LibAsset } from "@/journey/library/pieceLibrary";
 import { makeBuyingPdf, pdfName } from "@/journey/buyPdf";
 
 const room: JourneyState = {
@@ -51,6 +52,30 @@ describe("Make it happen · pictures", () => {
     expect(layerName("keep-a.b")).toBe("keep-a-b");
     // a row with its own picture (a picked product) needs none
     expect(imageSources(s, rows.map((r) => ({ ...r, image: "/p.jpg" })))).toHaveLength(0);
+  });
+});
+
+describe("Make it happen · pictures before any wall is made", () => {
+  it("finds each piece's kind and shape, so the piece library's picture of it can be shown", () => {
+    const s = flow();
+    const rows = buyList(s);
+    const kinds = pieceKinds(s, rows);
+    const sofa = rows.find((r) => r.ref === "lay-0")!;
+    expect(kinds[sofa.id].category).toBe("sofa");
+    expect(kinds[sofa.id].shape).toBeTruthy();
+    // finishes and sockets keep their swatch
+    expect(rows.filter((r) => r.tab === "finishes" && !r.ref).some((r) => kinds[r.id])).toBe(false);
+    const asset = (category: string, shape: string, view: number, url: string) => [`${category}:${shape}:${view}`, { key: { category, shape, view }, pieceUrl: url, referenceUrl: "", width: 1, height: 1, approved: true }] as [string, LibAsset];
+    const lib = new Map<string, LibAsset>([asset("sofa", "other-shape", 0, "/other.png"), asset("sofa", kinds[sofa.id].shape!, 90, "/side.png"), asset("sofa", kinds[sofa.id].shape!, 0, "/front.png")]);
+    expect(libraryPicture(lib, kinds[sofa.id])).toBe("/front.png");
+    expect(libraryPicture(lib, { category: "sofa", shape: "nope" })).toBe("/other.png");
+    expect(libraryPicture(lib, { category: "bed" })).toBeUndefined();
+  });
+
+  it("marks a palette sample as a stand-in, not a picture of the item", () => {
+    const s = { ...flow(), moodboard: { feels: [], palette: [{ name: "Walnut", hex: "#5A3A22", image: "/walnut.jpg" }] } } as unknown as JourneyState;
+    const curtains = buyList(s).find((r) => r.id === "curtains")!;
+    expect(curtains).toMatchObject({ image: "/walnut.jpg", swatch: true });
   });
 });
 
