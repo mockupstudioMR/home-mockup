@@ -1,0 +1,8 @@
+<?php
+/** @var \MockUpStudio\Planner\Block\Planner $block */
+/** @var \Magento\Framework\Escaper $escaper */
+?>
+<div data-mockup-key="<?= $escaper->escapeHtmlAttr($block->getKey()) ?>"
+     data-title="<?= $escaper->escapeHtmlAttr(__('Design your room')) ?>"
+     data-add-url="<?= $escaper->escapeUrl($block->getUrl('mockupstudio/cart/add')) ?>"
+     data-cart-url="<?= $escaper->escapeUrl($block->getUrl('checkout/cart')) ?>"></div>

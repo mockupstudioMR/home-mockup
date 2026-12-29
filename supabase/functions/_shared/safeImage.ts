@@ -108,6 +108,38 @@ export async function fetchImage(url: string, maxBytes = MAX_BYTES, fetcher: typ
   return null;
 }
 
+/** A public https page or JSON answer as text (a shop's catalogue), with the same address checks as photos. Null when
+ *  it isn't reachable, isn't on `host` (redirects may only move between the name with and without "www."), or is too big. */
+export async function fetchPublicText(url: string, host: string, maxBytes = 12_000_000, fetcher: typeof fetch = fetchWithTimeout as typeof fetch, headers: Record<string, string> = {}): Promise<string | null> {
+  const bare = (h: string) => h.toLowerCase().replace(/^www\./, "");
+  let at = publicHttps(url);
+  try {
+    for (let hop = 0; at && hop <= 3; hop++) {
+      if (bare(at.hostname) !== bare(host) || !(await resolvesPublic(at.hostname))) return null;
+      const r = await fetcher(at.href, { redirect: "manual", headers: { "User-Agent": "MockUpStudio-StoreSync/1", ...headers } });
+      if (r.status >= 300 && r.status < 400) {
+        const next = r.headers.get("location");
+        await r.body?.cancel().catch(() => undefined);
+        at = next ? publicHttps(new URL(next, at).href) : null;
+        continue;
+      }
+      if (!r.ok || !r.body || Number(r.headers.get("content-length") ?? 0) > maxBytes) { await r.body?.cancel().catch(() => undefined); return null; }
+      const reader = r.body.getReader(), dec = new TextDecoder();
+      let size = 0, out = "";
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) return out + dec.decode();
+        size += value.length;
+        if (size > maxBytes) { await reader.cancel().catch(() => undefined); return null; }
+        out += dec.decode(value, { stream: true });
+      }
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
 export const extOf = (type: string) => (type.includes("png") ? "png" : type.includes("webp") ? "webp" : "jpg");
 
 /** Bytes as a data URL (for an AI call that takes images inline). */

@@ -7,8 +7,9 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { HouseState, Intent, Property } from "./data";
 import { useCloudSync } from "./useCloudSync";
+import { storeSuffix } from "@/embed/store";
 
-export const STORAGE_KEY = "hm_journey_v1";
+export const STORAGE_KEY = "hm_journey_v1" + storeSuffix();
 
 export type Keyword = { word: string; on: boolean };
 export type Piece = { id: string; label: string; image: string; added: boolean; source?: string };
@@ -82,7 +83,11 @@ export type WallItem = {
     sizeCm?: { w: number; d: number; h: number | null };
     /** What piece it is, in the shop's words ("coffee table"). */
     kind?: string;
+    /** Store mode: what goes in the shop's cart. */
+    cartId?: string;
   };
+  /** Store mode: the shop was asked for this piece (a `choice` when it sells one). */
+  storePick?: boolean;
   /** Added on the wall screen by the person (e.g. an extra socket). */
   added?: boolean;
 };

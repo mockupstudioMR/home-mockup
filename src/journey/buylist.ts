@@ -2,6 +2,7 @@
 import type { JourneyState, Wall, WallItem } from "./state";
 import { dims } from "./sizes";
 import { KEEP_FLOOR, decorFor, surfacesFor } from "./finishes";
+import { inStore } from "@/embed/store";
 import { buildModel } from "./showroom3d/model";
 
 export type Action = "Buy" | "Keep" | "Custom" | "Keep · yours" | "Own or buy" | "Buy or keep";
@@ -23,7 +24,12 @@ export type BuyRow = {
   ref?: string;
   /** The person has checked the size against their room (or the product) and confirmed it (step 6.1). */
   confirmed?: boolean;
+  /** Store mode: what goes in the shop's cart, and its price. A row to buy without one isn't sold in this shop. */
+  cartId?: string;
+  price?: number;
+  currency?: string;
 };
+export const NOT_SOLD = "Not sold in this shop";
 
 /** Whether a size is a real one (has a number), so it can be confirmed; "Example size" or "Measure first" can't. */
 export const hasNumbers = (size: string) => /\d/.test(size);
@@ -76,6 +82,7 @@ export function wallRows(s: JourneyState): BuyRow[] {
         action,
         status: it.choice ? "Chosen" : keep ? undefined : action === "Custom" ? "Quote TBC" : fitting ? "Spec TBC" : "Fit TBC",
         ...(it.ref ? { ref: it.ref } : {}),
+        ...(it.choice?.cartId ? { cartId: it.choice.cartId, price: it.choice.price, currency: it.choice.currency } : {}),
         ...(it.choice?.image ? { image: it.choice.image } : { colour: fitting ? "#B08D57" : keep ? "#4A3022" : "#9E8E7A" }),
       });
     }
@@ -184,7 +191,8 @@ export function composeBuyList(s: JourneyState): BuyRow[] {
 /** The composed list with the person's own edits (sizes, where each piece comes from) applied. */
 export function buyList(s: JourneyState): BuyRow[] {
   const edits = s.buyEdits ?? {};
-  return composeBuyList(s).map((r) => {
+  const inShop = (r: BuyRow): BuyRow => (inStore() && !r.cartId && !/^Keep/.test(r.action) ? { ...r, action: "Own or buy", status: NOT_SOLD } : r);
+  return composeBuyList(s).map(inShop).map((r) => {
     const e = edits[r.id];
     if (!e) return r;
     const action = (e.action as Action) ?? r.action;

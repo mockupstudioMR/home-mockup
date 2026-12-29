@@ -6,13 +6,16 @@
  */
 import { currentSessionUser } from "@/lib/currentSession";
 import { supabase } from "@/lib/looseDb";
+import { isShopper } from "@/embed/shopper";
+import { inStore, storeInfo, storeSuffix } from "@/embed/store";
 import type { JourneyState } from "./state";
 
-export const SAVED_AT_KEY = "hm_journey_saved_at";
+export const SAVED_AT_KEY = "hm_journey_saved_at" + storeSuffix();
 let off = false; // the table isn't there (or not allowed): stop trying for this visit
 
 const userId = async () => {
   try {
+    if (inStore() && !(await isShopper())) return null;
     return (await currentSessionUser()).data.user?.id ?? null;
   } catch {
     return null;
@@ -34,7 +37,10 @@ export async function newerFromAccount(local: JourneyState): Promise<JourneyStat
   if (off || isQa()) return null;
   const id = await userId();
   if (!id) return null;
-  const { data, error } = await supabase.from("journey_states").select("state, updated_at").eq("user_id", id).maybeSingle();
+  const mine = inStore()
+    ? supabase.from("store_journeys").select("state, updated_at").eq("user_id", id).eq("connection_id", storeInfo()!.id)
+    : supabase.from("journey_states").select("state, updated_at").eq("user_id", id);
+  const { data, error } = await mine.maybeSingle();
   if (error) { off = true; return null; }
   if (!data?.state) return null;
   // a browser with answers is kept in step with other devices step by step (useCloudSync); this copy
@@ -50,7 +56,9 @@ export async function saveToAccount(s: JourneyState) {
   const id = await userId();
   if (!id) return;
   const at = new Date().toISOString();
-  const { error } = await supabase.from("journey_states").upsert({ user_id: id, state: s, updated_at: at }, { onConflict: "user_id" });
+  const { error } = inStore()
+    ? await supabase.from("store_journeys").upsert({ user_id: id, connection_id: storeInfo()!.id, state: s, updated_at: at }, { onConflict: "user_id,connection_id" })
+    : await supabase.from("journey_states").upsert({ user_id: id, state: s, updated_at: at }, { onConflict: "user_id" });
   if (error) { off = true; return; }
   markSaved(at);
 }

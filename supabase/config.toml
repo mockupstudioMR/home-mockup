@@ -5,3 +5,11 @@ verify_jwt = false
 
 [functions.whatsapp-quiz-step]
 verify_jwt = false
+
+# called by the shop plugins' page before anyone has signed in (it checks the shop key itself, see its header)
+[functions.store-sync]
+verify_jwt = false
+
+# called by Shopify; every request is checked against Shopify's signature
+[functions.shopify-webhooks]
+verify_jwt = false

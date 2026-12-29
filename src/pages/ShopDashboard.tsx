@@ -34,6 +34,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { StorePlugin } from "@/embed/StorePlugin";
 import { usePagination } from "@/hooks/usePagination";
 import ProductPagination from "@/components/ProductPagination";
 
@@ -450,6 +451,10 @@ const ShopDashboard = () => {
               <Users className="w-4 h-4" />
               Matches
             </TabsTrigger>
+            <TabsTrigger value="plugin" className="flex items-center gap-2">
+              <Store className="w-4 h-4" />
+              Shop plugin
+            </TabsTrigger>
             <TabsTrigger value="credits" className="flex items-center gap-2">
               <CreditCard className="w-4 h-4" />
               Credits
@@ -694,6 +699,11 @@ const ShopDashboard = () => {
                 )}
               </CardContent>
             </Card>
+          </TabsContent>
+
+          {/* The room planner in the shop's own site */}
+          <TabsContent value="plugin">
+            <StorePlugin />
           </TabsContent>
 
           {/* Credits Tab */}

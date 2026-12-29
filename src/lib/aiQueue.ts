@@ -1,4 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
+import { ensureShopper, NEEDS_EMAIL } from "@/embed/shopper";
 
 /**
  * Global concurrency limiter for edge-function AI calls.
@@ -53,6 +54,7 @@ export const invokeQueued = async <T = unknown>(
   body: unknown,
   maxAttempts = 3,
 ): Promise<{ data: T | null; error: unknown }> => {
+  if (!(await ensureShopper("This step uses AI. Tell us where to save your room, and we'll make it."))) return { data: null, error: new Error(NEEDS_EMAIL) };
   await acquire();
   try {
     let lastError: unknown = null;

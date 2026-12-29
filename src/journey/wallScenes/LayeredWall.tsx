@@ -17,6 +17,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useJourney, type JourneyState } from "../state";
 import { LINK_NOTE, diningChairs, linkOf, setLinked, type Link } from "./linkedChoices";
+import { inStore } from "@/embed/store";
 import { photorealWall, storeDesignImage } from "../services";
 import { saveConfirmed } from "./composition";
 import type { Pic, WallScene } from "./runner";
@@ -215,7 +216,7 @@ function PhotorealButton({ wall, finalUrl: confirmed, confirm, made }: { wall: P
       setBusy("Making the photograph (up to 2 minutes)…");
       // step 7 is told the room's light (step 1) as this wall's camera sees it
       const { buildModel } = await import("../showroom3d/model"), { lightWordsFor } = await import("../showroom3d/scene");
-      const real = await photorealWall(s, finalUrl, wall === "room" ? undefined : lightWordsFor(buildModel(s), wall));
+      const real = await photorealWall(s, finalUrl, wall === "room" ? undefined : lightWordsFor(buildModel(s), wall), wall === "room" ? undefined : wall);
       set((p) => {
         const f = p.showroom?.final?.[wall];
         if (!f || f.url !== finalUrl) return {};
@@ -227,8 +228,9 @@ function PhotorealButton({ wall, finalUrl: confirmed, confirm, made }: { wall: P
   };
   return (
     <>
-      <button type="button" className="lw-tab" disabled={!!busy} onClick={go} aria-live="polite">
-        {busy || (made ? "Make the photograph again (1 AI picture)" : "Make it photoreal (1 AI picture)")}
+      <button type="button" className="lw-tab" disabled={!!busy || (inStore() && made)} onClick={go} aria-live="polite"
+        title={inStore() && !made ? "Once per wall: choose your pieces first" : undefined}>
+        {busy || (inStore() ? (made ? "✓ Photoreal picture made" : "Make it photoreal (once per wall)") : made ? "Make the photograph again (1 AI picture)" : "Make it photoreal (1 AI picture)")}
       </button>
       {err && <p className="small lw-err" role="alert">{err}</p>}
     </>

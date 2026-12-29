@@ -1,5 +1,6 @@
 import { FunctionsFetchError, FunctionsHttpError } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
+import { ensureShopper, NEEDS_EMAIL } from "@/embed/shopper";
 
 /**
  * Calls an AI edge function with a client-side timeout and turns failures into
@@ -44,6 +45,8 @@ export async function invokeAi<T = any>(
   fn: string,
   options: { body?: unknown; timeoutMs?: number } = {},
 ): Promise<{ data: T | null; error: Error | null }> {
+  // in a shop, anything that uses AI needs the shopper's email first (a no-op on the main site)
+  if (!(await ensureShopper("This step uses AI. Tell us where to save your room, and we'll make it."))) return { data: null, error: new Error(NEEDS_EMAIL) };
   const { body, timeoutMs = GENERATION_TIMEOUT_MS } = options;
   const call = () =>
     supabase.functions.invoke(fn, { body: body as Record<string, unknown>, timeout: timeoutMs });

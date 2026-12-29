@@ -6,6 +6,7 @@
 import { useRef, useState } from "react";
 import { curRoom, useJourney, type Wall } from "../state";
 import { makeRoomTour } from "../services";
+import { inStore } from "@/embed/store";
 import { roomName } from "../data";
 import { joinClips, saveFile, walkFileName } from "./tourVideo";
 
@@ -27,7 +28,8 @@ export function AiWalk() {
   const ready = stops.every(Boolean);
   const from = stops.map((x) => x?.url ?? "").join("|");
   const tour = s.showroom?.tour;
-  const current = !!tour && tour.from === from;
+  // a shop's one video stays theirs when they change a wall afterwards
+  const current = !!tour && (inStore() || tour.from === from);
 
   const make = async () => {
     setBusy(true); setErr(""); setNote("Starting 4 video clips…");
@@ -57,7 +59,7 @@ export function AiWalk() {
         <b>3D walk</b>
         <span className="small">
           {ready
-            ? "A photoreal video walk through your room, made from your four confirmed walls at their real sizes (the video AI makes 4 clips, a few minutes)."
+            ? `A photoreal video walk through your room, made from your four confirmed walls at their real sizes (the video AI makes 4 clips, a few minutes).${inStore() ? " You can make one: choose your pieces and photoreal pictures first." : ""}`
             : `Confirm the options on all four walls first (${stops.filter(Boolean).length} of 4 confirmed).`}
         </span>
         {note && <span className="small" role="status">{note}</span>}
@@ -68,7 +70,7 @@ export function AiWalk() {
         <span style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           <button type="button" className="btn auto" onClick={() => setOpen(true)}>Play 3D walk</button>
           <button type="button" className="btn ghost auto" disabled={!!saving} onClick={exportVideo}>{saving ? "Making the video…" : "Export video"}</button>
-          <button type="button" className="link-btn" onClick={make}>Make it again</button>
+          {!inStore() && <button type="button" className="link-btn" onClick={make}>Make it again</button>}
         </span>
       ) : (
         <button type="button" className="btn auto" disabled={!ready || busy} onClick={make}>

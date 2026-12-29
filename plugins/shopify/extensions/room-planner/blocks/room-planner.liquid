@@ -1,0 +1,19 @@
+{%- if block.settings.key != blank -%}
+  <div data-mockup-key="{{ block.settings.key | strip | escape }}" data-mockup-shop="{{ shop.permanent_domain | escape }}" data-title="{{ block.settings.title | escape }}" data-offset="{{ block.settings.offset }}" {{ block.shopify_attributes }}></div>
+{%- elsif request.design_mode -%}
+  <p {{ block.shopify_attributes }}>{{ 'planner.add_key' | t }}</p>
+{%- endif -%}
+
+{% schema %}
+{
+  "name": "Room planner",
+  "target": "section",
+  "javascript": "mockup-embed.js",
+  "enabled_on": { "templates": ["page"] },
+  "settings": [
+    { "type": "text", "id": "key", "label": "Your MockUp Studio key", "info": "Starts with ms_. You find it in your MockUp Studio shop dashboard." },
+    { "type": "text", "id": "title", "label": "Title for screen readers", "default": "Design your room" },
+    { "type": "range", "id": "offset", "label": "Height of your shop's header", "min": 0, "max": 240, "step": 10, "unit": "px", "default": 80 }
+  ]
+}
+{% endschema %}

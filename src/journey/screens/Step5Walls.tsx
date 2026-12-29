@@ -16,7 +16,9 @@ import { roomName } from "../data";
 import { AiWalk } from "../wallScenes/AiWalk";
 import { curRoom, useJourney, type JourneyState, type Wall, type WallItem, type WallPlan } from "../state";
 import { KEEP_FLOOR, surfacesFor } from "../finishes";
-import { findShopPieces, type ShopPiece } from "../shopPieces";
+import { choiceOf, findShopPieces, type ShopPiece } from "../shopPieces";
+import { inStore, storeInfo } from "@/embed/store";
+import { findStorePieces } from "@/embed/storeProducts";
 import { generatePreview } from "../services";
 import { saveStepDone } from "../sync";
 import { outlineFor, wallLength, type Outline } from "../wallOutline";
@@ -114,7 +116,8 @@ function RoomPictures() {
       {ready !== true && <p className="small" role="note">{ready}</p>}
       <LightControl disabled={running} />
       <ul className="wo-pics-l">
-        {all.map((w) => {
+        {/* a shop shows the four walls only: the whole-room picture takes 15–25 AI pictures */}
+        {all.filter((w) => w !== "room" || !inStore()).map((w) => {
           const st = status(w);
           const p = progress?.wall === w ? progress : null;
           return (
@@ -156,7 +159,7 @@ function RoomPictures() {
                       : <a href={k.link} download={k.name}>Not downloaded? Save the ZIP ({Math.max(1, Math.round((k.size ?? 0) / 1e6))} MB)</a>)}
                     {k.note && <small role="status">{k.note}</small>}
                     {k.err && <small role="alert">{k.err}</small>}
-                    {w !== "room" && !running && (<>
+                    {w !== "room" && !running && !inStore() && (<>
                       {/* walls are made from the piece library by default; the other two ways stay as tests */}
                       <button type="button" className="link-btn" onClick={() => start([w], "library")}>Remake from the piece library</button>
                       <button type="button" className="link-btn" onClick={() => start([w], "built")}>Remake with the new layers (test)</button>
@@ -236,13 +239,13 @@ export function YourWalls() {
         <button type="button" className="btn auto" onClick={() => setTouring(true)}>Start 3D walking tour</button>
       </div>
       {touring && <Suspense fallback={null}><WalkTour onClose={() => setTouring(false)} /></Suspense>}
-      <AiWalk />
+      {(!inStore() || storeInfo()!.video) && <AiWalk />}
       <RoomPictures />
       <div className="wo-before" aria-label="Carried over">
         <span>Carried over:</span>
         <Go to="S4-Layouts">Layout <b>{lay?.name ?? "not chosen"}</b></Go>
         <Go to="S3-Existing">You keep <b>{kept}</b></Go>
-        <Go to="S5-Shops">You shop at <b>{shops}</b></Go>
+        {inStore() ? <span>You shop at <b>{storeInfo()!.name}</b></span> : <Go to="S5-Shops">You shop at <b>{shops}</b></Go>}
         <Go to="S3-Fixed">Fixed <b>{fixedN} on the walls</b></Go>
       </div>
       <div className="wo-grid">
@@ -294,7 +297,8 @@ const ACTIONS: Record<string, { v: WallItem["action"]; t: string }[]> = {
   point: [{ v: "Keep", t: "Keep" }, { v: "Buy", t: "New" }, { v: "TBC", t: "To check" }],
   inside: [{ v: "TBC", t: "To check" }, { v: "Keep", t: "Keep" }, { v: "—", t: "None" }],
 };
-const actionsFor = (i: WallItem) => (i.group === "lighting" ? (isPoint(i) ? ACTIONS.point : ACTIONS.fitting) : ACTIONS[i.group]);
+const actionsFor = (i: WallItem) => actionsOf(i).filter((a) => !inStore() || a.v !== "Custom");
+const actionsOf = (i: WallItem) => (i.group === "lighting" ? (isPoint(i) ? ACTIONS.point : ACTIONS.fitting) : ACTIONS[i.group]);
 const tagFor = (i: WallItem) => (i.choice ? "tag ok" : i.action === "Keep" ? "tag ok" : i.action === "TBC" ? "tag tbc" : i.action === "—" ? "tag line" : "tag");
 const actionLabel = (i: WallItem) => (i.choice ? "Chosen" : actionsFor(i).find((a) => a.v === i.action)?.t ?? i.action);
 const TYPE: Record<WallItem["group"], string> = { furniture: "Furniture & decor", finishes: "Walls", lighting: "Light & power", inside: "Inside the wall" };
@@ -314,8 +318,10 @@ function Choices({ item, onPick }: { item: WallItem; onPick: (p: ShopPiece) => v
   const { s } = useJourney();
   const kind = catalogueKind(item.name);
   const words = useMemo(() => [...(s.moodboard?.feels ?? []), ...s.styles.flatMap((st) => st.keywords.filter((k) => k.on).map((k) => k.word))], [s.moodboard, s.styles]);
-  const { data = [], isLoading } = useQuery({ queryKey: ["wall-pieces", kind, words.join(",")], queryFn: () => findShopPieces(kind, words), staleTime: 300_000 });
+  const { data = [], isLoading, isError } = useQuery({ queryKey: ["wall-pieces", inStore() ? item.name : kind, words.join(",")], queryFn: () => (inStore() ? findStorePieces(item.name, words) : findShopPieces(kind, words)), staleTime: 300_000 });
   if (isLoading) return <p className="small" role="status">Looking in your shops…</p>;
+  if (isError) return <p className="small" role="alert">The shop's products couldn't be loaded. Try again in a moment.</p>;
+  if (!data.length && inStore()) return <p className="small">Not sold in this shop. The picture shows a similar piece so you can see the whole room.</p>;
   if (!data.length) return <p className="small">No matching {kind} in your shops yet. Pick "Use mine" or "Custom made", or paste a link below.</p>;
   return (
     <div className="ws-choices" role="list" aria-label={`Choices for ${lc(item.name)}`}>
@@ -554,7 +560,7 @@ function OneWall({ param }: { param?: string }) {
           )}
           <div className="ws-foot">
             <span><i className="k-dot" />Tap a number or a piece to choose it</span>
-            {picture && (
+            {picture && !inStore() && (
               <button type="button" className={`btn soft auto${busy ? " dis" : ""}`} onClick={makePicture}>
                 {busy ? "Making the picture…" : "Make a picture with my choices"}
               </button>
@@ -599,14 +605,14 @@ function OneWall({ param }: { param?: string }) {
                           ))}
                         </div>
                       ) : canChoose(it) ? (
-                        <Choices item={it} onPick={(p) => update(it.n, { choice: { name: p.name, image: p.image, url: p.url, productId: p.id, price: p.price, currency: p.currency, ...(p.sizeCm ? { sizeCm: p.sizeCm } : {}), ...(p.kind ? { kind: p.kind } : {}) }, action: "Buy" })} />
+                        <Choices item={it} onPick={(p) => update(it.n, { choice: choiceOf(p), action: "Buy" })} />
                       ) : it.choice ? (
                         <p className="small">
                           {it.choice.url ? <a href={it.choice.url} target="_blank" rel="noreferrer">See it in the shop</a> : "Chosen"} ·{" "}
                           <a href="#change" onClick={(e) => (e.preventDefault(), update(it.n, { choice: undefined }))}>Choose another</a>
                         </p>
                       ) : null}
-                      {canChoose(it) && (
+                      {canChoose(it) && !inStore() && (
                         <div className="ws-link">
                           <label htmlFor={`lk${it.n}`} className="small">Seen one you like? Paste its link</label>
                           <div className="row" style={{ gap: 8, flexWrap: "nowrap" }}>
