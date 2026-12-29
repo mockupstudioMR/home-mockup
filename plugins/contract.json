@@ -1,0 +1,9 @@
+{
+  "protocol": 1,
+  "feed": "mockup-feed/1",
+  "appUrl": "https://home-mockup.lovable.app",
+  "embedPath": "/embed/<key>",
+  "appToPage": ["ready", "add-to-cart", "open-cart"],
+  "pageToApp": ["cart-result"],
+  "version": "1.0.0"
+}

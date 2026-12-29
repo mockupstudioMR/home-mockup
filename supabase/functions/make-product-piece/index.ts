@@ -102,7 +102,7 @@ Deno.serve(async (req) => {
     if (!sketch) return json({ error: "reference must be the app's PNG sketch (256–2048 px)" }, 400);
 
     // the product: in the shared catalogue, or the caller's own (a pasted link)
-    const { data: product } = await db.from("shop_products").select("id, name, shop_id, is_active, image_urls, ai_image_description, metadata").eq("id", b.productId).maybeSingle();
+    const { data: product } = await db.from("shop_products").select("id, name, shop_id, is_active, image_urls, ai_image_description, metadata, connection_id").eq("id", b.productId).maybeSingle();
     const admin = await isAdmin(caller);
     if (!product || (!product.is_active && product.shop_id !== uid && !admin)) return json({ error: "That product isn't available." }, 404);
 
@@ -118,6 +118,16 @@ Deno.serve(async (req) => {
       const { count, error } = await db.from("showroom_asset_library").select("id", { count: "exact", head: true }).contains("style_tags", [`by:${uid}`]).gte("created_at", since);
       if (error || count == null) { await db.from("showroom_asset_library").delete().eq("id", reserved); reserved = null; return json({ error: "Shop pieces can't be made just now. Please try again later." }, 503); }
       if (count > DAILY_LIMIT) { await db.from("showroom_asset_library").delete().eq("id", reserved); reserved = null; return json({ error: `You've had ${DAILY_LIMIT} shop pieces made today. More can be made tomorrow.`, limit: true }, 429); }
+    }
+
+    // a shop preparing its own products for its plugin pays with its own credits
+    if (product.connection_id && product.shop_id === uid) {
+      const { data: paid, error: payError } = await db.rpc("spend_connection_credits", { _connection: product.connection_id, _user: uid, _fn: "make-product-piece" });
+      if (payError || paid !== "ok") {
+        await db.from("showroom_asset_library").delete().eq("id", reserved);
+        reserved = null;
+        return json({ error: payError ? "Your credits couldn't be checked. Try again." : "Your shop has no design credits left." }, payError ? 503 : 402);
+      }
     }
 
     // its photos, fetched safely and sent inline (some shops' image servers refuse other fetchers); up to 3

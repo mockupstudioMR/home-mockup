@@ -7,6 +7,8 @@ import { STEP_COUNT, STEP_NAMES, STEP_TITLES } from "./data";
 import { hrefOf, type ScreenId } from "./routes";
 import { useJourney } from "./state";
 import { STEP_FIRST, stepState } from "./stepNav";
+import { inStore, storeInfo } from "@/embed/store";
+import { StoreSave } from "@/embed/StoreSave";
 import "./mu.css";
 import "./boards.css";
 
@@ -155,12 +157,12 @@ export function Screen({
       <div className="blob" />
       {blob2 && <div className="blob2" />}
       <header className="top">
-        <Link className="brand" to="/">
+        {inStore() ? <span className="brand">{storeInfo()!.name}</span> : <Link className="brand" to="/">
           <span className="brand-mark">
             <Logo size={34} />
           </span>
           Home Mockup
-        </Link>
+        </Link>}
         {step > 0 ? (
           <div className="prog">
             <div className="prog-label">
@@ -175,7 +177,7 @@ export function Screen({
           <div style={{ flex: "1 1 auto" }} />
         )}
         <div className="top-actions">
-          {signedIn ? (
+          {inStore() ? <StoreSave /> : signedIn ? (
             <>
               <Link className="link-btn" to="/project">
                 Save &amp; exit

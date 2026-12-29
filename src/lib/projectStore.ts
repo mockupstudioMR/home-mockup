@@ -8,6 +8,7 @@
  * not describe them — they are reached through `projectDb`, a loosely-typed view of
  * the same client, so this module stays honest about what is and isn't set up.
  */
+import { inStore } from "@/embed/store";
 import { currentSessionUser } from "@/lib/currentSession";
 import { supabase } from "@/integrations/supabase/client";
 
@@ -57,6 +58,8 @@ type ProjectIntent = "new_space" | "redesign" | "exploring";
 let readyCache: Promise<boolean> | null = null;
 /** True when the project tables exist and the user can use them. */
 export function projectsReady(): Promise<boolean> {
+  // in a shop the room is kept with the shop (store_journeys), never among the person's own projects
+  if (inStore()) return Promise.resolve(false);
   if (!readyCache) {
     readyCache = (async () => {
       try {

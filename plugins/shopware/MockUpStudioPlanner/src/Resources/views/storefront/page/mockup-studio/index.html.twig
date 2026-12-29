@@ -1,0 +1,10 @@
+{% sw_extends '@Storefront/storefront/base.html.twig' %}
+
+{% block base_main_inner %}
+    <div class="mockup-studio-planner"
+         data-mockup-key="{{ mockupKey }}"
+         data-title="{{ page.header.navigation.active.translated.name|default('Design your room') }}"
+         data-add-url="{{ path('frontend.mockup-studio.cart') }}"
+         data-cart-url="{{ path('frontend.checkout.cart.page') }}"></div>
+    <script src="{{ asset('bundles/mockupstudioplanner/mockup-embed.js') }}" defer></script>
+{% endblock %}

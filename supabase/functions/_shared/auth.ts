@@ -59,16 +59,38 @@ export async function requireUser(
       auth: { persistSession: false, autoRefreshToken: false },
     });
     const { data, error } = await client.auth.getClaims(token);
-    const claims = data?.claims as { sub?: string; email?: string; role?: string } | undefined;
+    const claims = data?.claims as { sub?: string; email?: string; role?: string; session_id?: string } | undefined;
     if (error || !claims?.sub || claims.role !== "authenticated") {
       console.error("[auth] token rejected", error?.message, claims?.role);
       return json({ error: "Your session has expired. Please sign in again." }, 401, corsHeaders);
     }
+    const refused = await chargeStore(req, claims.sub, claims.session_id, corsHeaders);
+    if (refused) return refused;
     return { kind: "user", userId: claims.sub, email: claims.email ?? null };
   } catch (e) {
     console.error("[auth] user verification failed", e);
     return json({ error: "Could not verify your session. Please try again." }, 401, corsHeaders);
   }
+}
+
+/**
+ * A sign-in made inside a shop's plugin (store_sessions) pays with that shop's credits: taken here, before any work,
+ * so no function can forget it. MockUp Studio's own sign-ins are not charged. Returns the refusal, or null to go on.
+ */
+async function chargeStore(req: Request, userId: string, sessionId: string | undefined, corsHeaders: Record<string, string>): Promise<Response | null> {
+  if (!sessionId) return null;
+  const fn = new URL(req.url).pathname.split("/").filter(Boolean).pop() ?? "";
+  const { data, error } = await adminClient().rpc("spend_store_credits", { _session: sessionId, _user: userId, _fn: fn });
+  if (error) {
+    // the store tables aren't in this database yet: no sign-in can belong to a store
+    if (error.code === "PGRST202" || error.code === "42883") return null;
+    console.error("[auth] store credits could not be checked", error.message);
+    return json({ error: "Could not check this shop's credits. Please try again." }, 503, corsHeaders);
+  }
+  if (data === "none" || data === "ok") return null;
+  if (data === "limit") return json({ error: "You've reached today's limit for design pictures in this shop. You can go on tomorrow.", limit: true }, 429, corsHeaders);
+  if (data === "blocked") return json({ error: "This isn't available in this shop." }, 403, corsHeaders);
+  return json({ error: "This shop has no design credits left right now. Please tell the shop, or try again later." }, 402, corsHeaders);
 }
 
 /** True when the caller is the service role or has the admin role. */

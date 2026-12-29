@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="https://raw.githubusercontent.com/shopware/shopware/trunk/src/Core/System/SystemConfig/Schema/config.xsd">
+    <card>
+        <title>Room planner</title>
+        <title lang="de-DE">Raumplaner</title>
+        <input-field type="text">
+            <name>key</name>
+            <label>Your MockUp Studio key</label>
+            <label lang="de-DE">Ihr MockUp Studio Schlüssel</label>
+            <helpText>Starts with ms_. Copy it from your MockUp Studio shop dashboard. The planner is then at /mockup-studio.</helpText>
+            <helpText lang="de-DE">Beginnt mit ms_. Sie finden ihn in Ihrem MockUp Studio Shop-Dashboard. Der Planer ist dann unter /mockup-studio erreichbar.</helpText>
+        </input-field>
+    </card>
+</config>

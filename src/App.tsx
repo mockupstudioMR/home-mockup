@@ -1,9 +1,9 @@
-import { lazy, Suspense, type ComponentType } from "react";
+import { lazy, Suspense, useEffect, type ComponentType, type ReactNode } from "react";
 import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { BrowserRouter, Routes, Route } from "react-router-dom";
+import { BrowserRouter, Navigate, Routes, Route, useLocation } from "react-router-dom";
 import { AuthProvider } from "@/contexts/AuthContext";
 import { QuizProvider } from "@/contexts/QuizContext";
 import ProtectedRoute from "@/components/ProtectedRoute";
@@ -14,6 +14,8 @@ const DevRoleSwitcher = import.meta.env.DEV
   ? lazy(() => import("@/components/DevRoleSwitcher"))
   : () => null;
 import { LanguageSwitcher } from "@/i18n";
+import { inStore, tellShop } from "@/embed/store";
+import EmailGate from "@/embed/EmailGate";
 import Index from "./pages/Index";
 import Auth from "./pages/Auth";
 
@@ -44,6 +46,7 @@ const lazyWithReload = <T extends ComponentType<Record<string, never>>>(
 // Lazy load heavy pages
 const Start = lazyWithReload(() => import("./pages/Start"), "start");
 const JourneyPage = lazyWithReload(() => import("./journey/JourneyPage"), "journey");
+const EmbedEntry = lazyWithReload(() => import("./embed/EmbedEntry"), "embed");
 const FloorPlan = lazyWithReload(() => import("./pages/FloorPlan"), "floor-plan");
 const PlanRooms = lazyWithReload(() => import("./pages/PlanRooms"), "plan-rooms");
 const StyleTree = lazyWithReload(() => import("./pages/StyleTree"), "style-tree");
@@ -72,6 +75,13 @@ const PageLoader = () => (
 
 const queryClient = new QueryClient();
 
+/** Inside a shop only the journey exists: any other address goes back to it. */
+const StoreOnly = ({ children }: { children: ReactNode }) => {
+  const { pathname } = useLocation();
+  useEffect(() => { if (inStore()) tellShop("ready"); }, []);
+  return inStore() && !/^\/(journey|embed)(\/|$)/.test(pathname) ? <Navigate to="/journey" replace /> : <>{children}</>;
+};
+
 const App = () => (
   <QueryClientProvider client={queryClient}>
     <AuthProvider>
@@ -87,7 +97,10 @@ const App = () => (
               </Suspense>
               <RouteErrorBoundary>
               <Suspense fallback={<PageLoader />}>
+              <StoreOnly>
+              {inStore() && <EmailGate />}
               <Routes>
+              <Route path="/embed/:key" element={<EmbedEntry />} />
               <Route path="/" element={<Index />} />
               <Route path="/b2b-solutions" element={<B2BSolutions />} />
               <Route path="/listing-photos" element={<ProtectedRoute allowedRoles={["user"]}><ListingPhotos /></ProtectedRoute>} />
@@ -183,6 +196,7 @@ const App = () => (
               } />
               <Route path="*" element={<NotFound />} />
               </Routes>
+              </StoreOnly>
               </Suspense>
               </RouteErrorBoundary>
             </BrowserRouter>

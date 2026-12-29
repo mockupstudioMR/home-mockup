@@ -4,6 +4,7 @@
  */
 import { currentSessionUser } from "@/lib/currentSession";
 import { supabase } from "@/integrations/supabase/client";
+import { ensureShopper, NEEDS_EMAIL } from "@/embed/shopper";
 import { invokeAi } from "@/lib/invokeAi";
 import { getAiErrorMessage } from "@/lib/aiErrorMessage";
 import { getAiOptimizedImageUrl, optimizeImageFileSafe } from "@/lib/imageOptimization";
@@ -18,6 +19,7 @@ const userId = async () => (await currentSessionUser()).data.user?.id ?? null;
 
 /** Upload one photo to the room-photos bucket and return its public address. */
 export async function uploadPhoto(file: File, bucket = "room-photos"): Promise<string> {
+  if (!(await ensureShopper("Tell us where to save your photos."))) throw new Error(NEEDS_EMAIL);
   const id = await userId();
   if (!id) throw new Error("Sign in to upload photos.");
   const optimized = await optimizeImageFileSafe(file, { maxDimension: 2048 });

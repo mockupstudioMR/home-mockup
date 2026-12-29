@@ -7,6 +7,8 @@ import { roomName } from "../data";
 import { EMPTY, ROOM_KEYS, curRoom, orderedRooms, useJourney, type JourneyState } from "../state";
 import { StepSummary } from "../Summary";
 import { SOURCES, buyList, hasNumbers, tally, toCsv, type Action, type BuyRow } from "../buylist";
+import { inStore } from "@/embed/store";
+import { StoreCart } from "@/embed/StoreCart";
 import { useItemImages } from "../itemImages";
 import { makeBuyingPdf, pdfName } from "../buyPdf";
 import { soFar, stepLine } from "../story";
@@ -70,7 +72,7 @@ export function BuyList() {
   const edit = (id: string, patch: { size?: string; action?: string; confirmed?: boolean }) => set((x) => ({ buyEdits: { ...(x.buyEdits ?? {}), [id]: { ...(x.buyEdits?.[id] ?? {}), ...patch } } }));
   const confirmable = shown.filter((r) => !r.confirmed && hasNumbers(r.size));
   const cycle = (r: BuyRow) => {
-    if (!SOURCES.includes(r.action)) return;
+    if (!SOURCES.includes(r.action) || inStore()) return;
     const next = SOURCES[(SOURCES.indexOf(r.action) + 1) % SOURCES.length];
     edit(r.id, { action: next });
     toast({ title: `${r.name}: ${next === "Buy" ? "suggested shops" : next === "Custom" ? "custom made" : "your own piece"}` });
@@ -150,6 +152,7 @@ export function BuyList() {
           <b>{budgetOf(s)}</b>
         </div>
       </div>
+      {inStore() && <StoreCart rows={rows} />}
       <nav className="tabs" aria-label="List">
         {(
           [
@@ -235,7 +238,7 @@ export function BuyList() {
                 </td>
                 <td>{r.wall}</td>
                 <td>
-                  {SOURCES.includes(r.action) ? (
+                  {SOURCES.includes(r.action) && !inStore() ? (
                     <button className={tagClass(r.action)} type="button" style={{ border: 0, cursor: "pointer" }} onClick={() => cycle(r)} title="Tap to switch where it comes from">
                       {r.action}
                     </button>

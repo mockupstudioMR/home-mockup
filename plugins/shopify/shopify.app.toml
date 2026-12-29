@@ -1,0 +1,23 @@
+# MockUp Studio room planner. client_id is filled in by `shopify app config link` (see plugins/README.md).
+client_id = ""
+name = "MockUp Studio Room Planner"
+application_url = "https://home-mockup.lovable.app/shop"
+embedded = false
+
+[access_scopes]
+# none: the planner reads only the shop's public product list, and the cart is filled in the shopper's own browser
+scopes = ""
+
+[auth]
+redirect_urls = [ "https://home-mockup.lovable.app/shop" ]
+
+[webhooks]
+api_version = "2026-10"
+
+  [[webhooks.subscriptions]]
+  topics = [ "app/uninstalled" ]
+  uri = "https://bofbkmgsefjnfbtvjgdz.supabase.co/functions/v1/shopify-webhooks"
+
+  [[webhooks.subscriptions]]
+  compliance_topics = [ "customers/data_request", "customers/redact", "shop/redact" ]
+  uri = "https://bofbkmgsefjnfbtvjgdz.supabase.co/functions/v1/shopify-webhooks"

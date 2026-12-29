@@ -2,13 +2,24 @@
  * Real pieces from shops for step 5: products from the shop catalogue (shop_products) that match the main piece,
  * filtered and ordered by the shop choice made on 5.0 (own shops first, own shops only, shops this user may see).
  */
+import { inStore } from "@/embed/store";
+import { findStorePieces } from "@/embed/storeProducts";
+import type { WallItem } from "./state";
 import { loadShopPreferences, projectDb, type ShopPreferences } from "@/lib/projectStore";
 
 export type ShopPiece = {
   id: string; name: string; price?: number; currency?: string; image?: string; url?: string; own: boolean; score: number;
   /** Its real size and kind, when its shop page gave them (scrape-shop, import-product-link). */
   sizeCm?: { w: number; d: number; h: number | null }; kind?: string;
+  /** Store mode: what goes in the shop's cart. */
+  cartId?: string;
 };
+
+/** A shop's piece as the choice kept on a wall item. */
+export const choiceOf = (p: ShopPiece): NonNullable<WallItem["choice"]> => ({
+  name: p.name, image: p.image, url: p.url, productId: p.id, price: p.price, currency: p.currency,
+  ...(p.sizeCm ? { sizeCm: p.sizeCm } : {}), ...(p.kind ? { kind: p.kind } : {}), ...(p.cartId ? { cartId: p.cartId } : {}),
+});
 
 /** The size (cm) and kind stored in a product's metadata, checked. */
 export function factsOf(metadata: unknown): { sizeCm?: ShopPiece["sizeCm"]; kind?: string } {
@@ -71,6 +82,7 @@ export function rankPieces(rows: Row[], kind: string, words: string[], prefs: Sh
 
 /** Catalogue pieces for the main piece, best first. Empty when the catalogue can't be reached. */
 export async function findShopPieces(kind: string, words: string[]): Promise<ShopPiece[]> {
+  if (inStore()) return findStorePieces(kind, words);
   const kinds = KIND_WORDS[kind] ?? [kind];
   const or = kinds.flatMap((k) => [`type.ilike.%${k}%`, `name.ilike.%${k}%`]).join(",");
   const [res, prefs] = await Promise.all([

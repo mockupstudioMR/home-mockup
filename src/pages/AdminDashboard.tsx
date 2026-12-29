@@ -11,6 +11,7 @@ import { Sizes } from "@/admin/sections/Sizes";
 import { Products } from "@/admin/sections/Products";
 import { ProjectDetail, Projects } from "@/admin/sections/Projects";
 import { Users } from "@/admin/sections/Users";
+import { StorePlugins } from "@/admin/sections/StorePlugins";
 import { Settings } from "@/admin/sections/Settings";
 import AnalyticsDashboard from "@/components/analytics/AnalyticsDashboard";
 
@@ -39,6 +40,8 @@ const AdminDashboard = () => {
       return <Sizes />;
     case "products":
       return <Products />;
+    case "stores":
+      return <StorePlugins />;
     case "projects": {
       const project = params.get("project");
       return project ? <ProjectDetail id={project} /> : <Projects />;

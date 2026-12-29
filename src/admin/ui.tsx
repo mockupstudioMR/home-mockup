@@ -13,7 +13,7 @@ import "./boards.css";
 const p = (d: string) => <path d={d} />;
 
 export type Section =
-  | "home" | "scan" | "review" | "vocabulary" | "schemes" | "styles" | "sizes" | "products" | "projects" | "users" | "cms" | "analytics" | "billing";
+  | "home" | "scan" | "review" | "vocabulary" | "schemes" | "styles" | "sizes" | "products" | "stores" | "projects" | "users" | "cms" | "analytics" | "billing";
 
 export const NAV_ICON: Record<Section, () => JSX.Element> = {
   home: () => <I.home />,
@@ -23,6 +23,7 @@ export const NAV_ICON: Record<Section, () => JSX.Element> = {
   schemes: () => <Ic>{p("M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z")}</Ic>,
   styles: () => <Ic>{p("M12 3a9 9 0 1 0 0 18c1.5 0 2-1 2-2s-1-1.5-1-2.5 1-1.5 2-1.5h2a4 4 0 0 0 4-4c0-4.5-4-8-9-8zM7.5 11h.01M10 7h.01M15 7h.01")}</Ic>,
   sizes: () => <I.ruler />,
+  stores: () => <Ic>{p("M4 9l1.5-5h13L20 9M4 9v11h16V9M10 20v-5h4v5")}</Ic>,
   products: () => <Ic>{p("M5 8h14l-1 12H6zM9 8V6a3 3 0 0 1 6 0v2")}</Ic>,
   projects: () => <Ic>{p("M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z")}</Ic>,
   users: () => <Ic>{p("M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21a7 7 0 0 1 14 0M16 3.5a4 4 0 0 1 0 7M18 14a6 6 0 0 1 4 7")}</Ic>,
@@ -91,6 +92,7 @@ const GROUPS: { label: string; items: { id: Section; label: string; count?: "wai
       { id: "styles", label: "Styles & palettes" },
       { id: "sizes", label: "Sizes, scope & config", count: "missingSizes" },
       { id: "products", label: "Products & shops", count: "pendingShops" },
+      { id: "stores", label: "Shop plugins" },
     ],
   },
   {

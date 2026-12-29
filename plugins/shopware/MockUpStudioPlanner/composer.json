@@ -1,0 +1,17 @@
+{
+  "name": "mockupstudio/shopware-planner",
+  "description": "Customers design their room with your own furniture and put it in the cart.",
+  "version": "1.0.0",
+  "type": "shopware-platform-plugin",
+  "license": "proprietary",
+  "authors": [{ "name": "MockUp Studio UG (haftungsbeschränkt)" }],
+  "require": { "php": ">=8.2", "shopware/core": "~6.6.0 || ~6.7.0", "shopware/storefront": "~6.6.0 || ~6.7.0" },
+  "autoload": { "psr-4": { "MockUpStudio\\Planner\\": "src/" } },
+  "extra": {
+    "shopware-plugin-class": "MockUpStudio\\Planner\\MockUpStudioPlanner",
+    "label": { "de-DE": "MockUp Studio Raumplaner", "en-GB": "MockUp Studio Room Planner" },
+    "description": { "de-DE": "Kunden gestalten ihren Raum mit Ihren Möbeln und legen sie in den Warenkorb.", "en-GB": "Customers design their room with your own furniture and put it in the cart." },
+    "manufacturerLink": { "de-DE": "https://home-mockup.lovable.app", "en-GB": "https://home-mockup.lovable.app" },
+    "supportLink": { "de-DE": "https://home-mockup.lovable.app", "en-GB": "https://home-mockup.lovable.app" }
+  }
+}
