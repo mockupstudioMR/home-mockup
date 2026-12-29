@@ -31,7 +31,7 @@ import * as THREE from "three";
 import { buildModel, seenOn, type ShowroomModel } from "@/journey/showroom3d/model";
 import { buildScene, elevationCamera, floorDepthFor, keepInFrame, outlineBox, pitchFor, screenBox, wallViewExtent } from "@/journey/showroom3d/scene";
 import { canvasFor, composeWall, wallLength } from "@/journey/wallScenes/composition";
-import { addedByEdit, drawPro, notPieceMask, pasteRegion, proPiece } from "@/journey/wallScenes/proLayers";
+import { addedByEdit, drawPro, notPieceMask, pasteRegion, proPiece, shareShadows } from "@/journey/wallScenes/proLayers";
 import { FILLS_PLACE, cleanPiece, exactBox, keepOffOthers, matteToSketch, opaqueBox } from "@/journey/library/compose";
 import { pieceLayer } from "@/journey/wallScenes/layerAlgorithm";
 import { LIB_CAMERA, LIB_LIGHT, keyFor } from "@/journey/library/pieceLibrary";
@@ -330,15 +330,20 @@ export function benchWall(s: JourneyState, roomName: string, wall: Wall, keepIma
       layers.push(L);
       before = after;
     });
-  } else for (const q of pieces) {
+  }
+  const cuts: [Piece, { shadow: Rgba; colour: Rgba }][] = [];
+  if (method === "taken-apart") for (const q of pieces) {
     const core = pxBox(q.box, W, H, 0.03), area = pxBox(q.box, W, H, 0.68);
     const others = new Float32Array(W * H);
     for (const o of pieces) if (o !== q) for (let p = 0; p < others.length; p++) if (o.blob[p] > others[p]) others[p] = o.blob[p];
     // the app's own rule (runner.ts → notPieceMask); the wall here is the true wall (runner.ts finds it by colour)
     const notPiece = notPieceMask(photo, plate, q.blob, area, wallTruth, { surface, standingOthers: others, anyPiece });
     // runner.ts: a cut-out kept off the pieces in front of it, as the 3D room's id render shows them, inside its whole outline
-    layers.push(asLayer(q, keepOffOthers(proPiece(photo, plate, q.blob, core, area, others, notPiece), idsOf, q.id, (id) => standing.some((p) => p.id === id), aloneOf(q.id))));
+    cuts.push([q, keepOffOthers(proPiece(photo, plate, q.blob, core, area, others, notPiece), idsOf, q.id, (id) => standing.some((p) => p.id === id), aloneOf(q.id))]);
   }
+  // runner.ts: the cut-outs share the photo's darkening where their shadows meet
+  shareShadows(cuts.map(([, c]) => c.shadow));
+  for (const [q, c] of cuts) layers.push(asLayer(q, c));
   layers.sort((a, b) => a.z - b.z);
 
   // rebuilt in the new room colour, in drawing order

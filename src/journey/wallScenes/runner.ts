@@ -14,7 +14,7 @@ import { getAiErrorMessage } from "@/lib/aiErrorMessage";
 import { storeDesignImage } from "../services";
 import type { JourneyState, Wall } from "../state";
 import { buildModel, seenOn, type ShowroomModel } from "../showroom3d/model";
-import { addedByEdit, blackOut, drawPro, flatIntrusion, growByColours, layerOnBlack, notPieceMask, onBlack, pasteRegion, proPiece, type ProPiece } from "./proLayers";
+import { addedByEdit, blackOut, drawPro, flatIntrusion, growByColours, layerOnBlack, notPieceMask, onBlack, pasteRegion, proPiece, shareShadows, type ProPiece } from "./proLayers";
 import { LIB_CAMERA, LIB_LIGHT, keyFor, keyOf, libraryStamp, type LibAsset, type LibKey } from "../library/pieceLibrary";
 import { loadLibrary } from "../library/loadLibrary";
 import { FILLS_PLACE, RECOLOURED, cleanPiece, matteToSketch, exactBox, keepOffOthers, photoFinish, placePiece, recolour } from "../library/compose";
@@ -952,6 +952,20 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
     const saved: NonNullable<WallScene["layers"]> = [], skipped: string[] = [];
     const ORDER: Record<string, number> = { walls: 1, floor: 2, doors: 3 };
     const NOTE = "Only the main option for now: its alternatives didn't fit the photo. Make the wall again to try once more.";
+    // every piece's main option first, cut from the photo itself: a cut-out is kept off the pieces in front of it, as
+    // the 3D room's id render shows them (like built and library pieces): its outline reached over the chair in front,
+    // and its shadow darkened it. Then the cut-outs share the photo's darkening where their shadows meet (shareShadows):
+    // each carried all of it, so drawn together the floor between the chairs went twice as dark
+    const isStanding = (id: string) => m.pieces.some((p) => p.id === id && p.category !== "rug");
+    const mains = new Map<string, ProPiece | null>();
+    for (const item of items) {
+      if (kindOf(item) !== "piece") continue;
+      const bm = baseMasks[item.id], box = guide.boxes[item.id] as PctBox;
+      const mArea = pxBox(box, W, H, (placed.get(item.id)?.cutPadding ?? 0.28) + 0.4);
+      const cutOut = !built && bm ? proPiece(base, plate, bm, pxBox(box, W, H, 0.03), mArea, othersOf(item.id), notPiece(base, bm, item.id, mArea, baseWall ??= wallOf(base))) : null;
+      mains.set(item.id, built ? built.mains.get(item.id)?.piece ?? null : cutOut && guide.ids && isStanding(item.id) ? { ...cutOut, ...keepOffOthers(cutOut, guide.ids, item.id, isStanding, guide.alone?.[item.id]) } : cutOut);
+    }
+    if (!built) shareShadows([...mains.values()].filter((p): p is ProPiece => !!p && p.cover >= 0.05).map((p) => p.shadow));
     for (const item of items) {
       const kind = kindOf(item), at = placed.get(item.id), name = item.id.replace(/[^a-zA-Z0-9_-]/g, "-");
       const ok: (Made & { name: string; alt: number })[] = [];
@@ -969,14 +983,8 @@ async function makeWall(s: JourneyState, m: ShowroomModel, wall: Pic, report: (p
       const hotspot = { id: name, title: item.title, visible: true, position: at?.hotspot ?? (({ x0, y0, x1, y1 }) => ({ x: Math.round((x0 + x1) / 2), y: Math.round((y0 + y1) / 2) }))(pxBox(box, W, H, 0)) };
       const thumbArea = pxBox(box, W, H, 0.25);
       if (kind === "piece") {
-        // a piece is always drawn (the room underneath is empty), its main option cut from the photo itself
-        const bm = baseMasks[item.id];
-        const mArea = pxBox(box, W, H, (at?.cutPadding ?? 0.28) + 0.4);
-        const isStanding = (id: string) => m.pieces.some((p) => p.id === id && p.category !== "rug");
-        const cutOut = !built && bm ? proPiece(base, plate, bm, pxBox(box, W, H, 0.03), mArea, othersOf(item.id), notPiece(base, bm, item.id, mArea, baseWall ??= wallOf(base))) : null;
-        // a cut-out is kept off the pieces in front of it too, as the 3D room's id render shows them (like built and
-        // library pieces): its outline reached over the chair in front, and its shadow darkened it
-        const main = built ? built.mains.get(item.id)?.piece ?? null : cutOut && guide.ids && isStanding(item.id) ? { ...cutOut, ...keepOffOthers(cutOut, guide.ids, item.id, isStanding, guide.alone?.[item.id]) } : cutOut;
+        // a piece is always drawn (the room underneath is empty), its main option made above
+        const main = mains.get(item.id) ?? null;
         // never a gap where a piece stood: if one can't be cut, the whole wall uses the cut-outs over the photo
         if (!main || main.cover < 0.05) return giveUp(`${item.title} couldn't be cut out of the photo`);
         const variants = [{ px: base, piece: main, name: item.mainName, from: sourceFor(0) }, ...ok.filter((o) => o.piece).map((o) => ({ px: o.px, piece: o.piece!, name: o.name, from: sourceFor(o.alt + 1) }))];

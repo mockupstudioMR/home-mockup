@@ -336,6 +336,35 @@ export function surfaceLayer(img: Rgba, mask: Float32Array, grow = 2): Rgba {
   return { data: out, width: w, height: h };
 }
 
+/**
+ * Cut-outs' shadows shared where they meet. Each cut-out's shadow image carries the photo's whole darkening round its
+ * piece, so where two pieces' shadows overlap (under the chairs round a table) every one of them carries it and,
+ * multiplied together, the floor there goes twice as dark (0.5 of the room → 0.25: black patches). Each such pixel is
+ * split between the layers in proportion to their own darkening (in log space), so together they darken it as much as
+ * the deepest one, which is what the photo shows; a pixel only one layer shades is left as it is, and so is a pixel
+ * where any layer is its piece (black: what is drawn there is that piece or what is in front of it). In place.
+ */
+export function shareShadows(shadows: Rgba[]): void {
+  if (shadows.length < 2) return;
+  const n = shadows[0].width * shadows[0].height;
+  for (let p = 0; p < n; p++) {
+    const i = p * 4;
+    let count = 0, deepest = 255, sumLog = 0, body = false;
+    for (const s of shadows) {
+      const v = s.data[i];
+      if (v === 0) { body = true; break; }
+      if (v < 255) { count++; deepest = Math.min(deepest, v); sumLog += Math.log(v / 255); }
+    }
+    if (body || count < 2) continue;
+    const target = Math.log(deepest / 255);
+    for (const s of shadows) {
+      const v = s.data[i];
+      if (v === 255) continue;
+      s.data[i] = s.data[i + 1] = s.data[i + 2] = Math.round(255 * Math.exp((target * Math.log(v / 255)) / sumLog));
+    }
+  }
+}
+
 /** Draw a piece over a picture, as the viewer does (Generator PRO): multiply the shadow, then lighten the piece. */
 export function drawPro(under: Rgba, piece: { shadow: Rgba; colour: Rgba; soft?: boolean }): Rgba {
   const out = new Uint8ClampedArray(under.data);
