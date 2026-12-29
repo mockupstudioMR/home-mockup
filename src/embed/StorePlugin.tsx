@@ -135,12 +135,28 @@ function Store({ c }: { c: Connection }) {
   );
 }
 
+type Balance = { plan_name: string | null; plan_until: string | null; plan_left: number | null; extra: number; unlimited: boolean };
+export type Tier = { id: string; name: string; kind: "pack" | "monthly"; credits: number | null; price_cents: number; currency: string };
+/** A package in one line, as shops see it. */
+export const tierText = (t: Tier) => `${t.name}: ${t.credits == null ? "unlimited credits" : `${t.credits.toLocaleString("en")} credits`} for ${new Intl.NumberFormat("en", { style: "currency", currency: t.currency }).format(t.price_cents / 100)}${t.kind === "monthly" ? " a month" : ""}`;
+
 function Credits({ c }: { c: Connection }) {
-  const { data: tiers = [] } = useQuery({ queryKey: ["store-tiers"], queryFn: async () => ((await supabase.from("store_credit_tiers").select("*").eq("active", true).order("sort")).data ?? []) as { id: string; name: string; credits: number; price_cents: number; currency: string }[] });
+  const { data: b } = useQuery({
+    queryKey: ["store-connections", "balance", c.id],
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc("store_balance", { _connection: c.id });
+      if (error) throw error;
+      return (data as Balance[])[0] ?? null;
+    },
+  });
+  const { data: tiers = [] } = useQuery({ queryKey: ["store-tiers"], queryFn: async () => ((await supabase.from("store_credit_tiers").select("*").eq("active", true).order("sort")).data ?? []) as Tier[] });
+  const left = b ? (b.plan_left ?? 0) + b.extra : null;
   return (
     <section aria-label="Design credits" className="rounded-lg border p-4">
-      <p><b>{c.credits.toLocaleString()} design credits left.</b> {c.credits === 0 && "Customers can plan a room, but not make pictures until you add credits."}</p>
-      {tiers.length > 0 && <ul className="mt-2 text-sm">{tiers.map((t) => <li key={t.id}>{t.name}: {t.credits.toLocaleString()} credits for {new Intl.NumberFormat(undefined, { style: "currency", currency: t.currency }).format(t.price_cents / 100)}</li>)}</ul>}
+      {b && <p><b>{b.unlimited ? "Unlimited design credits." : `${left!.toLocaleString()} design credits left.`}</b> {!b.unlimited && left === 0 && "Customers can plan a room, but not make pictures until you add credits."}</p>}
+      {b?.plan_name && <p className="text-sm">{b.plan_name} until {new Date(b.plan_until!).toLocaleDateString()}{!b.unlimited && `: ${(b.plan_left ?? 0).toLocaleString()} left this month, plus ${b.extra.toLocaleString()} that don't expire`}</p>}
+      {tiers.length > 0 && <ul className="mt-2 text-sm">{tiers.map((t) => <li key={t.id}>{tierText(t)}</li>)}</ul>}
+      {tiers.length > 0 && <p className="mt-1 text-xs text-muted-foreground">Prices plus VAT. Monthly credits start fresh each month. Free and extra credits don't expire. One customer can use up to 30 credits a day.</p>}
       <p className="mt-2 text-sm">To add credits, write to <a className="underline" href={`mailto:monica@mockupstudio.io?subject=${encodeURIComponent(`Design credits for ${c.domain}`)}`}>monica@mockupstudio.io</a>.</p>
     </section>
   );

@@ -30,7 +30,10 @@ RESET ROLE;
 
 SELECT embed_key AS key, id AS store FROM store_connections \gset
 SELECT pg_temp.ok(count(*) = 0, 'S8 not visible to shoppers before it is proven') FROM store_by_key(:'key');
-UPDATE store_connections SET verified_at = now(), status = 'active' WHERE id = :'store';
+SELECT open_store(:'store'), open_store(:'store') \g /dev/null
+SELECT pg_temp.ok(credits = 300, 'S9a going live gives 300 free credits, once') FROM store_connections WHERE id = :'store';
+UPDATE store_connections SET credits = 0 WHERE id = :'store';
+DELETE FROM store_credit_ledger;
 SELECT pg_temp.ok(count(*) = 1, 'S9 visible once live') FROM store_by_key(:'key');
 SELECT connect_store FROM (SELECT set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000a2"}', false)) x, LATERAL connect_store('shopify', 'oak.example', 'Fake') \g /dev/null
 SELECT pg_temp.ok(pg_temp.fails($$UPDATE store_connections SET verified_at = now() WHERE name = 'Fake'$$), 'S10 one live connection per shop address');
@@ -60,9 +63,41 @@ SELECT pg_temp.ok(credits = 195, 'S19 five credits taken') FROM store_connection
 SELECT pg_temp.ok(spend_store_credits(gen_random_uuid(), :'shopper', 'generate-design') = 'none', 'S20 the same person on the main site is not charged to the shop');
 SELECT pg_temp.ok(spend_store_credits(:'sess', :'shopper', 'scrape-shop') = 'blocked' AND spend_store_credits(:'sess', :'shopper', 'something-new') = 'blocked', 'S21 other shops'' tools and unknown functions are refused');
 SELECT count(*) FROM (SELECT spend_store_credits(:'sess', :'shopper', 'generate-design') FROM generate_series(1, 30)) x \g /dev/null
-SELECT pg_temp.ok(credits = 100, 'S22 one shopper stops at the daily limit') FROM store_connections WHERE id = :'store';
+SELECT pg_temp.ok(credits = 170, 'S22 one shopper stops at the daily limit') FROM store_connections WHERE id = :'store';
 SELECT pg_temp.ok(spend_store_credits(:'sess', :'shopper', 'analyze-style') = 'limit', 'S23 and is told so');
-SELECT pg_temp.ok(200 + sum(delta) FILTER (WHERE reason = 'use') = 100, 'S24 the ledger adds up') FROM store_credit_ledger;
+SELECT pg_temp.ok(200 + sum(delta) FILTER (WHERE reason = 'use') = 170, 'S24 the ledger adds up') FROM store_credit_ledger;
+
+-- packages (29 Dec 2026)
+SELECT pg_temp.ok(string_agg(id || ' ' || coalesce(credits::text, 'unlimited') || ' ' || price_cents, ', ' ORDER BY sort) = 'monthly-1500 1500 3000, extra-600 600 1999, extra-1200 1200 3499, unlimited unlimited 49900', 'S31 the packages and prices') FROM store_credit_tiers WHERE active;
+UPDATE store_connections SET shopper_daily_credits = 100000 WHERE id = :'store';
+SELECT sell_store_tier(:'store', 'extra-600') \g /dev/null
+SELECT pg_temp.ok(credits = 770 AND plan IS NULL, 'S32 a pack adds its credits') FROM store_connections WHERE id = :'store';
+SELECT sell_store_tier(:'store', 'monthly-1500'), spend_store_credits(:'sess', :'shopper', 'generate-design') \g /dev/null
+SELECT pg_temp.ok(plan_credits = 1495 AND credits = 770, 'S33 the month''s credits are used first') FROM store_connections WHERE id = :'store';
+UPDATE store_connections SET plan_credits = 3 WHERE id = :'store';
+SELECT spend_store_credits(:'sess', :'shopper', 'generate-design') \g /dev/null
+SELECT pg_temp.ok(plan_credits = 0 AND credits = 768, 'S34 then the ones that don''t expire') FROM store_connections WHERE id = :'store';
+SELECT sell_store_tier(:'store', 'monthly-1500') \g /dev/null
+SELECT pg_temp.ok(plan_until > now() + interval '55 days' AND plan_credits = 0, 'S35 paying again adds a month, not credits now') FROM store_connections WHERE id = :'store';
+UPDATE store_connections SET plan_credits = 900, plan_period_end = now() - interval '1 day', plan_until = plan_period_end WHERE id = :'store';
+SELECT pg_temp.ok(plan_left = 1500 AND extra = 768, 'S36 a new month starts at 1,500, nothing carried over') FROM store_balance(:'store');
+SELECT spend_store_credits(:'sess', :'shopper', 'generate-design') \g /dev/null
+SELECT pg_temp.ok(plan_credits = 1495 AND plan_period_end > now(), 'S37 and is used from there') FROM store_connections WHERE id = :'store';
+UPDATE store_connections SET plan_until = now() - interval '1 minute' WHERE id = :'store';
+SELECT spend_store_credits(:'sess', :'shopper', 'generate-design') \g /dev/null
+SELECT pg_temp.ok(plan_credits = 1495 AND credits = 763, 'S38 an unpaid subscription pays nothing') FROM store_connections WHERE id = :'store';
+SELECT sell_store_tier(:'store', 'unlimited') \g /dev/null
+UPDATE store_connections SET credits = 0 WHERE id = :'store';
+SELECT pg_temp.ok(spend_store_credits(:'sess', :'shopper', 'generate-design') = 'ok' AND (SELECT has_credits FROM store_by_key(:'key')), 'S39 unlimited needs no credits');
+UPDATE store_connections SET shopper_daily_credits = 30 WHERE id = :'store';
+SELECT pg_temp.ok(spend_store_credits(:'sess', :'shopper', 'generate-design') = 'limit', 'S40 but keeps the 30 a day per shopper');
+SET ROLE authenticated;
+SELECT pg_temp.as_user('00000000-0000-0000-0000-0000000000a1') \g /dev/null
+SELECT pg_temp.ok(pg_temp.fails(format('SELECT sell_store_tier(%L, ''unlimited'')', :'store')), 'S41 an owner cannot book a package');
+SELECT pg_temp.ok(unlimited AND plan_name = 'Unlimited', 'S42 the owner sees what they have') FROM store_balance(:'store');
+SELECT pg_temp.as_user('00000000-0000-0000-0000-0000000000a2') \g /dev/null
+SELECT pg_temp.ok(count(*) = 0, 'S43 nobody else does') FROM store_balance(:'store');
+RESET ROLE;
 
 INSERT INTO showroom_asset_library (category, room_type, camera_key, asset_key, width, height, image_paths, style_tags, approved) VALUES
   ('furniture', 'any', 'ortho-p20', 'product:20000000-0000-0000-0000-000000000001:sofa:0:00000000-0000-0000-0000-0000000000a1', 1024, 1024, ARRAY['a','b'], ARRAY['product','sofa','by:00000000-0000-0000-0000-0000000000a1','ready'], false);

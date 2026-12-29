@@ -20,9 +20,15 @@ CREATE TABLE IF NOT EXISTS public.store_connections (
   -- the page of the shop that shows the planner; must carry the embed key (proves the shop is the owner's)
   design_path     text NOT NULL DEFAULT '/' CHECK (design_path LIKE '/%' AND length(design_path) <= 300),
   status          text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'active', 'uninstalled', 'paused')),
+  -- free and extra bought credits: never expire, used after the subscription's own
   credits         integer NOT NULL DEFAULT 0 CHECK (credits >= 0),
+  -- the subscription: paid until plan_until; its credits start full in each month and don't carry over
+  plan            text,
+  plan_until      timestamptz,
+  plan_period_end timestamptz,
+  plan_credits    integer NOT NULL DEFAULT 0 CHECK (plan_credits >= 0),
   -- the most one shopper can use in 24 hours, so nobody can empty a store's credits
-  shopper_daily_credits integer NOT NULL DEFAULT 100 CHECK (shopper_daily_credits >= 0),
+  shopper_daily_credits integer NOT NULL DEFAULT 30 CHECK (shopper_daily_credits >= 0),
   verified_at     timestamptz,
   sync_started_at timestamptz,
   last_sync_at    timestamptz,
@@ -39,16 +45,32 @@ ALTER TABLE public.shop_products ADD COLUMN IF NOT EXISTS connection_id uuid REF
 CREATE INDEX IF NOT EXISTS idx_shop_products_connection ON public.shop_products (connection_id) WHERE connection_id IS NOT NULL;
 
 -- 2. Credits -----------------------------------------------------------
--- What stores can buy. Prices are Monica's to set: a tier is only offered once it has a price and is switched on.
+-- What stores can buy (prices set by Monica, 29 Dec 2026: euros, plus VAT). credits NULL = unlimited.
 CREATE TABLE IF NOT EXISTS public.store_credit_tiers (
   id          text PRIMARY KEY,
   name        text NOT NULL,
-  credits     integer NOT NULL CHECK (credits > 0),
+  kind        text NOT NULL DEFAULT 'pack' CHECK (kind IN ('pack', 'monthly')),
+  credits     integer CHECK (credits > 0),
   price_cents integer CHECK (price_cents >= 0),
   currency    char(3) NOT NULL DEFAULT 'EUR',
   active      boolean NOT NULL DEFAULT false,
   sort        integer NOT NULL DEFAULT 0,
-  CHECK (NOT active OR price_cents IS NOT NULL)
+  CHECK (NOT active OR price_cents IS NOT NULL),
+  CHECK (credits IS NOT NULL OR kind = 'monthly')
+);
+INSERT INTO public.store_credit_tiers (id, name, kind, credits, price_cents, active, sort) VALUES
+  ('monthly-1500', 'Monthly', 'monthly', 1500, 3000, true, 10),
+  ('extra-600', 'Extra 600', 'pack', 600, 1999, true, 20),
+  ('extra-1200', 'Extra 1,200', 'pack', 1200, 3499, true, 30),
+  ('unlimited', 'Unlimited', 'monthly', NULL, 49900, true, 40)
+ON CONFLICT (id) DO NOTHING;
+ALTER TABLE public.store_connections ADD CONSTRAINT store_connections_plan_fkey FOREIGN KEY (plan) REFERENCES public.store_credit_tiers(id);
+
+-- 300 free credits, once per shop address (kept when a connection is deleted, so reconnecting gives no second gift).
+CREATE TABLE IF NOT EXISTS public.store_free_credits (
+  domain   text PRIMARY KEY,
+  credits  integer NOT NULL,
+  given_at timestamptz NOT NULL DEFAULT now()
 );
 
 -- What each AI function costs a store. NULL = not available inside a store. A function not listed is refused.
@@ -69,8 +91,9 @@ ON CONFLICT (fn) DO NOTHING;
 CREATE TABLE IF NOT EXISTS public.store_credit_ledger (
   id            bigserial PRIMARY KEY,
   connection_id uuid NOT NULL REFERENCES public.store_connections(id) ON DELETE CASCADE,
-  delta         integer NOT NULL,
-  reason        text NOT NULL CHECK (reason IN ('purchase', 'gift', 'use', 'correction')),
+  delta         integer NOT NULL,              -- change to the credits that don't expire
+  cost          integer NOT NULL DEFAULT 0,    -- what the use was worth, whoever paid (subscription, unlimited or these)
+  reason        text NOT NULL CHECK (reason IN ('purchase', 'gift', 'use', 'subscription', 'correction')),
   fn            text,
   user_id       uuid REFERENCES auth.users(id) ON DELETE SET NULL,
   note          text,
@@ -104,8 +127,8 @@ RETURNS TABLE (id uuid, name text, domain text, platform text, stale boolean, ha
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
   SELECT c.id, c.name, c.domain, c.platform,
          c.last_sync_at IS NULL OR c.last_sync_at < now() - interval '6 hours',
-         c.credits > 0
-  FROM store_connections c WHERE c.embed_key = _key AND c.status = 'active' AND c.verified_at IS NOT NULL;
+         c.credits > 0 OR (c.plan_until > now() AND (t.credits IS NULL OR c.plan_credits > 0 OR c.plan_period_end <= now()))
+  FROM store_connections c LEFT JOIN store_credit_tiers t ON t.id = c.plan WHERE c.embed_key = _key AND c.status = 'active' AND c.verified_at IS NOT NULL;
 $$;
 
 -- The store's own products for the kinds asked for ("sofa", "couch"). Never another store's.
@@ -139,42 +162,72 @@ BEGIN
   RETURN _store;
 END $$;
 
--- Takes the credits for one AI call, all at once so parallel calls can't overspend. Server only.
--- 'none' = not a store sign-in (MockUp Studio's own site: nothing charged here).
+-- Takes the credits for one use of _fn from a store: its subscription's first, then the ones that don't expire. All in
+-- one locked step, so parallel calls can't overspend. _limited: a shopper, held to the store's daily limit (also on
+-- Unlimited). Only the two functions below call it.
+CREATE OR REPLACE FUNCTION public.take_store_credits(_store uuid, _user uuid, _fn text, _limited boolean)
+RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE c store_connections; t store_credit_tiers; _cost integer; _used integer; _from_plan integer := 0;
+BEGIN
+  SELECT credits INTO _cost FROM store_credit_costs WHERE fn = _fn;
+  IF _cost IS NULL THEN RETURN 'blocked'; END IF;
+  SELECT * INTO c FROM store_connections WHERE id = _store AND status = 'active' FOR UPDATE;
+  IF c.id IS NULL THEN RETURN 'empty'; END IF;
+  IF _limited AND _cost > 0 THEN
+    SELECT coalesce(sum(cost), 0) INTO _used FROM store_credit_ledger
+     WHERE connection_id = _store AND user_id = _user AND reason = 'use' AND created_at > now() - interval '24 hours';
+    IF _used + _cost > c.shopper_daily_credits THEN RETURN 'limit'; END IF;
+  END IF;
+  IF c.plan_until > now() THEN
+    SELECT * INTO t FROM store_credit_tiers WHERE id = c.plan;
+    IF t.credits IS NULL THEN
+      INSERT INTO store_credit_ledger (connection_id, delta, cost, reason, fn, user_id) VALUES (_store, 0, _cost, 'use', _fn, _user);
+      RETURN 'ok';
+    END IF;
+    -- a new month of the subscription has begun: full again, nothing carried over
+    WHILE c.plan_period_end <= now() LOOP
+      c.plan_period_end := c.plan_period_end + interval '1 month';
+      c.plan_credits := t.credits;
+    END LOOP;
+    _from_plan := least(c.plan_credits, _cost);
+  END IF;
+  IF c.credits < _cost - _from_plan THEN RETURN 'empty'; END IF;
+  UPDATE store_connections SET plan_period_end = c.plan_period_end, plan_credits = c.plan_credits - _from_plan,
+         credits = c.credits - (_cost - _from_plan) WHERE id = _store;
+  INSERT INTO store_credit_ledger (connection_id, delta, cost, reason, fn, user_id) VALUES (_store, _from_plan - _cost, _cost, 'use', _fn, _user);
+  RETURN 'ok';
+END $$;
+
+-- One AI call by a shopper. 'none' = not a store sign-in (MockUp Studio's own site: nothing charged here). Server only.
 CREATE OR REPLACE FUNCTION public.spend_store_credits(_session uuid, _user uuid, _fn text)
 RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
-DECLARE _store uuid; _cost integer; _listed boolean; _limit integer; _used integer;
+DECLARE _store uuid;
 BEGIN
   SELECT connection_id INTO _store FROM store_sessions WHERE session_id = _session AND user_id = _user;
   IF _store IS NULL THEN RETURN 'none'; END IF;
-  SELECT true, credits INTO _listed, _cost FROM store_credit_costs WHERE fn = _fn;
-  IF _listed IS NULL OR _cost IS NULL THEN RETURN 'blocked'; END IF;
-  -- the store's row is locked first, so a shopper's parallel calls are counted one after another
-  UPDATE store_connections SET credits = credits - _cost WHERE id = _store AND status = 'active' AND credits >= _cost
-  RETURNING shopper_daily_credits INTO _limit;
-  IF NOT FOUND THEN RETURN 'empty'; END IF;
-  SELECT coalesce(-sum(delta), 0) INTO _used FROM store_credit_ledger
-   WHERE connection_id = _store AND user_id = _user AND reason = 'use' AND created_at > now() - interval '24 hours';
-  IF _cost > 0 AND _used + _cost > _limit THEN
-    UPDATE store_connections SET credits = credits + _cost WHERE id = _store;
-    RETURN 'limit';
-  END IF;
-  INSERT INTO store_credit_ledger (connection_id, delta, reason, fn, user_id) VALUES (_store, -_cost, 'use', _fn, _user);
-  RETURN 'ok';
+  RETURN take_store_credits(_store, _user, _fn, true);
 END $$;
 
 -- The owner preparing a product's wall picture pays with the store's credits too. Server only.
 CREATE OR REPLACE FUNCTION public.spend_connection_credits(_connection uuid, _user uuid, _fn text)
 RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
-DECLARE _cost integer;
 BEGIN
-  SELECT credits INTO _cost FROM store_credit_costs WHERE fn = _fn;
-  IF _cost IS NULL THEN RETURN 'blocked'; END IF;
-  UPDATE store_connections SET credits = credits - _cost
-   WHERE id = _connection AND owner_user_id = _user AND status = 'active' AND credits >= _cost;
-  IF NOT FOUND THEN RETURN 'empty'; END IF;
-  INSERT INTO store_credit_ledger (connection_id, delta, reason, fn, user_id) VALUES (_connection, -_cost, 'use', _fn, _user);
-  RETURN 'ok';
+  IF NOT EXISTS (SELECT 1 FROM store_connections WHERE id = _connection AND owner_user_id = _user) THEN RETURN 'empty'; END IF;
+  RETURN take_store_credits(_connection, _user, _fn, false);
+END $$;
+
+-- The key was found on the shop: it goes live, with 300 free credits the first time this shop address does. Server only.
+CREATE OR REPLACE FUNCTION public.open_store(_id uuid)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE c store_connections; _free constant integer := 300;
+BEGIN
+  UPDATE store_connections SET verified_at = coalesce(verified_at, now()), status = CASE WHEN status IN ('pending', 'uninstalled') THEN 'active' ELSE status END
+   WHERE id = _id RETURNING * INTO c;
+  INSERT INTO store_free_credits (domain, credits) VALUES (regexp_replace(c.domain, '^www\.', ''), _free) ON CONFLICT DO NOTHING;
+  IF FOUND THEN
+    UPDATE store_connections SET credits = credits + _free WHERE id = _id;
+    INSERT INTO store_credit_ledger (connection_id, delta, reason, note) VALUES (_id, _free, 'gift', 'Free credits for a new shop');
+  END IF;
 END $$;
 
 -- Claims a catalogue refresh: at most one every _every, so a public page can ask for it safely. Server only.
@@ -259,6 +312,43 @@ BEGIN
   RETURN _left;
 END $$;
 
+-- Admins book what a shop paid for (until a payment provider does it by itself): a pack adds its credits, a subscription
+-- starts now, or runs one month longer when the shop already has it.
+CREATE OR REPLACE FUNCTION public.sell_store_tier(_connection uuid, _tier text)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE c store_connections; t store_credit_tiers;
+BEGIN
+  IF NOT has_role(auth.uid(), 'admin') THEN RAISE EXCEPTION 'admins only'; END IF;
+  SELECT * INTO t FROM store_credit_tiers WHERE id = _tier;
+  SELECT * INTO c FROM store_connections WHERE id = _connection FOR UPDATE;
+  IF t.id IS NULL OR c.id IS NULL THEN RAISE EXCEPTION 'no such store or tier'; END IF;
+  IF t.kind = 'pack' THEN
+    UPDATE store_connections SET credits = credits + t.credits WHERE id = _connection;
+  ELSIF c.plan = t.id AND c.plan_until > now() THEN
+    UPDATE store_connections SET plan_until = plan_until + interval '1 month' WHERE id = _connection;
+  ELSE
+    UPDATE store_connections SET plan = t.id, plan_until = now() + interval '1 month', plan_period_end = now() + interval '1 month',
+           plan_credits = coalesce(t.credits, 0) WHERE id = _connection;
+  END IF;
+  INSERT INTO store_credit_ledger (connection_id, delta, reason, user_id, note)
+  VALUES (_connection, CASE WHEN t.kind = 'pack' THEN t.credits ELSE 0 END, CASE WHEN t.kind = 'pack' THEN 'purchase' ELSE 'subscription' END, auth.uid(), t.name);
+END $$;
+
+-- What a store has right now, for its owner and admins. credits_left NULL = unlimited.
+CREATE OR REPLACE FUNCTION public.store_balance(_connection uuid)
+RETURNS TABLE (plan_name text, plan_until timestamptz, plan_left integer, extra integer, unlimited boolean)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT CASE WHEN c.plan_until > now() THEN t.name END, CASE WHEN c.plan_until > now() THEN c.plan_until END,
+         CASE WHEN c.plan_until > now() THEN CASE WHEN c.plan_period_end <= now() THEN t.credits ELSE c.plan_credits END ELSE 0 END,
+         c.credits, coalesce(c.plan_until > now() AND t.credits IS NULL, false)
+  FROM store_connections c LEFT JOIN store_credit_tiers t ON t.id = c.plan
+  WHERE c.id = _connection AND (c.owner_user_id = auth.uid() OR has_role(auth.uid(), 'admin'));
+$$;
+
+REVOKE EXECUTE ON FUNCTION public.take_store_credits(uuid, uuid, text, boolean), public.open_store(uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.open_store(uuid) TO service_role;
+REVOKE EXECUTE ON FUNCTION public.sell_store_tier(uuid, text), public.store_balance(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.sell_store_tier(uuid, text), public.store_balance(uuid) TO authenticated;
 REVOKE EXECUTE ON FUNCTION public.spend_store_credits(uuid, uuid, text), public.spend_connection_credits(uuid, uuid, text),
   public.claim_store_sync(uuid, interval) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.spend_store_credits(uuid, uuid, text), public.spend_connection_credits(uuid, uuid, text),
@@ -274,6 +364,7 @@ ALTER TABLE public.store_connections   ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.store_credit_tiers  ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.store_credit_costs  ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.store_credit_ledger ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.store_free_credits  ENABLE ROW LEVEL SECURITY; -- no policies: only open_store touches it
 ALTER TABLE public.store_sessions      ENABLE ROW LEVEL SECURITY; -- no policies: only the functions above touch it
 ALTER TABLE public.store_journeys      ENABLE ROW LEVEL SECURITY;
 
@@ -295,10 +386,10 @@ CREATE POLICY "Shoppers keep their room" ON public.store_journeys FOR ALL TO aut
   USING (user_id = auth.uid()) WITH CHECK (user_id = auth.uid());
 
 REVOKE ALL ON public.store_connections, public.store_credit_tiers, public.store_credit_costs, public.store_credit_ledger,
-  public.store_sessions, public.store_journeys FROM anon, authenticated;
+  public.store_sessions, public.store_free_credits, public.store_journeys FROM anon, authenticated;
 GRANT SELECT, UPDATE ON public.store_connections TO authenticated;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.store_credit_tiers, public.store_credit_costs, public.store_journeys TO authenticated;
 GRANT SELECT ON public.store_credit_ledger TO authenticated;
 GRANT ALL ON public.store_connections, public.store_credit_tiers, public.store_credit_costs, public.store_credit_ledger,
-  public.store_sessions, public.store_journeys TO service_role;
+  public.store_sessions, public.store_free_credits, public.store_journeys TO service_role;
 GRANT USAGE ON SEQUENCE public.store_credit_ledger_id_seq TO service_role;

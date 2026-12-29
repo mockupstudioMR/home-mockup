@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { cartItems, isShopPage, PROTOCOL } from "@/embed/store";
 import { kindsFor, rankStore, type StoreRow } from "@/embed/storeProducts";
-import { pieceOf } from "@/embed/StorePlugin";
+import { pieceOf, tierText } from "@/embed/StorePlugin";
 import { FEED_FORMAT, fromFeed, fromShopify, kindOf, pageHasKey, sizeFromText } from "../../supabase/functions/_shared/storeCatalog";
 
 const KEY = "ms_" + "a".repeat(32);
@@ -69,6 +69,13 @@ describe("picking the shop's products", () => {
   });
   it("draws a product's picture at its own size", () => {
     expect(pieceOf({ name: "Oslo Sofa", metadata: { kind: "sofa", size_cm: { w: 220, d: 95, h: 80 } } }, 0)).toMatchObject({ key: { category: "sofa", view: 0 }, size: { w: 2.2, d: 0.95, h: 0.8 } });
+  });
+});
+
+describe("packages", () => {
+  it("read as a shop owner expects", () => {
+    expect(tierText({ id: "a", name: "Extra 1,200", kind: "pack", credits: 1200, price_cents: 3499, currency: "EUR" })).toBe("Extra 1,200: 1,200 credits for €34.99");
+    expect(tierText({ id: "b", name: "Unlimited", kind: "monthly", credits: null, price_cents: 49900, currency: "EUR" })).toBe("Unlimited: unlimited credits for €499.00 a month");
   });
 });
 

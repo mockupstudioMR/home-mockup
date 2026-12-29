@@ -106,9 +106,10 @@ Deno.serve(async (req) => {
     const now = new Date().toISOString();
     const { error } = await db.from("store_connections").update({
       last_sync_at: now, last_sync_error: null, product_count: fresh.size, ...(platformDomain ? { platform_domain: platformDomain } : {}),
-      ...(c.verified_at ? {} : { verified_at: now }), ...(c.status === "pending" || c.status === "uninstalled" ? { status: "active" } : {}),
     }).eq("id", c.id);
-    if (error) throw new Error(error.code === "23505" ? "This shop address is already connected by another account." : "Your shop couldn't be switched on.");
+    // proven by the key found on the shop: live, with its free credits the first time
+    const { error: openError } = error || (c.verified_at && c.status === "active") ? { error } : await db.rpc("open_store", { _id: c.id });
+    if (openError) throw new Error(openError.code === "23505" ? "This shop address is already connected by another account." : "Your shop couldn't be switched on.");
     return json({ ok: true, products: fresh.size, skippedProducts: seen - products.length, withoutSize: rows.filter((r) => !r.metadata.size_cm).length });
   } catch (e) {
     const reason = e instanceof Error ? e.message : "Your shop couldn't be read.";

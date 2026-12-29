@@ -14,7 +14,8 @@
 - **The journey is not copied.** Each plugin shows the live app (`contract.json` → `appUrl`) in a frame at `/embed/<key>`. A change to the journey reaches every shop when it reaches the live site. A plugin only needs a new version when something in `contract.json` changes.
 - **Store mode** is `src/embed/`: guests plan freely, anything using AI (and the walls) asks for an email and a code, the shop's best matching products are picked for every piece, and pieces the shop doesn't sell are marked and never reach the cart.
 - **Products** come from the shop's own public catalogue: Shopify's `/products.json`, or the feed the other three plugins answer with (`mockup-feed/1`). `store-sync` reads it without AI. The key must be found on the shop itself before the shop goes live, so nobody can connect a shop that isn't theirs.
-- **Credits**: a shopper's sign-in is tied to the shop, and `requireUser` takes the shop's credits before any AI function works. What each function costs is in `store_credit_costs`; a function not listed there is refused in shops. One shopper can use at most `shopper_daily_credits` in 24 hours.
+- **Credits**: a shopper's sign-in is tied to the shop, and `requireUser` takes the shop's credits before any AI function works. What each function costs is in `store_credit_costs`; a function not listed there is refused in shops. One shopper can use at most `shopper_daily_credits` (30) in 24 hours, also on Unlimited.
+- **Packages** (`store_credit_tiers`, euros plus VAT): 300 credits free once per shop address; Monthly 30.00 with 1,500 a month (unused ones expire); extra 600 for 19.99 or 1,200 for 34.99 (never expire, used after the monthly ones); Unlimited 499.00 a month. An admin books each payment, also each month of a subscription, in Admin › Shop plugins.
 - **Approval**: a product's own picture shows on walls once the shop owner made and approved it in their dashboard. Until then a similar library piece shows.
 
 ## Change something
@@ -31,7 +32,6 @@ Never edit a plugin's `mockup-embed.js`: it is built.
 
 1. Apply `supabase/migrations/20261229140000_store_plugins.sql` and deploy **all** edge functions (they share `_shared/auth.ts`).
 2. Supabase › Authentication › Email templates: the "Magic link" and "Confirm signup" emails must contain `{{ .Token }}` (the code). Set up your own email sender (SMTP): the built-in one only sends a few emails an hour.
-3. Admin › Shop plugins: add credit tiers, and give the shop credits.
 
 ## Shopify
 
