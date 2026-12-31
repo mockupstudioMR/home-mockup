@@ -1,9 +1,14 @@
 /** Store mode's end of the journey: the room's products into the shop's own cart. */
 import { useState } from "react";
 import type { BuyRow } from "@/journey/buylist";
+import { useJourney } from "@/journey/state";
+import { useWalls, WALLS } from "@/journey/screens/Step8";
+import { inCart, recordChoices } from "./choices";
 import { addToCart, cartItems, storeInfo, tellShop } from "./store";
 
 export function StoreCart({ rows }: { rows: BuyRow[] }) {
+  const { s } = useJourney();
+  const { walls } = useWalls();
   const [state, setState] = useState<"idle" | "busy" | "done">("idle");
   const [error, setError] = useState("");
   const sold = rows.filter((r) => r.cartId && r.action === "Buy");
@@ -14,6 +19,7 @@ export function StoreCart({ rows }: { rows: BuyRow[] }) {
     setError("");
     const r = await addToCart(cartItems(sold));
     setState(r.ok ? "done" : "idle");
+    if (r.ok) recordChoices(s, inCart(WALLS.flatMap((w) => walls[w].items), sold.map((x) => x.cartId)));
     if (!r.ok) setError(r.error ?? "The shop couldn't add everything. Look in your cart before trying again.");
   };
   if (!sold.length) return <section className="panel lav" style={{ marginTop: 20 }}><p className="p">No product from {storeInfo()!.name} is in your room yet. Pick some on your walls.</p></section>;

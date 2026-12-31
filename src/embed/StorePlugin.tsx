@@ -13,7 +13,7 @@ import { LIB_CATEGORIES, SAMPLE, signAssets, type LibKey, type View } from "@/jo
 import { makeProductPiece } from "@/journey/library/productPieces";
 import { categoryOf, LIBRARY, matchShape } from "@/journey/showroom3d/library";
 
-type Connection = { id: string; embed_key: string; platform: string; name: string; domain: string; design_path: string; status: string; credits: number; verified_at: string | null; last_sync_at: string | null; last_sync_error: string | null; product_count: number; video_enabled: boolean };
+type Connection = { id: string; embed_key: string; platform: string; name: string; domain: string; design_path: string; status: string; credits: number; verified_at: string | null; last_sync_at: string | null; last_sync_error: string | null; product_count: number; video_enabled: boolean; learning_since?: string | null };
 type Product = { id: string; name: string; image_urls: string[] | null; metadata: { kind?: string; size_cm?: { w: number; d: number; h: number | null } | null; gone?: boolean } };
 type PieceRow = { product_id: string; category: string; view: number; approved: boolean; image_url: string };
 
@@ -141,9 +141,43 @@ function Store({ c }: { c: Connection }) {
           <input type="checkbox" className="mt-1" checked={c.video_enabled} disabled={video.isPending} onChange={(e) => video.mutate(e.target.checked)} />
           <span><b>Let customers make a video walk of their room.</b> One per customer, 210 credits each. A video that can't be made at all is paid back.</span>
         </label>
+        <Learning c={c} />
         {live && <Pieces c={c} />}
       </CardContent>
     </Card>
+  );
+}
+
+/** The shop's yes to its shoppers' choices being recorded for training. Shown once an admin offers the terms. */
+function Learning({ c }: { c: Connection }) {
+  const qc = useQueryClient();
+  const { toast } = useToast();
+  const { data: terms } = useQuery({ queryKey: ["learning-terms"], queryFn: async () => ((await supabase.from("store_learning_terms").select("version, body").eq("offered", true).maybeSingle()).data ?? null) as { version: string; body: string } | null });
+  const { data: got } = useQuery({
+    queryKey: ["store-connections", "learning", c.id], enabled: !!c.learning_since,
+    queryFn: async () => (((await supabase.rpc("store_learning", { _connection: c.id })).data ?? []) as { rooms: number; choices: number }[])[0] ?? null,
+  });
+  const say = useMutation({
+    mutationFn: async (version: string | null) => {
+      const { error } = await supabase.rpc("set_store_learning", { _connection: c.id, _version: version });
+      if (error) throw new Error("Your answer couldn't be saved. Try again.");
+    },
+    onError: (e: Error) => toast({ title: "That didn't work", description: e.message, variant: "destructive" }),
+    onSettled: () => void qc.invalidateQueries({ queryKey: ["store-connections"] }),
+  });
+  if (c.learning_since) return (
+    <section aria-label="Learning from choices" className="rounded-lg border p-4 text-sm">
+      <p><b>You take part in learning from customers' choices</b> since {new Date(c.learning_since).toLocaleDateString()}{got ? `: ${got.choices.toLocaleString()} choices in ${got.rooms.toLocaleString()} rooms so far` : ""}.</p>
+      <Button size="sm" variant="outline" className="mt-2" disabled={say.isPending} onClick={() => { if (window.confirm("Stop taking part? Your shop's recorded choices are deleted now. This can't be undone.")) say.mutate(null); }}>Stop and delete my shop's records</Button>
+    </section>
+  );
+  if (!terms) return null;
+  return (
+    <section aria-label="Learning from choices" className="rounded-lg border p-4 text-sm">
+      <p><b>Help improve furniture suggestions?</b> This is your choice: the planner works the same without it.</p>
+      <p className="mt-1">{terms.body}</p>
+      <Button size="sm" variant="outline" className="mt-2" disabled={say.isPending} onClick={() => say.mutate(terms.version)}>I agree for {c.name}</Button>
+    </section>
   );
 }
 

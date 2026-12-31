@@ -88,6 +88,8 @@ export type WallItem = {
   };
   /** Store mode: the shop was asked for this piece (a `choice` when it sells one). */
   storePick?: boolean;
+  /** Store mode: the shopper changed it themselves, so it is no longer the shop's suggestion. */
+  picked?: boolean;
   /** Added on the wall screen by the person (e.g. an extra socket). */
   added?: boolean;
 };

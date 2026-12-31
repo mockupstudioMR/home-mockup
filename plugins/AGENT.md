@@ -12,6 +12,7 @@ The journey itself is live in every shop as soon as it is on the main link, beca
    - a new way to pick products, links to other shops, affiliate partners: must be hidden in store mode
    - a new AI call: goes through `invokeAi` or `invokeQueued`? is its function in `store_credit_costs`? A missing one is refused in shops: propose a cost, **ask Monica**
    - changed wall items, buying list or product fields: do `useStorePicks`, `buylist.ts` (`cartId`) and `rowOf` still fit?
+   - a new way to pick, swap or remove products: record it through `recordChoices` (`src/embed/choices.ts`), which only sends when shop and shopper agreed. Recording anything new about shoppers or rooms: **ask Monica**
    - new browser storage names: need `storeSuffix()`
    - messages, feed, address or embed path changed: `contract.json`, all four plugins, and old plugin versions in shops must keep working
 3. Run `npm ci`, `npx tsc --noEmit -p tsconfig.app.json`, `npm test`, `npx vite build`, `node qa/store-embed/run.mjs --shots <folder>` (set `CHROMIUM` to the installed browser). Look at the pictures.

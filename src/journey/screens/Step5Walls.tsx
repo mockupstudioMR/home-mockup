@@ -19,6 +19,8 @@ import { KEEP_FLOOR, surfacesFor } from "../finishes";
 import { choiceOf, findShopPieces, type ShopPiece } from "../shopPieces";
 import { inStore, storeInfo } from "@/embed/store";
 import { findStorePieces } from "@/embed/storeProducts";
+import { pieceWord, recordChoices } from "@/embed/choices";
+import { LearnAsk } from "@/embed/LearnAsk";
 import { generatePreview } from "../services";
 import { saveStepDone } from "../sync";
 import { outlineFor, wallLength, type Outline } from "../wallOutline";
@@ -240,6 +242,7 @@ export function YourWalls() {
       </div>
       {touring && <Suspense fallback={null}><WalkTour onClose={() => setTouring(false)} /></Suspense>}
       {(!inStore() || storeInfo()!.video) && <AiWalk />}
+      {inStore() && <LearnAsk />}
       <RoomPictures />
       <div className="wo-before" aria-label="Carried over">
         <span>Carried over:</span>
@@ -314,7 +317,7 @@ function catalogueKind(name: string) {
 }
 const canChoose = (i: WallItem) => !i.choice && !/piano/i.test(i.name) && i.action !== "Keep" && (i.group === "furniture" || (i.group === "lighting" && !isPoint(i)));
 
-function Choices({ item, onPick }: { item: WallItem; onPick: (p: ShopPiece) => void }) {
+function Choices({ item, onPick }: { item: WallItem; onPick: (p: ShopPiece, shown: ShopPiece[]) => void }) {
   const { s } = useJourney();
   const kind = catalogueKind(item.name);
   const words = useMemo(() => [...(s.moodboard?.feels ?? []), ...s.styles.flatMap((st) => st.keywords.filter((k) => k.on).map((k) => k.word))], [s.moodboard, s.styles]);
@@ -326,7 +329,7 @@ function Choices({ item, onPick }: { item: WallItem; onPick: (p: ShopPiece) => v
   return (
     <div className="ws-choices" role="list" aria-label={`Choices for ${lc(item.name)}`}>
       {data.slice(0, 5).map((p) => (
-        <button key={p.id} type="button" role="listitem" className="ws-c" onClick={() => onPick(p)}>
+        <button key={p.id} type="button" role="listitem" className="ws-c" onClick={() => onPick(p, data.slice(0, 5))}>
           {p.image ? <img src={p.image} alt="" /> : <span className="ph" />}
           <span className="n">{p.name}</span>
           {p.price != null && <span className="m">{p.currency ?? "€"} {p.price}</span>}
@@ -422,6 +425,9 @@ function OneWall({ param }: { param?: string }) {
   const surfaces = surfacesFor(s);
   const redoFloor = s.houseState === "core-shell" || s.houseState === "redoing";
   const update = (n: number, patch: Partial<WallItem>) => setWall(w, { items: wp.items.map((i) => (i.n === n ? { ...i, ...patch } : i)) });
+  const mine = inStore() ? { picked: true } : {};
+  /** In a shop: the product they take off the wall (choices.ts; nothing happens unless shop and shopper agreed). */
+  const removed = (i: WallItem) => { if (inStore() && i.choice?.productId) recordChoices(s, [{ event: "removed", piece: pieceWord(i.name), product: i.choice.productId }]); };
   const nextN = () => Math.max(0, ...wp.items.map((i) => i.n)) + 1;
   const addPoint = (kind: "Socket" | "Switch" | "Data point" | "Wall light") => {
     const e = wp.items.filter((i) => i.code?.startsWith(`${w}-E`)).length;
@@ -592,7 +598,7 @@ function OneWall({ param }: { param?: string }) {
                       <div className="seg-ctl" role="group" aria-label={`What to do with ${lc(it.name)}`}>
                         {actionsFor(it).map((a) => (
                           <a key={a.v} href={`#${a.v}`} className={!it.choice && it.action === a.v ? "on" : ""} aria-pressed={!it.choice && it.action === a.v}
-                            onClick={(e) => (e.preventDefault(), update(it.n, { action: a.v, choice: undefined }))}>{a.t}</a>
+                            onClick={(e) => (e.preventDefault(), removed(it), update(it.n, { action: a.v, choice: undefined, ...mine }))}>{a.t}</a>
                         ))}
                       </div>
                       {it.group === "finishes" && !/curtain|door frame|trim/i.test(it.name) ? (
@@ -605,11 +611,11 @@ function OneWall({ param }: { param?: string }) {
                           ))}
                         </div>
                       ) : canChoose(it) ? (
-                        <Choices item={it} onPick={(p) => update(it.n, { choice: choiceOf(p), action: "Buy" })} />
+                        <Choices item={it} onPick={(p, shown) => { update(it.n, { choice: choiceOf(p), action: "Buy", ...mine }); if (inStore()) recordChoices(s, [{ event: "chosen", piece: pieceWord(it.name), product: p.id, shown: shown.map((x) => x.id) }]); }} />
                       ) : it.choice ? (
                         <p className="small">
                           {it.choice.url ? <a href={it.choice.url} target="_blank" rel="noreferrer">See it in the shop</a> : "Chosen"} ·{" "}
-                          <a href="#change" onClick={(e) => (e.preventDefault(), update(it.n, { choice: undefined }))}>Choose another</a>
+                          <a href="#change" onClick={(e) => (e.preventDefault(), removed(it), update(it.n, { choice: undefined, ...mine }))}>Choose another</a>
                         </p>
                       ) : null}
                       {canChoose(it) && !inStore() && (
