@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Saving your layers</title>
+<style>
+  body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#FBF4EF;color:#2B2024;font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+  main{max-width:440px;margin:24px;padding:24px 26px;border-radius:22px;background:#fff;border:1px solid #EEE1D9}
+  h1{font-size:19px;margin:0 0 8px}
+  a.btn{display:inline-block;margin-top:12px;padding:10px 18px;border-radius:999px;background:#6B2F4F;color:#fff;text-decoration:none;font-weight:600}
+  p.small{font-size:13px;color:#6E6166}
+</style>
+</head>
+<body>
+<main>
+  <h1 id="t">Your layers are downloading…</h1>
+  <p id="m">The ZIP file goes to your Downloads folder. You can close this tab once it has arrived.</p>
+  <a class="btn" id="go" href="#">Download the ZIP again</a>
+  <p class="small" id="n"></p>
+</main>
+<script>
+  // Opened from the walls screen ("Save the ZIP"): a page in its own tab can download where the app can't (inside
+  // the Lovable preview, browsers block every download). Only the person's own layer ZIPs in the app's storage.
+  (function () {
+    var u = new URLSearchParams(location.search).get("u") || "";
+    var ok = /^https:\/\/[a-z0-9-]+\.supabase\.co\/storage\/v1\/object\/public\/design-images\/[0-9a-f-]+\/exports\/[A-Za-z0-9._-]+\.zip(\?download=[A-Za-z0-9._%-]*)?$/.test(u);
+    var go = document.getElementById("go");
+    if (!ok) {
+      document.getElementById("t").textContent = "This download link isn't valid";
+      document.getElementById("m").textContent = "Go back to the walls screen and press “Download layers” again.";
+      go.style.display = "none";
+      return;
+    }
+    go.href = u;
+    document.getElementById("n").textContent = decodeURIComponent((u.split("/").pop() || "").split("?")[0]);
+    setTimeout(function () { location.href = u; }, 150);
+  })();
+</script>
+</body>
+</html>
